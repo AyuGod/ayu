@@ -20,7 +20,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import numpy as np
 
 from speech.filters import ArbiterDecisionType, ArbiterResult
-from speech.live_session_main import LiveSessionEngine, AUDIO_SLICE_BYTES
+from speech.frontend_engine import LiveSessionEngine, AUDIO_SLICE_BYTES
 
 
 class MockPart:

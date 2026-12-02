@@ -24,7 +24,7 @@ from brain.cognitive.security.provenance import Prov
 from core.cognitive_bridge import AyuCognitiveBridge, reset_cognitive_bridge
 from core.system import CoreSystem
 from dashboard.window import EmbeddedServer
-from speech.live_session_main import LiveSessionEngine
+from speech.frontend_engine import LiveSessionEngine
 from tools.registry.dispatcher import dispatch_tool, register_tool_handler, unregister_tool_handler
 
 

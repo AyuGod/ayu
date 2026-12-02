@@ -58,7 +58,7 @@ AYU's cognitive engine is a **7-layer sensory-attention-deliberation cascade** i
 | Central Coordinator | `DecisionService` | `brain/awareness/decision/decision_service.py` |
 | Episodic Context | `EpisodicContextSynthesizer` | `brain/awareness/decision/episodic_context.py` |
 | Memory & Recall | `MemoryManager` | `brain/memory/manager/memory_manager.py` |
-| Voice I/O | `LiveSessionEngine` | `src/speech/live_session_main.py` |
+| Voice I/O | `LiveSessionEngine` | `src/speech/frontend_engine.py` |
 | Desktop Automation | Windows MCP Tools | `src/tools/mcp/windows-mcp/` |
 
 ---

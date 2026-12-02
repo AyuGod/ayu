@@ -46,7 +46,7 @@ except ImportError:
 class Face3DWidget(QWidget):  # type: ignore
     """Interactive 3D Face Avatar Widget with Mark-LVI Lip-Sync.
 
-    Compatible with live_session_main.py UIProtocol:
+    Compatible with frontend_engine.py UIProtocol:
       - update_mouth(openness, width)
       - push_visemes(frames, hop, at)
       - set_audio_level(level)

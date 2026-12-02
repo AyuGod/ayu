@@ -570,7 +570,7 @@ def test_vad_rejection_gate_0a():
 
 def test_live_engine_async_and_sync_evaluation():
     """Tests LiveSessionEngine addressee evaluation with staged audio flushing."""
-    from src.speech.live_session_main import LiveSessionEngine
+    from src.speech.frontend_engine import LiveSessionEngine
 
     mock_ui = lambda *args, **kwargs: None
     engine = LiveSessionEngine(ui=mock_ui)

@@ -15,6 +15,7 @@ from __future__ import annotations
 import atexit
 import os
 import shutil
+import subprocess
 import sys
 import urllib.request
 from pathlib import Path
@@ -274,11 +275,58 @@ def ensure_all_models(
     }
 
 
+def has_enrolled_voiceprint(project_root: Optional[Path] = None) -> bool:
+    """Return True if at least one `.npz` speaker voiceprint exists."""
+    root = project_root or PROJECT_ROOT
+    vp_dir = root / "src" / "speech" / "filters" / ".voiceprints"
+    if not vp_dir.is_dir():
+        return False
+    return any(vp_dir.glob("*.npz"))
+
+
+def ensure_voice_enrolled(
+    *,
+    project_root: Optional[Path] = None,
+    launch_gui: bool = True,
+    quiet: bool = False,
+) -> Dict[str, Any]:
+    """Launch `src/speech/filters/enroll_gui.py` when no voiceprint is enrolled yet."""
+    root = project_root or PROJECT_ROOT
+    if has_enrolled_voiceprint(root):
+        return {"enrolled": True, "launched": False}
+
+    skip = os.environ.get("AYU_SKIP_VOICE_ENROLL", "").strip().lower() in ("1", "true", "yes")
+    if not launch_gui or skip:
+        return {"enrolled": False, "launched": False}
+
+    if not quiet:
+        print("[Voiceprint] No enrolled voiceprint found — launching Voice Enrollment GUI...")
+    rc = 0
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-m", "src.speech.filters.enroll_gui"],
+            cwd=str(root),
+            check=False,
+        )
+        rc = proc.returncode
+    except Exception as exc:
+        if not quiet:
+            print(f"[Voiceprint] WARN: Could not launch enroll_gui: {exc}", file=sys.stderr)
+        return {"enrolled": False, "launched": False, "error": str(exc)}
+
+    return {
+        "enrolled": has_enrolled_voiceprint(root),
+        "launched": True,
+        "returncode": rc,
+    }
+
+
 def run_onboarding_preflight(
     *,
     project_root: Optional[Path] = None,
     download_models: bool = True,
     check_only: bool = False,
+    enroll_voice: bool = True,
     quiet: bool = False,
 ) -> Dict[str, Any]:
     """Run first-time `.env` initialization, model verification/download, and user guidance."""
@@ -306,7 +354,13 @@ def run_onboarding_preflight(
             for name, err in model_info["errors"].items():
                 print(f"[Models] WARN: Could not download {name}: {err}", file=sys.stderr)
 
-    return {"env": env_info, "models": model_info}
+    voice_info = ensure_voice_enrolled(
+        project_root=project_root,
+        launch_gui=(enroll_voice and not check_only and model_info.get("all_ready", True)),
+        quiet=quiet,
+    )
+
+    return {"env": env_info, "models": model_info, "voice": voice_info}
 
 
 if __name__ == "__main__":

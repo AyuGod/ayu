@@ -467,7 +467,7 @@ class DashJsApi:
 class DashWindow:
     """Main application window rendering the WebGL 2 Holo Orb Dashboard via Edge WebView2."""
 
-    WINDOW_TITLE = "A.Y.U. // HOLO ORB"
+    WINDOW_TITLE = "A.Y.U"
 
     def __init__(self, use_server: bool = True, start_speech: bool = True):
         self._is_closing = False

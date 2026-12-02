@@ -12,7 +12,7 @@ This directory houses the multimodal voice processing pipeline and the **Gemini 
 * **Fault Tolerance**: Automatic error classification (`429` quota exhaustion, `503`/`504` backend saturation) with exponential backoff and cooling periods.
 * **Concurrency Guard**: Bounded semaphore (`_LIVE_SLOTS = 3`) preventing secondary generation tasks from exhausting connection bandwidth.
 
-### 2. Full-Duplex Live Streaming Engine ([`live_session_main.py`](file:///Z:/A.Y.U.bkp/speech/live_session_main.py))
+### 2. Full-Duplex Live Streaming Engine ([`frontend_engine.py`](file:///Z:/A.Y.U.bkp/speech/frontend_engine.py))
 * **`LiveSessionEngine`**: Manages end-to-end WebSocket connection lifecycles, reconnect backoffs, and stream state machines.
 * **`LiveConnectConfig` Specification**:
   * Audio modality enforcement (`response_modalities=["AUDIO"]`)

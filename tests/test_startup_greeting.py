@@ -271,7 +271,7 @@ class TestStartupGreeter(unittest.TestCase):
 
 class TestLiveSessionStartupHook(unittest.IsolatedAsyncioTestCase):
     async def test_deliver_startup_briefing_uses_service_hook(self):
-        from speech.live_session_main import LiveSessionEngine
+        from speech.frontend_engine import LiveSessionEngine
 
         engine = LiveSessionEngine.__new__(LiveSessionEngine)
         engine._awake = True
@@ -284,7 +284,7 @@ class TestLiveSessionStartupHook(unittest.IsolatedAsyncioTestCase):
         )
         engine._send_text = AsyncMock()
 
-        with patch("speech.live_session_main.asyncio.sleep", new=AsyncMock()):
+        with patch("speech.frontend_engine.asyncio.sleep", new=AsyncMock()):
             await engine.deliver_startup_briefing()
 
         engine._send_text.assert_awaited_once_with(
