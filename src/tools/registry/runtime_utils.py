@@ -80,7 +80,7 @@ def build_scrubbed_env(
         env[k] = v
 
     existing_pp = env.get("PYTHONPATH", "")
-    pp_parts = [str(p) for p in pythonpath_entries if p]
+    pp_parts = [p for p in pythonpath_entries if p]
     if existing_pp:
         pp_parts.append(existing_pp)
     if pp_parts:
@@ -99,7 +99,7 @@ def load_tools_config_section(section: str, config_path: Optional[Path] = None) 
     target = config_path or (PROJECT_ROOT / "config.yaml")
     try:
         if target.is_file():
-            import yaml
+            import yaml  # pyrefly: ignore[untyped-import]
 
             with open(target, "r", encoding="utf-8") as fh:
                 parsed = yaml.safe_load(fh) or {}

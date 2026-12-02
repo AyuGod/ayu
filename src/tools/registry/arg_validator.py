@@ -198,8 +198,8 @@ def validate_bridge_call_args(
             return None
 
         try:
-            from jsonschema.exceptions import best_match
-            from jsonschema.validators import validator_for
+            from jsonschema.exceptions import best_match  # pyrefly: ignore[untyped-import]
+            from jsonschema.validators import validator_for  # pyrefly: ignore[untyped-import]
         except ImportError:
             return None
 
