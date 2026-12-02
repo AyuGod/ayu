@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 
 def _load_bootstrap_module():
-    launcher_dir = Path(__file__).resolve().parents[1] / "src" / "dashboard.ts" / ".launcher"
+    launcher_dir = Path(__file__).resolve().parents[1] / "src" / ".launcher"
     spec = importlib.util.spec_from_file_location("test_dts_bootstrap", str(launcher_dir / "bootstrap.py"))
     mod = importlib.util.module_from_spec(spec)
     sys.modules["test_dts_bootstrap"] = mod

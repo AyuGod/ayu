@@ -13,7 +13,7 @@ import pytest
 
 from src.core.daemon_manager import DaemonSpec, DaemonStatus, ProcessManager, get_daemon_specs
 
-_LAUNCHER_INIT = Path(__file__).resolve().parent.parent / "src" / "dashboard.ts" / ".launcher" / "__init__.py"
+_LAUNCHER_INIT = Path(__file__).resolve().parent.parent / "src" / ".launcher" / "__init__.py"
 _SPEC = importlib.util.spec_from_file_location(
     "dts_launcher",
     str(_LAUNCHER_INIT),

@@ -157,9 +157,15 @@ Every equation inside `src/brain/`—PAD homeostatic decay, MAUA utility scoring
 ```powershell
 git clone https://github.com/AyuGod/ayu.git
 cd ayu
-uv sync                       # or: pip install -r requirements.txt
-ayu setup                     # creates .env and configures API keys
-ayu                           # launches A.Y.U.
+.\src\.launcher\ayu.bat   # auto-syncs .venv via uv, creates .env, downloads models & launches A.Y.U.
+```
+
+Or step-by-step with `uv`:
+```powershell
+uv sync                       # creates .venv from uv.lock (or: pip install -r requirements.txt)
+uv run ayu setup              # creates .env and downloads local AI models
+uv run ayu install-global     # adds `ayu` to your PATH (~/.local/bin)
+ayu                           # launches A.Y.U. from anywhere
 ```
 
 Run checks before opening a PR:
