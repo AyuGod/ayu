@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional
 
 from core.config import PROJECT_ROOT
 from providers.base import read_env_var
+from tools.registry.registry import registry
 
 logger = logging.getLogger("AYU.Tools.EnvConfig")
 
@@ -286,6 +287,86 @@ async def execute_configure_env(
         "error": f"Unknown action '{action}'. Use 'configure_provider', 'set', 'get', 'list', or 'unset'.",
     }
 
+
+_CONFIGURE_ENV_SCHEMA: Dict[str, Any] = {
+    "name": "configure_env",
+    "description": (
+        "Configure any LLM provider (cloudflare, gemini, openrouter, groq, openai, deepseek, "
+        "anthropic, mistral, together, xai, perplexity, cohere, edenai, ollama) or modify any "
+        "`.env` key/value on demand. Persists changes to `.env`, updates `os.environ` live, "
+        "auto-discovers Cloudflare AI Gateway IDs when possible, resets circuit breakers, "
+        "and optionally verifies provider health."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "action": {
+                "type": "string",
+                "enum": ["configure_provider", "set", "get", "list", "unset"],
+                "description": "Operation: 'configure_provider' (setup provider key/model/priority), 'set' (set .env key), 'get' (read masked value), 'list' (show all providers & .env keys), 'unset' (remove key).",
+            },
+            "provider": {
+                "type": "string",
+                "description": "Provider name for 'configure_provider' (e.g. 'cloudflare', 'groq', 'openai', 'gemini', 'openrouter', 'anthropic', 'deepseek').",
+            },
+            "api_key": {
+                "type": "string",
+                "description": "API key or token for the provider.",
+            },
+            "model": {
+                "type": "string",
+                "description": "Optional preferred default model for the provider.",
+            },
+            "account_id": {
+                "type": "string",
+                "description": "Optional account ID (e.g. Cloudflare Account ID).",
+            },
+            "gateway_id": {
+                "type": "string",
+                "description": "Optional gateway ID (e.g. Cloudflare AI Gateway ID).",
+            },
+            "base_url": {
+                "type": "string",
+                "description": "Optional custom base URL.",
+            },
+            "priority": {
+                "type": "string",
+                "enum": ["first", "default"],
+                "description": "Set to 'first' to move this provider to the top of LLM_PROVIDER_ORDER.",
+            },
+            "verify": {
+                "type": "boolean",
+                "description": "Run a live health check after configuring (default: true).",
+            },
+            "key": {
+                "type": "string",
+                "description": "Environment variable name for 'set', 'get', or 'unset'.",
+            },
+            "value": {
+                "type": "string",
+                "description": "Environment variable value for 'set'.",
+            },
+            "entries": {
+                "type": "object",
+                "description": "Optional dictionary of multiple key-value pairs for 'set'.",
+            },
+        },
+        "required": [],
+    },
+    "behavior": "NON_BLOCKING",
+    "scope": "voice",
+    "tier": "primary_native",
+    "mcp_mirror": None,
+}
+
+registry.register(
+    "configure_env",
+    schema=_CONFIGURE_ENV_SCHEMA,
+    handler=execute_configure_env,
+    scope="voice",
+    toolset="config",
+    source="voice",
+)
 
 __all__ = ["execute_configure_env"]
 

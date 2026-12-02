@@ -145,7 +145,7 @@ class BackgroundProcessRegistry:
             logger.debug("[BgProcess] Checkpoint write skipped: %s", exc)
 
     def _resolve_session(self, session_id: str) -> Optional[BackgroundProcessSession]:
-        clean = str(session_id or "").strip()
+        clean = (session_id or "").strip()
         if not clean:
             return None
         with self._lock:
@@ -295,7 +295,7 @@ class BackgroundProcessRegistry:
         session_id = f"proc_{uuid.uuid4().hex[:12]}"
 
         compiled: List[re.Pattern[str]] = []
-        raw_watches = [str(p) for p in (watch_patterns or []) if str(p).strip()]
+        raw_watches = [p for p in (watch_patterns or []) if p.strip()]
         for pat in raw_watches[:10]:
             try:
                 compiled.append(re.compile(pat, re.IGNORECASE))
@@ -331,7 +331,7 @@ class BackgroundProcessRegistry:
             pid=proc.pid,
             process=proc,
             started_at=time.monotonic(),
-            notify_on_complete=bool(notify_on_complete),
+            notify_on_complete=notify_on_complete,
             watch_patterns=raw_watches,
             _compiled_watches=compiled,
             _event_callback=event_callback,
@@ -411,11 +411,11 @@ class BackgroundProcessRegistry:
         with sess._lock:
             lines = redact_secrets(sess.output_buffer).splitlines()
             total = len(lines)
-            lim = max(1, min(int(limit or 200), 2000))
+            lim = max(1, min(limit or 200, 2000))
             if offset is None:
                 start = max(0, total - lim)
             else:
-                start = max(0, int(offset))
+                start = max(0, offset)
             slice_lines = lines[start : start + lim]
             return {
                 "success": True,
