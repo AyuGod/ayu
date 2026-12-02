@@ -15,6 +15,7 @@ authors = [
 dependencies = [
     "PySide6>=6.6,<7",
     "PySide6-Addons",
+    "pywebview>=5.0",
     "sounddevice>=0.4,<1",
     "numpy>=1.24,<2.5",
     "google-genai>=2.8.0,<3",
@@ -25,6 +26,11 @@ dependencies = [
     "python-dotenv>=1.0,<2",
     "pyyaml>=6.0.0",
     "websockets>=12.0,<15",
+    "fastapi>=0.115.0",
+    "uvicorn>=0.31.0",
+    "pydantic>=2.0",
+    "httpx>=0.27",
+    "aiohttp>=3.9",
     "mcp>=1.2.0",
     "pyautogui",
     "pyperclip",
@@ -49,6 +55,8 @@ dependencies = [
     "youtube-transcript-api",
     "discord.py",
     "playwright>=1.40,<2",
+    "camoufox[geoip]>=0.5.9",
+    "instagrapi",
     "z3-solver>=4.12.0",
     'comtypes; sys_platform == "win32"',
     'pycaw; sys_platform == "win32"',
@@ -60,11 +68,13 @@ dependencies = [
     "onnxruntime>=1.16.0",
     "tokenizers>=0.19.0",
     "huggingface_hub>=0.23.0",
+    "kaldi-native-fbank",
+    "mediapipe",
 ]
 
 [project.scripts]
 mgc = "mgc.cli:main"
-ayu = "src.ayu.cli:main"
+ayu = "ayu_launcher.cli.cli:main"
 
 [project.optional-dependencies]
 dev = [
@@ -135,5 +145,9 @@ ignore = [
     "B008",
 ]
 
-[tool.setuptools.packages.find]
-where = ["src"]
+[tool.setuptools]
+packages = ["ayu_launcher", "ayu_launcher.cli"]
+
+[tool.setuptools.package-dir]
+"ayu_launcher" = "src/.launcher"
+"ayu_launcher.cli" = "src/.launcher/cli"

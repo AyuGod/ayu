@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Optional, Sequence
 
 if __package__ in (None, ""):
     _here = Path(__file__).resolve().parent
-    _src = _here.parent.parent
+    _src = _here.parent
     for _p in (str(_here), str(_src)):
         if _p not in sys.path:
             sys.path.insert(0, _p)

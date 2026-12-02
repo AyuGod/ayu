@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
-LAUNCHER_DIR = SRC / "dashboard.ts" / ".launcher"
+LAUNCHER_DIR = SRC / ".launcher"
 for p in (str(ROOT), str(SRC)):
     if p not in sys.path:
         sys.path.insert(0, p)

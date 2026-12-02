@@ -27,7 +27,7 @@ from rich.text import Text
 # Ensure `src/` is on sys.path when executed directly as a script
 _THIS_FILE = Path(__file__).resolve()
 _LAUNCHER_DIR = _THIS_FILE.parent.parent
-_PROJECT_ROOT = _LAUNCHER_DIR.parent.parent.parent
+_PROJECT_ROOT = _LAUNCHER_DIR.parent.parent
 _SRC_DIR = _PROJECT_ROOT / "src"
 if str(_SRC_DIR) not in sys.path:
     sys.path.insert(0, str(_SRC_DIR))

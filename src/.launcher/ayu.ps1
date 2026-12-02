@@ -704,6 +704,74 @@ function Find-Python {
     throw 'No working Python 3 interpreter was found. Specify -PythonCommand with a python.exe path.'
 }
 
+function Find-Uv {
+    param([switch]$AutoInstall)
+
+    $cmd = Get-Command -Name 'uv' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($null -ne $cmd) {
+        return [string]$cmd.Source
+    }
+
+    $candidates = @(
+        (Join-Path $env:USERPROFILE '.local\bin\uv.exe'),
+        (Join-Path $env:LOCALAPPDATA 'uv\uv.exe'),
+        (Join-Path $env:USERPROFILE '.cargo\bin\uv.exe')
+    )
+    foreach ($cand in $candidates) {
+        if (-not [string]::IsNullOrWhiteSpace($cand) -and (Test-Path -LiteralPath $cand -PathType Leaf)) {
+            $dir = Split-Path -Parent $cand
+            $env:PATH = "$dir;$env:PATH"
+            return $cand
+        }
+    }
+
+    if ($AutoInstall) {
+        Write-Status 'uv not found; installing uv automatically...' 'Warn'
+        try {
+            $ErrorActionPreference = 'Continue'
+            Invoke-RestMethod 'https://astral.sh/uv/install.ps1' | Invoke-Expression
+        } catch {
+            Write-Status ("uv auto-install failed ({0}); falling back to venv/pip." -f $_.Exception.Message) 'Warn'
+            return $null
+        }
+        foreach ($cand in $candidates) {
+            if (-not [string]::IsNullOrWhiteSpace($cand) -and (Test-Path -LiteralPath $cand -PathType Leaf)) {
+                $dir = Split-Path -Parent $cand
+                $env:PATH = "$dir;$env:PATH"
+                Write-Status "Installed uv: $cand" 'Good'
+                return $cand
+            }
+        }
+        $cmdAfter = Get-Command -Name 'uv' -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if ($null -ne $cmdAfter) {
+            return [string]$cmdAfter.Source
+        }
+    }
+
+    return $null
+}
+
+function Get-FilesCombinedHash {
+    param([string[]]$Paths)
+
+    $parts = @()
+    foreach ($p in $Paths) {
+        if (-not [string]::IsNullOrWhiteSpace($p) -and (Test-Path -LiteralPath $p -PathType Leaf)) {
+            $parts += (Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash
+        }
+    }
+    if ($parts.Count -eq 0) {
+        return $null
+    }
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes(($parts -join ':'))
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        return ([System.BitConverter]::ToString($sha.ComputeHash($bytes))).Replace('-', '')
+    } finally {
+        $sha.Dispose()
+    }
+}
+
 function Save-State {
     param(
         [string]$Path,
@@ -1001,10 +1069,23 @@ try {
     Push-Location -LiteralPath $ProjectRoot
     $locationPushed = $true
 
+    $pyprojectPath = Join-Path $ProjectRoot 'pyproject.toml'
+    $uvLockPath = Join-Path $ProjectRoot 'uv.lock'
+    $useUv = $false
+    $uvExe = $null
+    if ((Test-Path -LiteralPath $pyprojectPath -PathType Leaf) -and [string]::IsNullOrWhiteSpace($RequirementsFile)) {
+        $uvExe = Find-Uv -AutoInstall:(-not $SkipDependencies)
+        if ($null -ne $uvExe) {
+            $useUv = $true
+        }
+    }
+
     Write-Ui ''
     Write-Status '[2/4] Preparing the Python environment...'
 
-    if (-not (Test-Path -LiteralPath $venvPath)) {
+    if ($useUv) {
+        Write-Status "Using uv: $uvExe" 'Muted'
+    } elseif (-not (Test-Path -LiteralPath $venvPath)) {
         $bootstrapPython = Find-Python $PythonCommand
 
         Write-Status "Creating environment: $venvPath"
@@ -1020,153 +1101,218 @@ try {
         throw "The environment directory is incomplete: $venvPath. Select a new location with -VenvDirectory or repair the existing environment."
     }
 
-    $pythonInfo = Get-PythonInfo $venvPython
+    if (-not $useUv) {
+        $pythonInfo = Get-PythonInfo $venvPython
 
-    if (
-        $null -eq $pythonInfo -or
-        $pythonInfo.major -ne 3 -or
-        $pythonInfo.prefix -eq $pythonInfo.base_prefix
-    ) {
-        throw "The virtual environment's Python is not working: $venvPython"
-    }
+        if (
+            $null -eq $pythonInfo -or
+            $pythonInfo.major -ne 3 -or
+            $pythonInfo.prefix -eq $pythonInfo.base_prefix
+        ) {
+            throw "The virtual environment's Python is not working: $venvPython"
+        }
 
-    $actualPrefix = [System.IO.Path]::GetFullPath(
-        $pythonInfo.prefix
-    ).TrimEnd('\')
+        $actualPrefix = [System.IO.Path]::GetFullPath(
+            $pythonInfo.prefix
+        ).TrimEnd('\')
 
-    if ($actualPrefix -ne $venvPath.TrimEnd('\')) {
-        throw "Python reported an unexpected environment: $actualPrefix"
-    }
+        if ($actualPrefix -ne $venvPath.TrimEnd('\')) {
+            throw "Python reported an unexpected environment: $actualPrefix"
+        }
 
-    Write-Status (
-        'Python {0} | {1}' -f $pythonInfo.version, $venvPath
-    ) 'Good'
+        Write-Status (
+            'Python {0} | {1}' -f $pythonInfo.version, $venvPath
+        ) 'Good'
 
-    $env:VIRTUAL_ENV = $venvPath
-    $env:PATH = $venvScripts + ';' + $savedEnvironment['PATH']
-
-    $pipProbe = Invoke-Probe $venvPython @('-m', 'pip', '--version')
-
-    if ($pipProbe.ExitCode -ne 0) {
-        Write-Status 'pip is unavailable; attempting ensurepip recovery.' 'Warn'
-
-        Invoke-Checked $venvPython `
-            @('-m', 'ensurepip', '--upgrade') `
-            'pip bootstrap'
+        $env:VIRTUAL_ENV = $venvPath
+        $env:PATH = $venvScripts + ';' + $savedEnvironment['PATH']
 
         $pipProbe = Invoke-Probe $venvPython @('-m', 'pip', '--version')
 
         if ($pipProbe.ExitCode -ne 0) {
-            throw "pip is still unavailable: $($pipProbe.Output)"
-        }
-    }
+            Write-Status 'pip is unavailable; attempting ensurepip recovery.' 'Warn'
 
-    Write-Status $pipProbe.Output 'Muted'
+            Invoke-Checked $venvPython `
+                @('-m', 'ensurepip', '--upgrade') `
+                'pip bootstrap'
+
+            $pipProbe = Invoke-Probe $venvPython @('-m', 'pip', '--version')
+
+            if ($pipProbe.ExitCode -ne 0) {
+                throw "pip is still unavailable: $($pipProbe.Output)"
+            }
+        }
+
+        Write-Status $pipProbe.Output 'Muted'
+    }
 
     Write-Ui ''
     Write-Status '[3/4] Resolving and validating dependencies...'
 
-    $reqHash = $null
-    $cachedReqMatch = $false
-    if (Test-Path -LiteralPath $requirementsPath -PathType Leaf) {
-        try {
-            $reqHash = (Get-FileHash -LiteralPath $requirementsPath -Algorithm SHA256).Hash
-            if (
-                -not $SetupOnly -and
-                $stateFile -and
-                (Test-Path -LiteralPath $stateFile -PathType Leaf)
-            ) {
+    if ($useUv) {
+        $depsHash = Get-FilesCombinedHash @($pyprojectPath, $uvLockPath)
+        $cachedDepsMatch = $false
+        if (
+            -not $SetupOnly -and
+            $depsHash -and
+            $stateFile -and
+            (Test-Path -LiteralPath $stateFile -PathType Leaf) -and
+            (Test-Path -LiteralPath $venvPython -PathType Leaf)
+        ) {
+            try {
                 $prevState = Get-Content -LiteralPath $stateFile -Raw -Encoding UTF8 | ConvertFrom-Json
                 if (
                     $prevState.status -eq 'success' -and
-                    $prevState.PSObject.Properties['requirements_sha256'] -and
-                    $prevState.requirements_sha256 -eq $reqHash
+                    $prevState.PSObject.Properties['deps_sha256'] -and
+                    $prevState.deps_sha256 -eq $depsHash
                 ) {
-                    $cachedReqMatch = $true
+                    $cachedDepsMatch = $true
                 }
-            }
-        } catch {}
-    }
-    if ($null -ne $state -and $reqHash) {
-        $state['requirements_sha256'] = $reqHash
-    }
-
-    if ($SkipDependencies) {
-        Write-Status 'Dependency check skipped by request (-SkipDependencies).' 'Warn'
-    } elseif ($cachedReqMatch) {
-        Write-Status 'Dependencies already verified (requirements unchanged; skipping pip check).' 'Good'
-    } elseif (
-        Test-Path -LiteralPath $requirementsPath -PathType Leaf
-    ) {
-        Write-Status "Requirements: $requirementsPath" 'Muted'
-
-        $installArguments = @(
-            '-m', 'pip', 'install',
-            '--no-input',
-            '--requirement', $requirementsPath
-        )
-
-        $pipHelp = Invoke-Probe $venvPython @(
-            '-m', 'pip', 'install', '--help'
-        )
-
-        if (
-            $pipHelp.ExitCode -eq 0 -and
-            $pipHelp.Output -match '(?m)^\s*--report\b'
-        ) {
-            $reportPath = [System.IO.Path]::GetTempFileName()
-            $installArguments += @('--report', $reportPath)
+            } catch {}
+        }
+        if ($null -ne $state -and $depsHash) {
+            $state['deps_sha256'] = $depsHash
         }
 
-        Invoke-Checked $venvPython $installArguments `
-            'Dependency installation'
+        if ($SkipDependencies) {
+            Write-Status 'Dependency sync skipped by request (-SkipDependencies).' 'Warn'
+        } elseif ($cachedDepsMatch) {
+            Write-Status 'Dependencies already verified (pyproject.toml / uv.lock unchanged; skipping uv sync).' 'Good'
+        } else {
+            Write-Status "Syncing environment with uv ($pyprojectPath)..." 'Muted'
+            $uvArgs = if (Test-Path -LiteralPath $uvLockPath -PathType Leaf) {
+                @('sync', '--locked', '--inexact')
+            } else {
+                @('sync', '--inexact')
+            }
+            $uvSyncProbe = Invoke-Probe $uvExe $uvArgs
+            if ($uvSyncProbe.ExitCode -ne 0 -and $uvArgs -contains '--locked') {
+                Write-Status 'uv.lock out of sync with pyproject.toml; running uv sync to update...' 'Warn'
+                Invoke-Checked $uvExe @('sync', '--inexact') 'uv dependency sync'
+            } elseif ($uvSyncProbe.ExitCode -ne 0) {
+                Write-Host $uvSyncProbe.Output
+                throw "uv dependency sync failed with exit code $($uvSyncProbe.ExitCode)."
+            } else {
+                if (-not [string]::IsNullOrWhiteSpace($uvSyncProbe.Output)) {
+                    Write-Status $uvSyncProbe.Output 'Muted'
+                }
+                Write-Status 'uv environment sync completed.' 'Good'
+            }
+        }
 
-        if ($reportPath) {
+        if (-not (Test-Path -LiteralPath $venvPython -PathType Leaf)) {
+            throw "uv sync did not produce expected Python interpreter at: $venvPython"
+        }
+        $pythonInfo = Get-PythonInfo $venvPython
+        if ($null -eq $pythonInfo -or $pythonInfo.major -ne 3) {
+            throw "The virtual environment's Python is not working: $venvPython"
+        }
+        Write-Status ('Python {0} | {1}' -f $pythonInfo.version, $venvPath) 'Good'
+        $env:VIRTUAL_ENV = $venvPath
+        $env:PATH = $venvScripts + ';' + $savedEnvironment['PATH']
+    } else {
+        $reqHash = $null
+        $cachedReqMatch = $false
+        if (Test-Path -LiteralPath $requirementsPath -PathType Leaf) {
             try {
-                $report = Get-Content -LiteralPath $reportPath `
-                    -Raw -Encoding UTF8 | ConvertFrom-Json
-
-                $changes = @($report.install)
-
-                if ($changes.Count -eq 0) {
-                    Write-Status 'Requirements satisfied; no installations needed.' 'Good'
-                } else {
-                    Write-Status (
-                        'Installed or updated {0} package(s):' -f
-                        $changes.Count
-                    ) 'Good'
-
-                    foreach ($package in $changes) {
-                        Write-Status (
-                            '  {0} {1}' -f
-                            $package.metadata.name,
-                            $package.metadata.version
-                        ) 'Good'
+                $reqHash = (Get-FileHash -LiteralPath $requirementsPath -Algorithm SHA256).Hash
+                if (
+                    -not $SetupOnly -and
+                    $stateFile -and
+                    (Test-Path -LiteralPath $stateFile -PathType Leaf)
+                ) {
+                    $prevState = Get-Content -LiteralPath $stateFile -Raw -Encoding UTF8 | ConvertFrom-Json
+                    if (
+                        $prevState.status -eq 'success' -and
+                        $prevState.PSObject.Properties['requirements_sha256'] -and
+                        $prevState.requirements_sha256 -eq $reqHash
+                    ) {
+                        $cachedReqMatch = $true
                     }
                 }
-            } catch {
-                Write-Status 'Installation succeeded, but its report could not be summarized.' 'Warn'
+            } catch {}
+        }
+        if ($null -ne $state -and $reqHash) {
+            $state['requirements_sha256'] = $reqHash
+        }
+
+        if ($SkipDependencies) {
+            Write-Status 'Dependency check skipped by request (-SkipDependencies).' 'Warn'
+        } elseif ($cachedReqMatch) {
+            Write-Status 'Dependencies already verified (requirements unchanged; skipping pip check).' 'Good'
+        } elseif (
+            Test-Path -LiteralPath $requirementsPath -PathType Leaf
+        ) {
+            Write-Status "Requirements: $requirementsPath" 'Muted'
+
+            $installArguments = @(
+                '-m', 'pip', 'install',
+                '--no-input',
+                '--requirement', $requirementsPath
+            )
+
+            $pipHelp = Invoke-Probe $venvPython @(
+                '-m', 'pip', 'install', '--help'
+            )
+
+            if (
+                $pipHelp.ExitCode -eq 0 -and
+                $pipHelp.Output -match '(?m)^\s*--report\b'
+            ) {
+                $reportPath = [System.IO.Path]::GetTempFileName()
+                $installArguments += @('--report', $reportPath)
+            }
+
+            Invoke-Checked $venvPython $installArguments `
+                'Dependency installation'
+
+            if ($reportPath) {
+                try {
+                    $report = Get-Content -LiteralPath $reportPath `
+                        -Raw -Encoding UTF8 | ConvertFrom-Json
+
+                    $changes = @($report.install)
+
+                    if ($changes.Count -eq 0) {
+                        Write-Status 'Requirements satisfied; no installations needed.' 'Good'
+                    } else {
+                        Write-Status (
+                            'Installed or updated {0} package(s):' -f
+                            $changes.Count
+                        ) 'Good'
+
+                        foreach ($package in $changes) {
+                            Write-Status (
+                                '  {0} {1}' -f
+                                $package.metadata.name,
+                                $package.metadata.version
+                            ) 'Good'
+                        }
+                    }
+                } catch {
+                    Write-Status 'Installation succeeded, but its report could not be summarized.' 'Warn'
+                }
+            } else {
+                Write-Status 'Requirements installation completed.' 'Good'
             }
         } else {
-            Write-Status 'Requirements installation completed.' 'Good'
+            Write-Status 'No requirements.txt found; installation skipped.' 'Warn'
         }
-    } else {
-        Write-Status 'No requirements.txt found; installation skipped.' 'Warn'
-    }
 
-    if (-not $SkipDependencies -and -not $cachedReqMatch) {
-        Write-Status 'Checking installed dependency compatibility...'
+        if (-not $SkipDependencies -and -not $cachedReqMatch) {
+            Write-Status 'Checking installed dependency compatibility...'
 
-        Invoke-Checked $venvPython @('-m', 'pip', 'check') `
-            'Dependency health check'
+            Invoke-Checked $venvPython @('-m', 'pip', 'check') `
+                'Dependency health check'
 
-        Write-Status 'Dependency health check passed.' 'Good'
+            Write-Status 'Dependency health check passed.' 'Good'
+        }
     }
 
     Write-Ui ''
-    Write-Status '[4/5] Verifying .env configuration & local AI models...'
+    Write-Status '[4/4] Verifying .env configuration & local AI models...'
 
-    $bootstrapScript = Join-Path $ProjectRoot 'src\dashboard.ts\.launcher\bootstrap.py'
+    $bootstrapScript = Join-Path $PSScriptRoot 'bootstrap.py'
     if (Test-Path -LiteralPath $bootstrapScript -PathType Leaf) {
         $bootArgs = @($bootstrapScript)
         if ($SkipModels) {

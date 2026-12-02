@@ -1,7 +1,7 @@
 @echo off
 setlocal
 set "LAUNCHER_DIR=%~dp0"
-for %%I in ("%LAUNCHER_DIR%..\..\..") do set "AYU_ROOT=%%~fI"
+for %%I in ("%LAUNCHER_DIR%..\..") do set "AYU_ROOT=%%~fI"
 
 where pwsh >nul 2>nul
 if %errorlevel% equ 0 (
