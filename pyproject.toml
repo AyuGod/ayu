@@ -7,7 +7,7 @@ name = "ayu"
 version = "0.1.0"
 description = "A.Y.U. | Shadow — Gemini Live Multimodal Desktop Studio & Autonomous Neural Agent"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.10,<3.13"
 license = { file = "LICENSE.md" }
 authors = [
     { name = "A.Y.U. Developer" }
