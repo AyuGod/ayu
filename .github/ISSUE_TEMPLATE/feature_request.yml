@@ -1,0 +1,30 @@
+name: Feature / Behavior Request
+description: Propose a new capability, cognitive improvement, or human-like behavior for A.Y.U.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: subsystem
+    attributes:
+      label: Target Subsystem
+      options:
+        - Cognitive Engine (src/brain/cognitive/)
+        - Proactive Awareness (src/brain/awareness/proactive/)
+        - Speech & Filters (src/speech/filters/)
+        - Memory Vault (src/brain/memory/)
+        - Tools / MCP (src/tools/)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem or human behavior gap does this solve?
+      validations:
+        required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Behavior / Design
+      validations:
+        required: true
