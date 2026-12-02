@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Cognitive Math & Architecture Paper
+    url: https://github.com/AyuGod/ayu/blob/master/docs/AYU_COGNITIVE_PAPER.md
+    about: Read the 7-layer cognitive cascade and mathematical derivations for src/brain/.
+  - name: Security Vulnerability Report
+    url: https://github.com/AyuGod/ayu/security/policy
+    about: Please report security issues privately instead of opening a public issue.
