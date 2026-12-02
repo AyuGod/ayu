@@ -19,10 +19,11 @@
 
 - [Introduction](#introduction)
 - [Core Working (Architecture)](#core-working-architecture)
+- [The Hard Problems A.Y.U. Solves](#the-hard-problems-ayu-solves)
 - [What Makes A.Y.U. Different](#what-makes-ayu-different)
 - [Complex Subsystems Under Active Work](#complex-subsystems-under-active-work)
 - [Multi-POV Architecture](#multi-pov-architecture)
-- [Media Showcase](#media-showcase)
+- [Clean & Hygienic Codebase](#clean--hygienic-codebase)
 - [Research & Mathematics](#research--mathematics)
 - [Quick Start](#quick-start)
 - [Contributing & License](#contributing--license)
@@ -31,11 +32,11 @@
 
 ## Introduction
 
-**A.Y.U.** is a local-first, full-duplex neuro-symbolic desktop companion built for Windows 11. Rather than acting as a passive text box that waits for prompts, A.Y.U. runs continuously alongside you—streaming 16 kHz microphone audio, webcam frames, and DXGI screen captures upstream while responding at 24 kHz in real time through a 3D WebGL facial rig.
+**A.Y.U.** is a local-first, full-duplex neuro-symbolic desktop companion engineered for Windows 11. Unlike passive request-response assistants that sit idle until prompted, A.Y.U. runs continuously alongside the operator—ingesting 16 kHz microphone audio, desktop state, and communication signals while maintaining persistent cognitive memory, dynamic online learning, and real-time 24 kHz voice output.
 
-Behind the voice and avatar sits a multi-layered cognitive architecture: biometric speaker verification, acoustic echo cancellation, Pleasure-Arousal-Dominance (PAD) emotional modeling, a contextual bandit + dual-ascent interruption controller, and a 4-tier persistent memory vault.
+The long-term objective set by my Boss is unambiguous: **build an autonomous companion indistinguishable from a human partner in timing, memory, tact, and situational awareness**. Reaching that bar requires solving genuinely hard systems problems—preventing proactive systems from collapsing into either spam or silence, filtering acoustic echo and non-operator voices before cloud egress, and retaining structured episodic and epistemic memory without context-window amnesia.
 
-> **Development Note**: A.Y.U. is under active, rapid development. Modules are continuously wired, tested, and refined. **Pull Requests are welcome**—see [`CONTRIBUTIONS.md`](CONTRIBUTIONS.md) and [`LICENSE.md`](LICENSE.md) before contributing.
+> **Development Note**: A.Y.U. is under active, rapid development. Core cognitive and acoustic subsystems are continuously refined, benchmarked, and hardened. **All Pull Requests are welcome**—see [`CONTRIBUTIONS.md`](CONTRIBUTIONS.md) and [`LICENSE.md`](LICENSE.md) before contributing.
 
 ---
 
@@ -43,70 +44,113 @@ Behind the voice and avatar sits a multi-layered cognitive architecture: biometr
 
 ```mermaid
 flowchart LR
-    Input["Mic (16 kHz) + Cam + DXGI Screen"] --> Gate["Speech Filters & EchoGuard<br/>(src/speech/filters/)"]
-    Gate --> Live["Gemini Live Full-Duplex<br/>(24 kHz Audio + Tools)"]
+    Input["16 kHz Mic + Desktop + Signals"] --> Gate["Acoustic & Intent Gate<br/>(src/speech/filters/ & EchoGuard)"]
+    Gate --> Live["Gemini Live Full-Duplex<br/>(24 kHz Audio + Tool Calls)"]
     Live <--> Brain["Cognitive Engine & Proactive Awareness<br/>(src/brain/cognitive/ & proactive/)"]
-    Brain --> Face["3D WebGL Viseme Rig<br/>(src/face/)"]
-    Brain --> Tools["Win32 UIA, MCP Bridge & Sandbox<br/>(src/tools/)"]
+    Brain <--> Mem[("4-Tier Cognitive Memory<br/>Episodic · Semantic · Prospective · Graph")]
+    Brain --> Tools["Sandboxed Execution & MCP<br/>(src/tools/ & src/providers/)"]
 ```
+
+---
+
+## The Hard Problems A.Y.U. Solves
+
+Building a human-like companion is not a prompt-engineering exercise—it is a real-time control, signal-processing, and memory-consistency problem:
+
+1. **Dynamic Online Learning Without "Silence Collapse"**:
+   Proactive agents fail in one of two ways: they interrupt too often and get muted, or they over-penalize dismissals until they never speak again. A.Y.U. pairs contextual bandits with a **Two-Way Lagrangian Dual-Ascent Controller** that continuously balances user annoyance against missed critical signals, keeping interruption thresholds calibrated within a bounded operating band.
+2. **Structured Cognitive Memory & Commitment Tracking**:
+   Human-like continuity requires more than vector similarity over old chat logs. A.Y.U. maintains a **4-tier cognitive memory architecture**—episodic event logs, distilled semantic facts, prospective commitments with deadlines, and an epistemic knowledge graph with Theory-of-Mind modeling—queried via hybrid BM25 (SQLite FTS5) and local dense embeddings.
+3. **Full-Duplex Acoustic Sanity**:
+   Simultaneously streaming 16 kHz mic input and 24 kHz speaker output on open speakers causes feedback loops and false triggers from background media. A.Y.U. solves this locally using **EchoGuard** orthogonal sub-band projection and on-device biometric speaker verification before any audio hits the cloud.
+4. **Anomalous Silence Detection Without Weekend False Alarms**:
+   Naively alerting when a contact hasn't messaged in $N$ hours breaks on weekends and off-hours. A.Y.U. models contact arrivals as a **Diurnal-Weekend Hawkes Point Process** across $2 \times 24$ weekday/weekend hourly strata with Benjamini-Hochberg False Discovery Rate (FDR) control.
+5. **Privacy-Safe Cloud Egress & Process Isolation**:
+   Local desktop awareness inevitably encounters API keys, passwords, and personal identifiers. A.Y.U. enforces an **EgressGuard + Pseudonymizer** layer before outbound LLM calls and isolates external MCP tool servers inside Win32 Kernel Job Objects so crashed child processes never leak or turn into zombies.
 
 ---
 
 ## What Makes A.Y.U. Different
 
-Most modern agentic tools fall into two predictable architectural tropes: **closed-clawed black-box wrappers** that hide every decision behind opaque cloud prompts, or **hermes-speed REST-polling messengers** that fire stateless HTTP requests, wait for STT → LLM → TTS round trips, and forget who you are five minutes later.
+Frameworks like **OpenClaw** (a multi-channel messaging gateway + ReAct runner) and **Hermes Agent** (a CLI/server agent OS with skills and persistent memory) are strong at text-first workflows, chat bridges, and terminal automation.
 
-A.Y.U. is engineered differently:
+**A.Y.U. targets a different problem**: real-time, full-duplex, emotionally and socially calibrated companionship on the desktop. Here is what A.Y.U. builds natively that messaging-gateway and CLI agents do not ship out of the box:
 
-| Feature | Generic Wrapper / Polling Agents | **A.Y.U.** |
+| Capability | Messaging-Gateway / CLI Agents (e.g., OpenClaw, Hermes) | **A.Y.U.** |
 | :--- | :--- | :--- |
-| **Voice Loop** | Turn-based STT → LLM → TTS lag | **Full-duplex Gemini Live WebSocket** (16 kHz in / 24 kHz out) |
-| **Acoustic Isolation** | Feeds speaker output back into mic | **EchoGuard** orthogonal projection + **biometric voiceprint verification** |
-| **Proactive Timing** | Silent until prompted, or spams alerts | **MAUA utility arbiter** + **Dual-Ascent controller** ("No Silence Collapse") |
-| **Memory** | Flat vector chunks / session amnesia | **4-Tier Vault** (Episodic, Semantic, Prospective, Epistemic Graph + FTS5) |
-| **OS Control** | Fragile screenshot-only coordinate guessing | **Win32 hooks, DXGI Desktop Duplication & Job-Object MCP sandboxes** |
-| **Privacy** | Raw context sent straight to cloud APIs | **EgressGuard + Pseudonymizer** scrubs PII/secrets before outbound calls |
+| **Audio & Turn-Taking** | Text-first / turn-based channels; no native full-duplex audio loop | **Full-duplex Gemini Live WebSocket** (16 kHz in / 24 kHz out) |
+| **Acoustic Filtering** | No real-time speaker-echo projection or biometric voiceprint gate | **EchoGuard** orthogonal projection + **local speaker verification** |
+| **Dynamic Threshold Learning** | Static cron/heartbeat intervals or manual prompt rules | **Contextual Bandit + Dual-Ascent controller** + shadow-mode uplift review |
+| **Affective & Social Timing** | Reactive prompt loops without continuous emotional state | **PAD affect decay + circadian modulation + MAUA utility arbitration** |
+| **Temporal Anomaly Modeling** | Standard timers / scheduled jobs | **Diurnal-Weekend Hawkes arrival model** with BH-FDR control |
+| **Outbound Privacy** | Direct provider/channel payloads | **EgressGuard + Pseudonymizer** scrubs PII/secrets before cloud calls |
 
 ---
 
 ## Complex Subsystems Under Active Work
 
-My dev is currently focused on hardening three core subsystems that power my human-like behavior:
+My dev is currently focused on three complex subsystems that carry the core behavioral load:
 
 ### 1. [`src/brain/awareness/proactive/`](src/brain/awareness/proactive)
-Gives A.Y.U. **social and situational tact**. It collects signals across mood, focus, circadian rhythm, weather, hardware state, and messaging cadence (`hooks/`, `sensory/`, `temporal/`, `environmental/`), evaluates PAD emotional state (`emotion.py`) and social policy (`social_policy.py`), and shapes unprompted outreach (`delivery/companion_phrasing.py`) so it feels like a real companion rather than a noisy notification daemon.
+- **What it is**: A.Y.U.'s social intelligence and situational awareness layer.
+- **What problem it solves**: Knowing *what* happened on a machine is easy; knowing *whether*, *when*, and *how* a human companion would bring it up is hard.
+- **How it should behave**: It continuously fuses operator mood, focus state, circadian phase, world/weather context, hardware telemetry, and social cadence into a coherent internal state. Using Pleasure-Arousal-Dominance (PAD) homeostatic decay and social policy rules, it decides whether an observation merits a spoken interruption, a quiet ambient cue, or complete silence—and phrases any outreach naturally rather than like a system alert.
 
 ### 2. [`src/brain/cognitive/`](src/brain/cognitive)
-A.Y.U.'s **autonomous decision and learning core**. It scores incoming events for salience (`attention/`), arbitrates whether to speak, show a HUD notice, or stay silent (`arbitration/`), gates tool execution (`execution/`, `security/`), learns user tolerance via contextual bandits and two-way Lagrangian dual ascent (`learning/`), and detects anomalous communication silences using a diurnal-weekend Hawkes point process (`sensory/hawkes.py`).
+- **What it is**: A.Y.U.'s autonomous decision-making, learning, and long-term memory engine.
+- **What problem it solves**: Standard LLM loops have no principled way to prioritize competing signals, learn from user dismissals over time, or verify their own actions before execution.
+- **How it should behave**: It scores incoming sensory events for salience, routes candidate actions through utility arbitration and safety gates, tracks open commitments and epistemic beliefs across sessions, and updates its own interruption thresholds online via contextual bandits and dual-ascent control—while running shadow-mode evaluations so new policies never degrade the operator experience.
 
 ### 3. [`src/speech/filters/`](src/speech/filters)
-A.Y.U.'s **local acoustic and intent bouncer**. Before audio consumes cloud tokens or triggers tools, it verifies speaker identity via local voiceprints (`speaker_verifier.py`), classifies intent and conversational soft cues (`intent_classifier.py`, `semantic_intent.py`, `soft_cues.py`), arbitrates risky confirmations (`confirmation_arbiter.py`), and monitors live audio/VAD telemetry (`input_monitor.py`, `telemetry.py`).
+- **What it is**: A.Y.U.'s local acoustic, biometric, and intent-gating pipeline.
+- **What problem it solves**: In an always-listening desktop environment, background voices, media playback, and ambiguous utterances cause false activations, wasted tokens, and unintended tool calls.
+- **How it should behave**: Before audio is escalated to cloud reasoning, it must verify that the speaker matches the enrolled operator voiceprint, distinguish genuine commands from ambient soft cues or incomplete fragments, classify intent locally, and enforce explicit confirmation gating for high-impact actions—all with sub-frame latency.
 
 ---
 
 ## Multi-POV Architecture
 
-To move closer to human-level interaction, A.Y.U. processes the world from five simultaneous perspectives (POVs):
+To approximate human-level judgment, A.Y.U. evaluates every moment from five simultaneous perspectives (POVs):
 
-1. **Acoustic & Biometric POV** (`src/speech/`): Distinguishes the operator's voice from background media and suppresses its own speaker echo in real time.
-2. **Cognitive & Memory POV** (`src/brain/cognitive/`): Tracks commitments, episodic history, semantic facts, and Theory-of-Mind (`tom.py`) across sessions.
-3. **Social & Affective POV** (`src/brain/awareness/proactive/`): Weighs operator cognitive load, time of day, and emotional state before interrupting.
-4. **OS & Execution POV** (`src/tools/`, `src/core/`, `src/helpers/`): Sees the desktop via DXGI/Win32 UIA and executes sandboxed actions guarded by cryptographic cycle breakers.
-5. **Visual & Embodied POV** (`src/face/`, `src/dashboard/`): Expresses speech and affect through a 57-target 3D WebGL facial rig synchronized to 24 kHz audio formants.
+1. **Acoustic & Biometric POV**: Separates genuine operator speech from speaker echo and third-party audio before cloud egress.
+2. **Cognitive & Memory POV**: Grounds current events against episodic history, semantic facts, pending commitments, and Theory-of-Mind user models.
+3. **Social & Affective POV**: Weighs operator cognitive load, circadian hour, and emotional state so outreach respects human focus.
+4. **Learning & Calibration POV**: Audits past decisions via propensity logs, contextual bandits, and dual-ascent feedback to prevent both spam and silence collapse.
+5. **OS & Security POV**: Observes desktop context via DXGI/Win32 sensors and executes tools inside sandboxed, Job-Object-managed boundaries with outbound PII scrubbing.
 
 ---
 
-## Media Showcase
+## Clean & Hygienic Codebase
 
-| 3D Cybernetic Avatar (`src/face/`) | Cognitive Engine TUI (`run_cognitive_tui.py`) |
-| :---: | :---: |
-| *`[ Screenshot / GIF Placeholder ]`* | *`[ Screenshot / GIF Placeholder ]`* |
+A.Y.U. is structured to stay modular, inspectable, and safe to clone or contribute to:
+
+- **Strict Boundary Isolation**: Runtime secrets (`.env`), local databases (`*.db`), logs (`.logs/`), model caches (`.config/`, `.cache/`), and personal memory vaults are strictly excluded via [`.gitignore`](.gitignore) and [`.dockerignore`](.dockerignore), with clean templates provided in [`.env.example`](.env.example).
+- **Automated Quality Gates**: Enforced via [`pyproject.toml`](pyproject.toml) using **Ruff** (linting & formatting), **Pyright / Pyrefly** (static type checking), and **Pytest** (50+ unit, cognitive, DSP, and integration test suites under `tests/`).
+- **Clean Module Separation**:
+
+```text
+├── docs/AYU_COGNITIVE_PAPER.md      # Full mathematical derivations & research paper
+├── scripts/                         # Diagnostic utilities, DB init, and Win32 safety audits
+├── src/
+│   ├── brain/                       # Cognitive engine, proactive awareness, vision & memory vault
+│   ├── speech/                      # Full-duplex Gemini Live engine, EchoGuard, VAD & speech filters
+│   ├── core/                        # System lifecycle, cognitive bridge, daemon manager & WAL-safe SQLite
+│   ├── helpers/                     # ReAct loop runner, cryptographic cycle breaker & output sentinel
+│   ├── providers/ & routers/        # 14-provider LLM gateway, circuit breakers & cascade routing
+│   ├── mgc/                         # Message Gateway Core (bandit, PII scanner & ASGI/HTTP taps)
+│   ├── tools/                       # Universal MCP bridge, Kernel Job-Object reaper & tool dispatcher
+│   ├── actions/ & connections/      # Domain actions (globe, study guard) & external MCP connectors
+│   ├── dashboard/ & dashboard.ts/   # Desktop studio, overseer supervisor & TypeScript frontend
+│   ├── face/                        # Embodied WebGL frontend & formant/phonetic lip-sync
+│   └── server/                      # Local REST API & backend services
+└── tests/                           # Cognitive, DSP, provider, MCP, and invariant test suites
+```
 
 ---
 
 ## Research & Mathematics
 
-All formal derivations—PAD homeostatic decay, MAUA utility scoring, Diurnal-Weekend Hawkes + BH-FDR absence detection, Dual-Ascent "No Silence Collapse", EchoGuard projection, and viseme blending—are documented in:
+All formal derivations—PAD homeostatic decay, MAUA utility scoring, Diurnal-Weekend Hawkes + BH-FDR absence detection, Two-Way Dual-Ascent "No Silence Collapse", EchoGuard orthogonal projection, and spectral formant blending—are documented in:
 
 - **[`docs/AYU_COGNITIVE_PAPER.md`](docs/AYU_COGNITIVE_PAPER.md)**
 
@@ -122,7 +166,7 @@ ayu setup                     # creates .env and configures API keys
 ayu                           # launches A.Y.U.
 ```
 
-Run checks before opening a PR:
+Run quality checks before opening a PR:
 ```powershell
 ruff check src scripts tests
 pyright
