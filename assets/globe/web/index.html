@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>A.Y.U. // WebGL 2 Global &amp; Street Atlas</title>
+  <!-- WebGL 2 Flight Recorder & Overseer Sentinel -->
+  <script type="module" src="/.overseer/webgl_sentinel.js"></script>
+  <link rel="stylesheet" href="style.css" />
+
+  <!-- World GeoJSON Country Borders & Polygons (core.js provides webpackJsonp for worldLow.js) -->
+  <script src="https://www.amcharts.com/lib/4/core.js"></script>
+  <script src="https://www.amcharts.com/lib/4/geodata/worldLow.js"></script>
+</head>
+<body>
+  <canvas id="globe-canvas"></canvas>
+
+  <!-- Satellite Hover Tooltip -->
+  <div id="sat-tooltip" class="sat-tooltip hidden"></div>
+
+  <!-- Double-Tap Save Place Modal -->
+  <div id="place-modal" class="place-modal hidden">
+    <div class="place-modal-title">MARK COORDINATE</div>
+    <div id="place-modal-coords" class="place-modal-coords">0.0000°, 0.0000°</div>
+    <input id="place-name-input" class="place-input" type="text" placeholder="Place name (e.g. Home, Office)..." autocomplete="off" />
+    <div class="place-modal-actions">
+      <button id="btn-place-cancel" class="pill">Cancel</button>
+      <button id="btn-place-save" class="pill active">Save Marker</button>
+    </div>
+  </div>
+
+  <!-- Top-Left Brand & Telemetry -->
+  <header class="hud-top-left">
+    <div class="brand-row">
+      <span class="brand-dot" id="mode-dot"></span>
+      <span class="brand-title">A.Y.U. // GLOBE</span>
+      <span class="badge badge-mode" id="badge-mode">3D WEBGL2</span>
+      <span class="badge" id="badge-zoom">Z 2.20</span>
+      <span class="badge" id="badge-fps">60 FPS</span>
+    </div>
+  </header>
+
+  <!-- Top-Center Geocode Search -->
+  <div class="hud-search-wrap">
+    <div class="search-box">
+      <input
+        id="search-input"
+        type="text"
+        placeholder="Search city, street, landmark, or lat, lon..."
+        autocomplete="off"
+      />
+      <button id="search-btn" title="Fly to location">GO</button>
+    </div>
+    <div id="search-results" class="search-results hidden"></div>
+  </div>
+
+  <!-- Top-Right Style & Layer Controls -->
+  <aside class="hud-top-right">
+    <div class="pill-group" id="style-switcher" title="2D/3D Map Style">
+      <button class="pill active" data-style="dark">Dark</button>
+      <button class="pill" data-style="street">Street</button>
+      <button class="pill" data-style="satellite">Satellite</button>
+      <button class="pill" data-style="hybrid">Hybrid</button>
+    </div>
+    <div class="pill-group">
+      <button class="pill active" id="btn-mode-toggle" title="Toggle 3D Globe / 2D Street Tiles [M]">3D / 2D</button>
+      <button class="pill active" id="btn-grid" title="Toggle Graticule Grid [G]">Grid</button>
+      <button class="pill active" id="btn-atmo" title="Toggle Atmosphere [A]">Atmo</button>
+      <button class="pill" id="btn-spin" title="Toggle Auto-Spin [R]">Spin</button>
+      <button class="pill" id="btn-sats" title="NASA Satellite Tracker (Max 5)">Satellites (0/5)</button>
+    </div>
+    <div class="pill-group" id="vision-switcher" title="Tactical Vision Shader">
+      <button class="pill active" data-vision="normal">Normal</button>
+      <button class="pill" data-vision="flir">FLIR</button>
+      <button class="pill" data-vision="nvg">NVG</button>
+      <button class="pill" data-vision="crt">CRT</button>
+    </div>
+    <div class="pill-group">
+      <button class="pill" id="btn-real-earth" title="Toggle Real Earth Mode (Day/Night + Clouds + City Lights)">Real Earth</button>
+      <button class="pill" id="btn-flights" title="Toggle Live ADS-B Flights">Flights</button>
+      <button class="pill" id="btn-hazards" title="Toggle Live Earthquakes &amp; Wildfires">Hazards</button>
+      <button class="pill" id="btn-places" title="Show/Hide Saved Place Markers">Markers</button>
+      <button class="pill" id="btn-chase" title="3D Orbit-Lock Satellite Chase Cam">Chase</button>
+    </div>
+
+    <!-- Collapsible NASA Satellite Tracker Drawer (Max 5) -->
+    <div id="sat-panel" class="sat-panel hidden">
+      <div class="sat-header">
+        <span>NASA SSC TRACKER</span>
+        <span id="sat-count-badge" class="badge">0 / 5</span>
+      </div>
+      <div id="sat-active-list" class="sat-active-list"></div>
+      <input
+        id="sat-filter"
+        class="sat-filter"
+        type="text"
+        placeholder="Filter 90 satellites (e.g. ISS, Aqua)..."
+        autocomplete="off"
+      />
+      <div id="sat-catalog-list" class="sat-catalog-list"></div>
+    </div>
+  </aside>
+
+  <!-- Bottom-Left Coordinates & Country Readout -->
+  <footer class="hud-bottom-left">
+    <div class="telemetry-card">
+      <div class="telemetry-row">
+        <span class="lbl">CURSOR</span>
+        <span class="val" id="readout-coords">0.0000°, 0.0000°</span>
+      </div>
+      <div class="telemetry-row">
+        <span class="lbl">REGION</span>
+        <span class="val" id="readout-country">—</span>
+      </div>
+      <div class="telemetry-hint" id="readout-hint">
+        Scroll past Z 5.0 to enter 2D street-level tiles
+      </div>
+    </div>
+  </footer>
+
+  <!-- Bottom-Right Zoom & Disk Cache Readout -->
+  <div class="hud-bottom-right">
+    <div class="cache-pill" id="cache-pill" title="Click to refresh cache stats">
+      <span id="cache-text">CACHE: 0 tiles</span>
+      <button id="btn-cache-clear" class="cache-clear-btn" title="Clear disk tile cache">✕</button>
+    </div>
+    <div class="zoom-controls">
+      <button class="zoom-btn" id="btn-zoom-in" title="Zoom In">+</button>
+      <button class="zoom-btn" id="btn-zoom-out" title="Zoom Out">−</button>
+      <button class="zoom-btn" id="btn-reset" title="Reset to 3D Global View">⌖</button>
+    </div>
+  </div>
+
+  <script type="module" src="/web/main.js"></script>
+</body>
+</html>
+

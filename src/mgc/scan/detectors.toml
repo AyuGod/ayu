@@ -1,0 +1,109 @@
+# Declarative Multi-Platform & Multi-Framework Discovery Rules for MGC
+# Bundled rules use verified official SDK packages, official REST hosts, and
+# structural AST parameter classifiers (no guessed/hardcoded app function names).
+# Hosts/users may extend or override any section via `<mgc_dir>/detectors.toml`.
+
+[exclusions]
+skip_dirs = [
+  ".git", ".hg", ".svn", ".mgc", ".config", "mgc",
+  "node_modules", ".venv", "venv", "env", "__pycache__",
+  ".mypy_cache", ".pytest_cache", ".ruff_cache", ".tox",
+  "dist", "build", "out", ".next", ".nuxt", "target", "vendor",
+  "tests", "test", "__tests__", "spec", "specs", "fixtures",
+]
+non_messaging_mcp_servers = [
+  "code_sandbox", "sandbox", "filesystem", "git", "sqlite", "postgres",
+  "browser", "playwright", "puppeteer", "chrome_devtools", "terminal",
+  "shell", "windows_mcp", "rea", "nasa", "fetch", "memory",
+]
+non_messaging_tool_hints = [
+  "execute_bash", "execute_python", "run_command", "bash", "shell",
+  "eval", "click", "scroll", "screenshot", "navigate", "read_file", "write_file",
+]
+
+[schema_hints]
+recipient_params = [
+  "recipient", "to", "target", "chat_id", "chat_jid", "channel_id",
+  "thread_id", "room_id", "jid", "phone", "user_id", "username", "peer", "handle",
+]
+message_params = ["message", "text", "body", "content", "msg", "reply", "caption"]
+query_params = ["limit", "since", "after", "before", "chat_id", "thread_id", "query", "count", "page"]
+route_keywords = ["webhook", "ingest", "hook", "message", "events", "callback", "whatsapp", "telegram", "slack", "discord", "instagram"]
+webhook_decorators = ["post", "put", "patch", "websocket", "ws", "route", "api_route", "handlefunc", "handle"]
+message_decorators = ["message_handler", "on_message", "message", "event", "listen", "add_event_callback", "newmessage"]
+
+[platforms.telegram]
+imports = ["telegram", "telebot", "aiogram", "telethon", "pyrogram", "grammy", "telegraf"]
+# Verified Bot API / python-telegram-bot / telebot / aiogram methods
+calls = ["getUpdates", "sendMessage", "setWebhook", "run_polling", "infinity_polling", "start_polling"]
+decorators = ["message_handler", "message"]
+urls = ["api.telegram.org"]
+env_regex = "(?i)\\b(telegram_[a-z0-9_]*|tg_bot_[a-z0-9_]*|telebot_[a-z0-9_]*|aiogram_[a-z0-9_]*)\\b"
+default_type = "poll"
+
+[platforms.discord]
+imports = ["discord", "disnake", "nextcord", "interactions", "discord.js", "eris"]
+calls = ["on_message", "messageCreate", "fetch_message"]
+decorators = ["event", "listen"]
+urls = ["discord.com/api", "discordapp.com/api", "gateway.discord.gg"]
+env_regex = "(?i)\\b(discord_[a-z0-9_]*)\\b"
+default_type = "webhook"
+
+[platforms.slack]
+imports = ["slack_sdk", "slack_bolt", "slackclient", "@slack/bolt", "@slack/web-api"]
+calls = ["conversations_history", "conversations_replies", "chat_postMessage", "events_api"]
+decorators = ["event", "message"]
+urls = ["slack.com/api", "hooks.slack.com"]
+env_regex = "(?i)\\b(slack_[a-z0-9_]*)\\b"
+default_type = "webhook"
+
+[platforms.whatsapp]
+imports = ["twilio", "pywa", "neonize", "heyoo", "baileys", "@whiskeysockets/baileys", "whatsapp-web.js"]
+# Verified Twilio, Baileys, and PyWa official SDK methods/events
+calls = ["messages.create", "messages.list", "messages.upsert", "on_message", "send_message"]
+decorators = ["on_message"]
+urls = ["graph.facebook.com", "api.twilio.com"]
+env_regex = "(?i)\\b(whatsapp_[a-z0-9_]*|twilio_[a-z0-9_]*|wa_token[a-z0-9_]*|meta_wa_[a-z0-9_]*)\\b"
+default_type = "webhook"
+
+[platforms.instagram]
+imports = ["instagrapi", "instaloader"]
+# Verified instagrapi official methods
+calls = ["direct_threads", "direct_messages", "direct_send", "direct_answer"]
+decorators = []
+urls = ["graph.instagram.com", "graph.facebook.com"]
+env_regex = "(?i)\\b(instagram_[a-z0-9_]*|ig_token[a-z0-9_]*|insta_[a-z0-9_]*)\\b"
+default_type = "poll"
+
+[platforms.twitter]
+imports = ["tweepy", "twitter"]
+# Verified Twitter API v2 / Tweepy v4 methods
+calls = ["get_dm_events", "create_direct_message", "on_tweet"]
+decorators = []
+urls = ["api.twitter.com", "api.x.com"]
+env_regex = "(?i)\\b(twitter_[a-z0-9_]*|tweepy_[a-z0-9_]*|x_api_[a-z0-9_]*|x_bearer_[a-z0-9_]*)\\b"
+default_type = "poll"
+
+[platforms.teams]
+imports = ["botbuilder", "@microsoft/teams-js"]
+calls = ["on_message_activity", "on_turn", "send_activity"]
+decorators = []
+urls = ["smba.trafficmanager.net"]
+env_regex = "(?i)\\b(teams_[a-z0-9_]*|microsoft_app_[a-z0-9_]*)\\b"
+default_type = "webhook"
+
+[platforms.email]
+imports = ["imaplib", "imapclient", "aioimaplib", "aiosmtpd", "nodemailer", "resend", "sendgrid"]
+calls = ["IMAP4_SSL", "sendmail", "send_message", "sendMail"]
+decorators = []
+urls = ["api.sendgrid.com", "api.resend.com", "gmail.googleapis.com"]
+env_regex = "(?i)\\b(imap_[a-z0-9_]*|smtp_[a-z0-9_]*|sendgrid_[a-z0-9_]*|resend_[a-z0-9_]*)\\b"
+default_type = "poll"
+
+[platforms.matrix]
+imports = ["nio", "matrix_client", "matrix-js-sdk"]
+calls = ["add_event_callback", "room_send", "sync_forever"]
+decorators = []
+urls = ["_matrix/client"]
+env_regex = "(?i)\\b(matrix_[a-z0-9_]*)\\b"
+default_type = "poll"

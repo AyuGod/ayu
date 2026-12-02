@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["dom", "esnext"],
+    "strict": true,
+    "rootDir": ".",
+    "outDir": "./compiled",
+    "skipLibCheck": true,
+    "sourceMap": true
+  },
+  "include": [
+    "web/**/*.ts",
+    "chat/**/*.ts",
+    ".overseer/**/*.ts"
+  ],
+  "exclude": [
+    "compiled",
+    "node_modules"
+  ]
+}
+

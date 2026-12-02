@@ -1,0 +1,104 @@
+%%{init: {
+  "theme": "dark",
+  "flowchart": {
+    "curve": "linear",
+    "nodeSpacing": 45,
+    "rankSpacing": 55,
+    "useMaxWidth": false
+  },
+  "themeVariables": {
+    "darkMode": true,
+    "fontSize": "16px",
+    "fontFamily": "Inter, system-ui, -apple-system, Segoe UI, sans-serif"
+  }
+}}%%
+
+graph TD
+    %% ─────────────────────────────────────────────────────────────────────────
+    %% AYU Universal MCP Subsystem Architecture (Orthogonal / Straight Arrows)
+    %% ─────────────────────────────────────────────────────────────────────────
+
+    subgraph ClientLayer ["1. User & AYU Voice Runtime Layer"]
+        User(["👤 User Voice / Text Command"])
+        VoiceEngine["🎙️ AYU LiveSessionEngine<br/>(speech/live_session_main.py)"]
+        GeminiLive["☁️ Google Gemini Live API<br/>(WebSocket Full-Duplex Audio & Function Calling)"]
+        
+        User <-->|"Bi-directional Voice Stream"| VoiceEngine
+        VoiceEngine <-->|"Live Audio & Tool Events"| GeminiLive
+    end
+
+    subgraph FacadeLayer ["2. Central Facade & Fast-Boot Cache Layer"]
+        RegistryDef["📋 tools.registry.tooldef<br/>(AYU Central Tool Registry)"]
+        CacheFile[("⚡ tools/mcp/cached_declarations.json<br/>Pre-compiled 35 Tool Schemas (0.001s Instant Startup)")]
+        MCPManager["🏛️ MCPManager Singleton<br/>(tools/mcp/mcp_manager.py)<br/>• execute_tool()<br/>• execute_tool_sync()<br/>• CLI Interface"]
+
+        CacheFile -->|"1ms Instant Load on Startup"| MCPManager
+        MCPManager -->|"Injects Active Tools"| RegistryDef
+        RegistryDef -->|"Supplies Tool Definitions"| VoiceEngine
+    end
+
+    subgraph ConfigLayer ["3. Configuration & Auto-Discovery Engine"]
+        ConfigFile[("📄 tools/mcp/mcp_config.json<br/>Portable Server Definitions<br/>(${PROJECT_ROOT}, command, args, prefix)")]
+        AutoDiscover["🔍 Directory Auto-Discovery<br/>(manifest.json, pyproject.toml, package.json)"]
+        ConfigRegistry["⚙️ MCPConfigRegistry<br/>(tools/mcp/bridge/config.py)"]
+
+        ConfigFile --> ConfigRegistry
+        AutoDiscover --> ConfigRegistry
+    end
+
+    subgraph OrchestratorLayer ["4. Orchestration & LLM Routing Layer"]
+        BridgeManager["🔀 MCPBridgeManager<br/>(tools/mcp/bridge/bridge_manager.py)<br/>• dispatch_tool()<br/>• get_aggregated_tools()"]
+        Converter["📐 gemini_converter.py<br/>Multi-Model Schema Translators<br/>(Gemini Live / OpenAI / Anthropic / Raw)"]
+
+        ConfigRegistry -->|"Spawns Bridge Instances"| BridgeManager
+        BridgeManager <--> Converter
+        VoiceEngine -->|"Dispatches Function Call"| MCPManager
+        MCPManager -->|"Routes Tool Name & Args"| BridgeManager
+    end
+
+    subgraph ExecutionLayer ["5. Subprocess Execution & Sandbox Subsystem"]
+        Sandbox["🧪 CodeSandboxTool<br/>(tools/mcp/code_sandbox.py)<br/>• bash__run_script (PowerShell/Bash)<br/>• python__run_script (VirtualEnv)"]
+        
+        GMCP["🔌 GenericMCPBridge<br/>(tools/mcp/bridge/universal_bridge.py)<br/>Powered by Official MCP Python SDK<br/>• StdioServerParameters<br/>• stdio_client<br/>• ClientSession (async stdio)"]
+
+        BridgeManager -->|"Prefix: bash__ or python__"| Sandbox
+        BridgeManager -->|"Prefix: windows_mcp__, whatsapp__, etc."| GMCP
+    end
+
+    subgraph ServersLayer ["6. Active MCP Subprocesses (stdio IPC)"]
+        WinServer["🪟 windows-mcp (Subprocess)<br/>• 21 Desktop Automation Tools<br/>• Mouse, Keyboard, Apps, PowerShell, OCR, Screenshots"]
+        WAServer["💬 whatsapp-mcp (Subprocess)<br/>• 12 WhatsApp Web Tools<br/>• Contacts, Chats, Messages, Media Download/Upload"]
+        FutureServer["🌐 Future MCP Servers (GitHub, SQLite, etc.)<br/>• Added via mcp_config.json with zero code changes"]
+
+        GMCP <-->|"stdio JSON-RPC 2.0"| WinServer
+        GMCP <-->|"stdio JSON-RPC 2.0"| WAServer
+        GMCP <-->|"stdio JSON-RPC 2.0"| FutureServer
+    end
+
+    subgraph FeedbackLoop ["7. Self-Correction Feedback Loop"]
+        Envelope["📦 Standard Feedback Envelope<br/>{ success: bool, is_error: bool, output: str, data: Any, error: str }"]
+        
+        Sandbox --> Envelope
+        GMCP --> Envelope
+        Envelope -->|"stdout / stderr / error tracebacks"| BridgeManager
+        BridgeManager -->|"Contextual Error Feedback"| VoiceEngine
+        VoiceEngine -->|"Feeds Output back to LLM"| GeminiLive
+        GeminiLive -.->|"LLM Inspects Logs & Self-Corrects"| VoiceEngine
+    end
+
+    %% Styling
+    classDef client fill:#1e1e2e,stroke:#89b4fa,stroke-width:2px,color:#cdd6f4;
+    classDef facade fill:#181825,stroke:#f9e2af,stroke-width:2px,color:#cdd6f4;
+    classDef config fill:#181825,stroke:#a6e3a1,stroke-width:2px,color:#cdd6f4;
+    classDef orch fill:#181825,stroke:#cba6f7,stroke-width:2px,color:#cdd6f4;
+    classDef exec fill:#181825,stroke:#fab387,stroke-width:2px,color:#cdd6f4;
+    classDef servers fill:#181825,stroke:#94e2d5,stroke-width:2px,color:#cdd6f4;
+    classDef feedback fill:#313244,stroke:#f38ba8,stroke-width:2px,color:#cdd6f4;
+
+    class User,VoiceEngine,GeminiLive client;
+    class RegistryDef,CacheFile,MCPManager facade;
+    class ConfigFile,AutoDiscover,ConfigRegistry config;
+    class BridgeManager,Converter orch;
+    class Sandbox,GMCP exec;
+    class WinServer,WAServer,FutureServer servers;
+    class Envelope feedback;

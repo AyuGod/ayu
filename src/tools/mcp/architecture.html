@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AYU MCP Subsystem Architecture (Interactive Viewer)</title>
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.0/dist/mermaid.min.js"></script>
+    <style>
+        :root {
+            --bg-color: #0b0f19;
+            --surface-color: #131927;
+            --border-color: #242f48;
+            --accent-blue: #38bdf8;
+            --accent-cyan: #22d3ee;
+            --text-primary: #f8fafc;
+            --text-secondary: #94a3b8;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-primary);
+            overflow: hidden;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            user-select: none;
+        }
+
+        /* ── Top Header Bar ────────────────────────────────────────────── */
+        header {
+            background-color: var(--surface-color);
+            border-bottom: 1px solid var(--border-color);
+            padding: 12px 24px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            z-index: 100;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+        }
+
+        .title-block {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+
+        h1 {
+            font-size: 18px;
+            font-weight: 700;
+            color: var(--accent-blue);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .badge {
+            font-size: 11px;
+            font-weight: 600;
+            text-transform: uppercase;
+            padding: 2px 8px;
+            border-radius: 9999px;
+            background: rgba(56, 189, 248, 0.15);
+            color: var(--accent-cyan);
+            border: 1px solid rgba(56, 189, 248, 0.3);
+        }
+
+        .subtitle {
+            font-size: 13px;
+            color: var(--text-secondary);
+        }
+
+        /* ── Floating Interactive Toolbar ──────────────────────────────── */
+        .toolbar {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: rgba(19, 25, 39, 0.85);
+            backdrop-filter: blur(8px);
+            padding: 6px 12px;
+            border-radius: 8px;
+            border: 1px solid var(--border-color);
+        }
+
+        .btn {
+            background: #1e293b;
+            color: #f1f5f9;
+            border: 1px solid #334155;
+            padding: 6px 12px;
+            border-radius: 6px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            transition: all 0.15s ease;
+        }
+
+        .btn:hover {
+            background: #334155;
+            border-color: #475569;
+            color: #fff;
+        }
+
+        .btn-primary {
+            background: #0284c7;
+            border-color: #0369a1;
+        }
+
+        .btn-primary:hover {
+            background: #0369a1;
+        }
+
+        .zoom-level {
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--accent-blue);
+            min-width: 50px;
+            text-align: center;
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* ── Canvas & Pan/Zoom Viewport ─────────────────────────────────── */
+        #viewport {
+            flex: 1;
+            overflow: hidden;
+            position: relative;
+            cursor: grab;
+            background-image: 
+                radial-gradient(circle at 1px 1px, #1e293b 1px, transparent 0);
+            background-size: 32px 32px;
+        }
+
+        #viewport:active {
+            cursor: grabbing;
+        }
+
+        #canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            transform-origin: 0 0;
+            padding: 60px;
+            transition: transform 0.05s linear;
+        }
+
+        /* ── High-Contrast, Crisp SVG Overrides ─────────────────────────── */
+        .mermaid {
+            display: inline-block;
+        }
+
+        /* Cluster / Subgraph box styling */
+        .mermaid .cluster rect {
+            rx: 12px !important;
+            ry: 12px !important;
+            stroke-width: 2px !important;
+            filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.35));
+        }
+
+        /* Subgraph titles: Large, crisp, bold */
+        .mermaid .cluster-label .nodeLabel {
+            font-size: 17px !important;
+            font-weight: 800 !important;
+            fill: #f8fafc !important;
+            letter-spacing: 0.5px !important;
+        }
+
+        /* Node styling: High visibility, large readable fonts */
+        .mermaid .node rect,
+        .mermaid .node polygon,
+        .mermaid .node circle {
+            stroke-width: 2.2px !important;
+            rx: 10px !important;
+            ry: 10px !important;
+            filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.4));
+        }
+
+        .mermaid .node .nodeLabel {
+            font-size: 15px !important;
+            font-weight: 600 !important;
+            line-height: 1.5 !important;
+            fill: #f8fafc !important;
+        }
+
+        /* Edge / Connection Labels: Clear badges with borders */
+        .mermaid .edgeLabel {
+            background-color: #090d16 !important;
+            color: #38bdf8 !important;
+            font-size: 13.5px !important;
+            font-weight: 700 !important;
+            padding: 4px 8px !important;
+            border-radius: 6px !important;
+            border: 1px solid #1e293b !important;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.4);
+        }
+
+        /* Straight arrow lines */
+        .mermaid .flowchart-link {
+            stroke-width: 2.4px !important;
+        }
+
+        .mermaid .marker {
+            fill: #94a3b8 !important;
+            stroke: #94a3b8 !important;
+        }
+
+        /* Hint floating toast */
+        .hint-toast {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(15, 23, 42, 0.9);
+            color: #94a3b8;
+            font-size: 12px;
+            padding: 8px 16px;
+            border-radius: 20px;
+            border: 1px solid #334155;
+            backdrop-filter: blur(6px);
+            pointer-events: none;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .hint-toast kbd {
+            background: #1e293b;
+            color: #f1f5f9;
+            padding: 2px 6px;
+            border-radius: 4px;
+            border: 1px solid #475569;
+            font-family: inherit;
+            font-weight: 600;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="title-block">
+            <h1>AYU Universal MCP Architecture <span class="badge">Straight Arrows</span></h1>
+            <div class="subtitle">100% Dynamic Multi-Server Subprocess Orchestration & Agentic Self-Correction Loop</div>
+        </div>
+
+        <div class="toolbar">
+            <button class="btn" id="btnZoomIn" title="Zoom In (Scroll Up)">➕ In</button>
+            <button class="btn" id="btnZoomOut" title="Zoom Out (Scroll Down)">➖ Out</button>
+            <span class="zoom-level" id="zoomLevel">100%</span>
+            <button class="btn" id="btnReset" title="Reset to 100%">↺ 100%</button>
+            <button class="btn" id="btnFit" title="Fit to Screen">⛶ Fit</button>
+            <button class="btn btn-primary" id="btnDownload" title="Download SVG Vector">💾 Download SVG</button>
+        </div>
+    </header>
+
+    <div id="viewport">
+        <div id="canvas">
+            <div class="mermaid" id="mermaidDiagram">
+graph TD
+    %% ─────────────────────────────────────────────────────────────────────────
+    %% AYU Universal MCP Subsystem Architecture (Orthogonal / Straight Arrows)
+    %% ─────────────────────────────────────────────────────────────────────────
+
+    subgraph ClientLayer ["1. User & AYU Voice Runtime Layer"]
+        User(["👤 User Voice / Text Command"])
+        VoiceEngine["🎙️ AYU LiveSessionEngine<br/>(speech/live_session_main.py)"]
+        GeminiLive["☁️ Google Gemini Live API<br/>(WebSocket Full-Duplex Audio & Function Calling)"]
+        
+        User <-->|"Bi-directional Voice Stream"| VoiceEngine
+        VoiceEngine <-->|"Live Audio & Tool Events"| GeminiLive
+    end
+
+    subgraph FacadeLayer ["2. Central Facade & Fast-Boot Cache Layer"]
+        RegistryDef["📋 tools.registry.tooldef<br/>(AYU Central Tool Registry)"]
+        CacheFile[("⚡ tools/mcp/cached_declarations.json<br/>Pre-compiled 35 Tool Schemas (0.001s Instant Startup)")]
+        MCPManager["🏛️ MCPManager Singleton<br/>(tools/mcp/mcp_manager.py)<br/>• execute_tool()<br/>• execute_tool_sync()<br/>• CLI Interface"]
+
+        CacheFile -->|"1ms Instant Load on Startup"| MCPManager
+        MCPManager -->|"Injects Active Tools"| RegistryDef
+        RegistryDef -->|"Supplies Tool Definitions"| VoiceEngine
+    end
+
+    subgraph ConfigLayer ["3. Configuration & Auto-Discovery Engine"]
+        ConfigFile[("📄 tools/mcp/mcp_config.json<br/>Portable Server Definitions<br/>(${PROJECT_ROOT}, command, args, prefix)")]
+        AutoDiscover["🔍 Directory Auto-Discovery<br/>(manifest.json, pyproject.toml, package.json)"]
+        ConfigRegistry["⚙️ MCPConfigRegistry<br/>(tools/mcp/bridge/config.py)"]
+
+        ConfigFile --> ConfigRegistry
+        AutoDiscover --> ConfigRegistry
+    end
+
+    subgraph OrchestratorLayer ["4. Orchestration & LLM Routing Layer"]
+        BridgeManager["🔀 MCPBridgeManager<br/>(tools/mcp/bridge/bridge_manager.py)<br/>• dispatch_tool()<br/>• get_aggregated_tools()"]
+        Converter["📐 gemini_converter.py<br/>Multi-Model Schema Translators<br/>(Gemini Live / OpenAI / Anthropic / Raw)"]
+
+        ConfigRegistry -->|"Spawns Bridge Instances"| BridgeManager
+        BridgeManager <--> Converter
+        VoiceEngine -->|"Dispatches Function Call"| MCPManager
+        MCPManager -->|"Routes Tool Name & Args"| BridgeManager
+    end
+
+    subgraph ExecutionLayer ["5. Subprocess Execution & Sandbox Subsystem"]
+        Sandbox["🧪 CodeSandboxTool<br/>(tools/mcp/code_sandbox.py)<br/>• bash__run_script (PowerShell/Bash)<br/>• python__run_script (VirtualEnv)"]
+        
+        GMCP["🔌 GenericMCPBridge<br/>(tools/mcp/bridge/universal_bridge.py)<br/>Powered by Official MCP Python SDK<br/>• StdioServerParameters<br/>• stdio_client<br/>• ClientSession (async stdio)"]
+
+        BridgeManager -->|"Prefix: bash__ or python__"| Sandbox
+        BridgeManager -->|"Prefix: windows_mcp__, whatsapp__, etc."| GMCP
+    end
+
+    subgraph ServersLayer ["6. Active MCP Subprocesses (stdio IPC)"]
+        WinServer["🪟 windows-mcp (Subprocess)<br/>• 21 Desktop Automation Tools<br/>• Mouse, Keyboard, Apps, PowerShell, OCR, Screenshots"]
+        WAServer["💬 whatsapp-mcp (Subprocess)<br/>• 12 WhatsApp Web Tools<br/>• Contacts, Chats, Messages, Media Download/Upload"]
+        FutureServer["🌐 Future MCP Servers (GitHub, SQLite, etc.)<br/>• Added via mcp_config.json with zero code changes"]
+
+        GMCP <-->|"stdio JSON-RPC 2.0"| WinServer
+        GMCP <-->|"stdio JSON-RPC 2.0"| WAServer
+        GMCP <-->|"stdio JSON-RPC 2.0"| FutureServer
+    end
+
+    subgraph FeedbackLoop ["7. Self-Correction Feedback Loop"]
+        Envelope["📦 Standard Feedback Envelope<br/>{ success: bool, is_error: bool, output: str, data: Any, error: str }"]
+        
+        Sandbox --> Envelope
+        GMCP --> Envelope
+        Envelope -->|"stdout / stderr / error tracebacks"| BridgeManager
+        BridgeManager -->|"Contextual Error Feedback"| VoiceEngine
+        VoiceEngine -->|"Feeds Output back to LLM"| GeminiLive
+        GeminiLive -.->|"LLM Inspects Logs & Self-Corrects"| VoiceEngine
+    end
+
+    %% High-Contrast Subsystem Palette
+    classDef client fill:#172033,stroke:#38bdf8,stroke-width:2.2px,color:#f8fafc;
+    classDef facade fill:#221e2c,stroke:#fbbf24,stroke-width:2.2px,color:#f8fafc;
+    classDef config fill:#162423,stroke:#4ade80,stroke-width:2.2px,color:#f8fafc;
+    classDef orch fill:#241d33,stroke:#c084fc,stroke-width:2.2px,color:#f8fafc;
+    classDef exec fill:#291e1d,stroke:#fb923c,stroke-width:2.2px,color:#f8fafc;
+    classDef servers fill:#15282c,stroke:#2dd4bf,stroke-width:2.2px,color:#f8fafc;
+    classDef feedback fill:#2c171e,stroke:#f43f5e,stroke-width:2.2px,color:#f8fafc;
+
+    class User,VoiceEngine,GeminiLive client;
+    class RegistryDef,CacheFile,MCPManager facade;
+    class ConfigFile,AutoDiscover,ConfigRegistry config;
+    class BridgeManager,Converter orch;
+    class Sandbox,GMCP exec;
+    class WinServer,WAServer,FutureServer servers;
+    class Envelope feedback;
+            </div>
+        </div>
+
+        <div class="hint-toast">
+            <span>🖱️ <kbd>Click + Drag</kbd> to Pan</span>
+            <span>⚡ <kbd>Mouse Wheel</kbd> to Zoom</span>
+            <span>↺ <kbd>Double Click</kbd> to Reset</span>
+        </div>
+    </div>
+
+    <script>
+        // ── 1. Initialize Mermaid with Strictly Straight Arrows & High DPI Sizing ──
+        mermaid.initialize({
+            startOnLoad: true,
+            theme: 'dark',
+            flowchart: {
+                curve: 'linear',         // STRICTLY STRAIGHT ARROWS (Zero curves!)
+                useMaxWidth: false,      // Prevent SVG from downscaling to tiny sizes!
+                htmlLabels: true,
+                nodeSpacing: 50,
+                rankSpacing: 60,
+                padding: 16
+            },
+            themeVariables: {
+                darkMode: true,
+                fontSize: '16px',
+                fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+                primaryColor: '#1e293b',
+                primaryBorderColor: '#38bdf8',
+                primaryTextColor: '#f8fafc',
+                lineColor: '#94a3b8',
+                tertiaryColor: '#0f172a'
+            }
+        });
+
+        // ── 2. Interactive Pan and Zoom Controller ───────────────────────────
+        let scale = 1.0;
+        let panX = 40;
+        let panY = 20;
+        let isDragging = false;
+        let startX = 0;
+        let startY = 0;
+
+        const viewport = document.getElementById('viewport');
+        const canvas = document.getElementById('canvas');
+        const zoomLevelDisplay = document.getElementById('zoomLevel');
+
+        function updateTransform() {
+            canvas.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
+            zoomLevelDisplay.textContent = `${Math.round(scale * 100)}%`;
+        }
+
+        // Pan handling (Drag canvas)
+        viewport.addEventListener('mousedown', (e) => {
+            if (e.target.closest('button')) return;
+            isDragging = true;
+            startX = e.clientX - panX;
+            startY = e.clientY - panY;
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (!isDragging) return;
+            panX = e.clientX - startX;
+            panY = e.clientY - startY;
+            updateTransform();
+        });
+
+        window.addEventListener('mouseup', () => {
+            isDragging = false;
+        });
+
+        // Zoom handling (Mouse Wheel)
+        viewport.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            const zoomFactor = e.deltaY < 0 ? 1.12 : 0.89;
+            const newScale = Math.min(Math.max(scale * zoomFactor, 0.35), 3.5);
+
+            // Zoom towards cursor
+            const rect = viewport.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            const mouseY = e.clientY - rect.top;
+
+            panX = mouseX - (mouseX - panX) * (newScale / scale);
+            panY = mouseY - (mouseY - panY) * (newScale / scale);
+            scale = newScale;
+
+            updateTransform();
+        }, { passive: false });
+
+        // Double click resets view
+        viewport.addEventListener('dblclick', () => {
+            scale = 1.0;
+            panX = 40;
+            panY = 20;
+            updateTransform();
+        });
+
+        // Toolbar Buttons
+        document.getElementById('btnZoomIn').addEventListener('click', () => {
+            scale = Math.min(scale * 1.2, 3.5);
+            updateTransform();
+        });
+
+        document.getElementById('btnZoomOut').addEventListener('click', () => {
+            scale = Math.max(scale * 0.8, 0.35);
+            updateTransform();
+        });
+
+        document.getElementById('btnReset').addEventListener('click', () => {
+            scale = 1.0;
+            panX = 40;
+            panY = 20;
+            updateTransform();
+        });
+
+        document.getElementById('btnFit').addEventListener('click', () => {
+            const svg = canvas.querySelector('svg');
+            if (!svg) return;
+            const vWidth = viewport.clientWidth;
+            const vHeight = viewport.clientHeight;
+            const sWidth = svg.getBoundingClientRect().width / scale;
+            const sHeight = svg.getBoundingClientRect().height / scale;
+
+            scale = Math.min((vWidth - 80) / sWidth, (vHeight - 80) / sHeight, 1.2);
+            panX = Math.max(20, (vWidth - sWidth * scale) / 2);
+            panY = Math.max(20, (vHeight - sHeight * scale) / 2);
+            updateTransform();
+        });
+
+        // SVG Export / Download
+        document.getElementById('btnDownload').addEventListener('click', () => {
+            const svg = canvas.querySelector('svg');
+            if (!svg) {
+                alert("Diagram is still rendering, please try again in a second.");
+                return;
+            }
+            const serializer = new XMLSerializer();
+            let source = serializer.serializeToString(svg);
+
+            // Add standard xml namespaces
+            if (!source.match(/^<svg[^>]+xmlns="http\:\/\/www\.w3\.org\/2000\/svg"/)) {
+                source = source.replace(/^<svg/, '<svg xmlns="http://www.w3.org/2000/svg"');
+            }
+
+            const blob = new Blob([source], { type: "image/svg+xml;charset=utf-8" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = "ayu_mcp_architecture.svg";
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        });
+
+        // Initial setup after mermaid render
+        window.addEventListener('load', () => {
+            setTimeout(() => {
+                updateTransform();
+            }, 300);
+        });
+    </script>
+</body>
+</html>

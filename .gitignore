@@ -1,0 +1,77 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual Environments & Dependencies
+.venv/
+venv/
+env/
+ENV/
+node_modules/
+
+# Build & Target artifacts
+target/
+dist/
+build/
+*.egg-info/
+
+# Local Environment Variables & Secrets
+.env
+.env.*
+!.env.example
+secrets/*
+!secrets/README.md
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+
+# Databases, Runtime State & Personal Vaults
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+.ayu_state.json
+.dash_ts.pid
+*.pid
+src/brain/memory/vault/raw/USER.md
+src/brain/memory/vault/raw/MEMORIES.md
+src/speech/filters/.telemetry/
+src/speech/filters/.voiceprints/
+
+# Logs, Backups & Local Runtime Directories
+*.log
+*.bak
+*.bkp
+.logs/
+.config/
+.alab/
+%SystemDrive%/
+NVIDIA Corporation/
+
+# Caches, Editors & Temporary Files
+.cache/
+**/.caches/
+.pytest_cache/
+.ruff_cache/
+.vscode/
+.obsidian/
+*.swp
+*.swo
+
+# Packages, Nested MCP Repos, Scratch, Backups & Review Artifacts
+src/packages/
+src/tools/mcp/whatsapp-mcp/
+src/tools/mcp/windows-mcp/
+scratch/
+*bkp.py
+code-review.md
+
+# OS generated
+Thumbs.db
+Desktop.ini
+.DS_Store

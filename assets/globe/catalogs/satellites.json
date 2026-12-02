@@ -1,0 +1,1335 @@
+{
+  "source": "NASA SSCWeb v2",
+  "date": "2026-11-25",
+  "max_tracked": 5,
+  "count": 90,
+  "satellites": [
+    {
+      "id": "ace",
+      "name": "ACE",
+      "resolution_sec": 720,
+      "start_time": "1997-08-25T17:48:00.000+00:00",
+      "end_time": "2027-01-11T23:49:00.000+00:00",
+      "resource_id": "spase://SMWG/Observatory/ACE",
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "ace",
+        "Name": "ACE",
+        "Resolution": 720,
+        "ResourceId": "spase://SMWG/Observatory/ACE"
+      }
+    },
+    {
+      "id": "adityal1",
+      "name": "Aditya-L1",
+      "resolution_sec": 60,
+      "start_time": "2024-06-29T00:05:30.000+00:00",
+      "end_time": "2027-02-20T00:59:30.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "adityal1",
+        "Name": "Aditya-L1",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "aepex",
+      "name": "AEPEX",
+      "resolution_sec": 60,
+      "start_time": "2026-05-20T22:04:59.000+00:00",
+      "end_time": "2026-12-12T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "aepex",
+        "Name": "AEPEX",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "aerocube6a",
+      "name": "AEROCUBE-6A",
+      "resolution_sec": 60,
+      "start_time": "2014-06-29T00:00:00.000+00:00",
+      "end_time": "2026-12-13T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "aerocube6a",
+        "Name": "AEROCUBE-6A",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "aerocube6b",
+      "name": "AEROCUBE-6B",
+      "resolution_sec": 60,
+      "start_time": "2014-06-29T00:00:00.000+00:00",
+      "end_time": "2026-12-12T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "aerocube6b",
+        "Name": "AEROCUBE-6B",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "aqua",
+      "name": "Aqua",
+      "resolution_sec": 60,
+      "start_time": "2002-05-04T12:33:00.000+00:00",
+      "end_time": "2026-12-14T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "aqua",
+        "Name": "Aqua",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "arase",
+      "name": "Arase (ERG)",
+      "resolution_sec": 60,
+      "start_time": "2016-12-20T00:00:00.000+00:00",
+      "end_time": "2026-12-13T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "arase",
+        "Name": "Arase (ERG)",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "artemisp1pred",
+      "name": "ARTEMIS_P1 (6-year Predict)",
+      "resolution_sec": 60,
+      "start_time": "2008-07-18T00:30:00.000+00:00",
+      "end_time": "2032-09-27T23:58:59.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "artemisp1pred",
+        "Name": "ARTEMIS_P1 (6-year Predict)",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "artemisp2pred",
+      "name": "ARTEMIS_P2 (6-year Predict)",
+      "resolution_sec": 60,
+      "start_time": "2008-07-18T00:30:00.000+00:00",
+      "end_time": "2032-09-27T23:58:59.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "artemisp2pred",
+        "Name": "ARTEMIS_P2 (6-year Predict)",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "aura",
+      "name": "Aura",
+      "resolution_sec": 60,
+      "start_time": "2004-07-15T11:01:59.000+00:00",
+      "end_time": "2026-12-14T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "aura",
+        "Name": "Aura",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "bepicolombo",
+      "name": "BepiColombo",
+      "resolution_sec": 60,
+      "start_time": "2018-10-20T02:13:30.000+00:00",
+      "end_time": "2027-03-13T22:59:30.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "bepicolombo",
+        "Name": "BepiColombo",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "carruthers",
+      "name": "Carruthers",
+      "resolution_sec": 60,
+      "start_time": "2025-09-25T00:00:29.000+00:00",
+      "end_time": "2027-01-11T23:59:30.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "carruthers",
+        "Name": "Carruthers",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "cassiope",
+      "name": "CASSIOPE",
+      "resolution_sec": 60,
+      "start_time": "2013-10-07T00:00:00.000+00:00",
+      "end_time": "2026-12-14T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "cassiope",
+        "Name": "CASSIOPE",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "cosmic2a",
+      "name": "COSMIC-2a (Formosat7a)",
+      "resolution_sec": 60,
+      "start_time": "2019-06-29T00:00:00.000+00:00",
+      "end_time": "2026-12-14T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "cosmic2a",
+        "Name": "COSMIC-2a (Formosat7a)",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "cosmic2b",
+      "name": "COSMIC-2b (Formosat7b)",
+      "resolution_sec": 60,
+      "start_time": "2019-06-29T00:00:00.000+00:00",
+      "end_time": "2026-12-13T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "cosmic2b",
+        "Name": "COSMIC-2b (Formosat7b)",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "cosmic2c",
+      "name": "COSMIC-2c (Formosat7c)",
+      "resolution_sec": 60,
+      "start_time": "2019-06-29T00:00:00.000+00:00",
+      "end_time": "2026-12-13T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "cosmic2c",
+        "Name": "COSMIC-2c (Formosat7c)",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "cosmic2d",
+      "name": "COSMIC-2d (Formosat7d)",
+      "resolution_sec": 60,
+      "start_time": "2019-06-29T00:00:00.000+00:00",
+      "end_time": "2026-12-14T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "cosmic2d",
+        "Name": "COSMIC-2d (Formosat7d)",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "cosmic2e",
+      "name": "COSMIC-2e (Formosat7e)",
+      "resolution_sec": 60,
+      "start_time": "2019-06-29T00:00:00.000+00:00",
+      "end_time": "2026-12-14T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "cosmic2e",
+        "Name": "COSMIC-2e (Formosat7e)",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "cosmic2f",
+      "name": "COSMIC-2f (Formosat7f)",
+      "resolution_sec": 60,
+      "start_time": "2019-06-29T00:00:00.000+00:00",
+      "end_time": "2026-12-14T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "cosmic2f",
+        "Name": "COSMIC-2f (Formosat7f)",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "dscovr",
+      "name": "DSCOVR",
+      "resolution_sec": 720,
+      "start_time": "2015-02-11T23:48:06.000+00:00",
+      "end_time": "2026-12-16T12:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "dscovr",
+        "Name": "DSCOVR",
+        "Resolution": 720
+      }
+    },
+    {
+      "id": "escapadeblue",
+      "name": "ESCAPADE Blue",
+      "resolution_sec": 60,
+      "start_time": "2025-12-09T00:05:30.000+00:00",
+      "end_time": "2027-01-14T23:59:30.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "escapadeblue",
+        "Name": "ESCAPADE Blue",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "escapadegold",
+      "name": "ESCAPADE Gold",
+      "resolution_sec": 60,
+      "start_time": "2025-12-09T00:05:30.000+00:00",
+      "end_time": "2027-01-14T23:59:30.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "escapadegold",
+        "Name": "ESCAPADE Gold",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "gatewayconc",
+      "name": "Gateway (Concept)",
+      "resolution_sec": 60,
+      "start_time": "2020-01-02T08:10:30.000+00:00",
+      "end_time": "2035-02-11T03:58:30.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "gatewayconc",
+        "Name": "Gateway (Concept)",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "gcomw1",
+      "name": "GCOM-W1",
+      "resolution_sec": 60,
+      "start_time": "2012-05-17T17:52:59.000+00:00",
+      "end_time": "2026-12-13T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "gcomw1",
+        "Name": "GCOM-W1",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "goes16",
+      "name": "GOES-16",
+      "resolution_sec": 60,
+      "start_time": "2016-12-20T00:00:00.000+00:00",
+      "end_time": "2026-12-14T00:00:00.000+00:00",
+      "resource_id": "spase://SMWG/Observatory/GOES/16",
+      "group_id": [
+        "java.util.ArrayList",
+        [
+          "spase://SMWG/Observatory/GOES"
+        ]
+      ],
+      "raw_metadata": {
+        "Id": "goes16",
+        "Name": "GOES-16",
+        "Resolution": 60,
+        "ResourceId": "spase://SMWG/Observatory/GOES/16",
+        "GroupId": [
+          "java.util.ArrayList",
+          [
+            "spase://SMWG/Observatory/GOES"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "goes17",
+      "name": "GOES-17",
+      "resolution_sec": 60,
+      "start_time": "2018-03-21T00:00:00.000+00:00",
+      "end_time": "2026-12-14T00:00:00.000+00:00",
+      "resource_id": "spase://SMWG/Observatory/GOES/17",
+      "group_id": [
+        "java.util.ArrayList",
+        [
+          "spase://SMWG/Observatory/GOES"
+        ]
+      ],
+      "raw_metadata": {
+        "Id": "goes17",
+        "Name": "GOES-17",
+        "Resolution": 60,
+        "ResourceId": "spase://SMWG/Observatory/GOES/17",
+        "GroupId": [
+          "java.util.ArrayList",
+          [
+            "spase://SMWG/Observatory/GOES"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "goes18",
+      "name": "GOES-18",
+      "resolution_sec": 60,
+      "start_time": "2022-03-18T00:00:00.000+00:00",
+      "end_time": "2026-12-14T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "goes18",
+        "Name": "GOES-18",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "goes19",
+      "name": "GOES-19",
+      "resolution_sec": 60,
+      "start_time": "2024-07-23T00:00:00.000+00:00",
+      "end_time": "2026-12-14T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "goes19",
+        "Name": "GOES-19",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "gold",
+      "name": "GOLD",
+      "resolution_sec": 60,
+      "start_time": "2018-08-08T00:00:00.000+00:00",
+      "end_time": "2026-12-14T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "gold",
+        "Name": "GOLD",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "gosat",
+      "name": "GOSAT",
+      "resolution_sec": 60,
+      "start_time": "2009-01-30T00:00:00.000+00:00",
+      "end_time": "2026-12-14T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "gosat",
+        "Name": "GOSAT",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "gracefo1",
+      "name": "GRACE-FO1",
+      "resolution_sec": 60,
+      "start_time": "2018-05-30T00:00:00.000+00:00",
+      "end_time": "2026-12-14T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "gracefo1",
+        "Name": "GRACE-FO1",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "gracefo2",
+      "name": "GRACE-FO2",
+      "resolution_sec": 60,
+      "start_time": "2018-05-30T00:00:00.000+00:00",
+      "end_time": "2026-12-14T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "gracefo2",
+        "Name": "GRACE-FO2",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "hinode",
+      "name": "Hinode",
+      "resolution_sec": 60,
+      "start_time": "2006-09-23T00:10:00.000+00:00",
+      "end_time": "2026-12-14T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "hinode",
+        "Name": "Hinode",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "ibex",
+      "name": "IBEX",
+      "resolution_sec": 60,
+      "start_time": "2008-10-19T20:01:29.000+00:00",
+      "end_time": "2034-10-27T18:52:30.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "ibex",
+        "Name": "IBEX",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "imap",
+      "name": "IMAP",
+      "resolution_sec": 60,
+      "start_time": "2025-09-25T12:01:30.000+00:00",
+      "end_time": "2026-12-13T23:59:30.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "imap",
+        "Name": "IMAP",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "iris",
+      "name": "IRIS",
+      "resolution_sec": 60,
+      "start_time": "2013-06-29T00:00:00.000+00:00",
+      "end_time": "2026-12-13T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "iris",
+        "Name": "IRIS",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "iss",
+      "name": "ISS",
+      "resolution_sec": 60,
+      "start_time": "1998-11-21T00:00:00.000+00:00",
+      "end_time": "2026-12-13T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "iss",
+        "Name": "ISS",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "juice",
+      "name": "JUICE",
+      "resolution_sec": 60,
+      "start_time": "2023-04-14T12:43:29.000+00:00",
+      "end_time": "2031-07-21T06:02:30.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "juice",
+        "Name": "JUICE",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "jupiter",
+      "name": "Jupiter",
+      "resolution_sec": 60,
+      "start_time": "1971-01-01T00:00:00.000+00:00",
+      "end_time": "2040-12-31T23:58:59.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "jupiter",
+        "Name": "Jupiter",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "l1sat",
+      "name": "Lagrange Point 1 (L1)",
+      "resolution_sec": 60,
+      "start_time": "1995-01-01T12:00:29.000+00:00",
+      "end_time": "2030-12-31T23:59:30.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "l1sat",
+        "Name": "Lagrange Point 1 (L1)",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "landsat8",
+      "name": "Landsat8",
+      "resolution_sec": 60,
+      "start_time": "2013-02-11T20:40:59.000+00:00",
+      "end_time": "2026-12-14T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "landsat8",
+        "Name": "Landsat8",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "landsat9",
+      "name": "Landsat9",
+      "resolution_sec": 60,
+      "start_time": "2021-09-27T19:45:00.000+00:00",
+      "end_time": "2026-12-14T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "landsat9",
+        "Name": "Landsat9",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "mars",
+      "name": "Mars",
+      "resolution_sec": 60,
+      "start_time": "1971-01-01T01:00:00.000+00:00",
+      "end_time": "2040-12-31T23:58:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "mars",
+        "Name": "Mars",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "mercury",
+      "name": "Mercury",
+      "resolution_sec": 60,
+      "start_time": "2008-01-01T00:00:00.000+00:00",
+      "end_time": "2040-12-31T23:58:59.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "mercury",
+        "Name": "Mercury",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "metop1b",
+      "name": "MetOp-B (MetOp-1)",
+      "resolution_sec": 60,
+      "start_time": "2012-09-17T18:18:00.000+00:00",
+      "end_time": "2026-12-14T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "metop1b",
+        "Name": "MetOp-B (MetOp-1)",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "mms1",
+      "name": "MMS 1",
+      "resolution_sec": 60,
+      "start_time": "2015-03-13T04:31:30.000+00:00",
+      "end_time": "2029-02-09T16:17:30.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "mms1",
+        "Name": "MMS 1",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "mms2",
+      "name": "MMS 2",
+      "resolution_sec": 60,
+      "start_time": "2015-03-13T04:31:30.000+00:00",
+      "end_time": "2029-02-09T16:17:30.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "mms2",
+        "Name": "MMS 2",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "mms3",
+      "name": "MMS 3",
+      "resolution_sec": 60,
+      "start_time": "2015-03-13T04:31:30.000+00:00",
+      "end_time": "2029-02-09T16:17:30.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "mms3",
+        "Name": "MMS 3",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "mms4",
+      "name": "MMS 4",
+      "resolution_sec": 60,
+      "start_time": "2015-03-13T04:31:30.000+00:00",
+      "end_time": "2029-02-09T16:17:30.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "mms4",
+        "Name": "MMS 4",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "moon",
+      "name": "Moon",
+      "resolution_sec": 60,
+      "start_time": "1959-01-01T00:00:00.000+00:00",
+      "end_time": "2040-12-31T23:58:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "moon",
+        "Name": "Moon",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "neptune",
+      "name": "Neptune",
+      "resolution_sec": 60,
+      "start_time": "1971-01-01T00:00:00.000+00:00",
+      "end_time": "2040-12-31T23:58:59.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "neptune",
+        "Name": "Neptune",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "newhorizons",
+      "name": "New Horizons",
+      "resolution_sec": 60,
+      "start_time": "2006-01-19T19:51:29.000+00:00",
+      "end_time": "2032-12-31T23:58:30.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "newhorizons",
+        "Name": "New Horizons",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "noaa20",
+      "name": "NOAA-20",
+      "resolution_sec": 60,
+      "start_time": "2017-12-16T00:00:00.000+00:00",
+      "end_time": "2026-12-14T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "noaa20",
+        "Name": "NOAA-20",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "noaa21",
+      "name": "NOAA-21",
+      "resolution_sec": 60,
+      "start_time": "2022-11-15T00:00:00.000+00:00",
+      "end_time": "2026-12-14T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "noaa21",
+        "Name": "NOAA-21",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "oersted",
+      "name": "Oersted",
+      "resolution_sec": 60,
+      "start_time": "1999-05-15T00:00:00.000+00:00",
+      "end_time": "2026-12-13T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "oersted",
+        "Name": "Oersted",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "pluto",
+      "name": "Pluto",
+      "resolution_sec": 60,
+      "start_time": "1971-01-01T00:00:00.000+00:00",
+      "end_time": "2040-12-31T23:58:59.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "pluto",
+        "Name": "Pluto",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "psyche",
+      "name": "Psyche",
+      "resolution_sec": 60,
+      "start_time": "2023-10-14T16:05:30.000+00:00",
+      "end_time": "2031-10-30T01:28:30.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "psyche",
+        "Name": "Psyche",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "punchnfi",
+      "name": "PUNCH-NFI",
+      "resolution_sec": 60,
+      "start_time": "2025-03-12T04:47:59.000+00:00",
+      "end_time": "2026-12-13T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "punchnfi",
+        "Name": "PUNCH-NFI",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "punchwfi1",
+      "name": "PUNCH-WFI1",
+      "resolution_sec": 60,
+      "start_time": "2025-03-12T05:35:59.000+00:00",
+      "end_time": "2026-12-13T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "punchwfi1",
+        "Name": "PUNCH-WFI1",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "punchwfi2",
+      "name": "PUNCH-WFI2",
+      "resolution_sec": 60,
+      "start_time": "2025-03-19T00:00:00.000+00:00",
+      "end_time": "2026-12-13T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "punchwfi2",
+        "Name": "PUNCH-WFI2",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "punchwfi3",
+      "name": "PUNCH-WFI3",
+      "resolution_sec": 60,
+      "start_time": "2025-03-19T00:00:00.000+00:00",
+      "end_time": "2026-12-13T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "punchwfi3",
+        "Name": "PUNCH-WFI3",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "real",
+      "name": "REAL",
+      "resolution_sec": 60,
+      "start_time": "2025-07-23T21:28:00.000+00:00",
+      "end_time": "2026-12-14T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "real",
+        "Name": "REAL",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "reimei",
+      "name": "Reimei",
+      "resolution_sec": 60,
+      "start_time": "2005-08-25T00:00:00.000+00:00",
+      "end_time": "2026-12-14T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "reimei",
+        "Name": "Reimei",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "saturn",
+      "name": "Saturn",
+      "resolution_sec": 60,
+      "start_time": "1971-01-01T00:00:00.000+00:00",
+      "end_time": "2040-12-31T23:58:59.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "saturn",
+        "Name": "Saturn",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "sdo",
+      "name": "SDO",
+      "resolution_sec": 60,
+      "start_time": "2010-05-22T00:00:00.000+00:00",
+      "end_time": "2026-12-13T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "sdo",
+        "Name": "SDO",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "smilepredict",
+      "name": "SMILE (Predict)",
+      "resolution_sec": 600,
+      "start_time": "2026-11-15T00:00:00.000+00:00",
+      "end_time": "2029-07-01T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "smilepredict",
+        "Name": "SMILE (Predict)",
+        "Resolution": 600
+      }
+    },
+    {
+      "id": "soho",
+      "name": "SOHO",
+      "resolution_sec": 60,
+      "start_time": "1995-12-02T00:01:30.000+00:00",
+      "end_time": "2027-02-01T23:59:30.000+00:00",
+      "resource_id": "spase://SMWG/Observatory/SOHO",
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "soho",
+        "Name": "SOHO",
+        "Resolution": 60,
+        "ResourceId": "spase://SMWG/Observatory/SOHO"
+      }
+    },
+    {
+      "id": "solar1",
+      "name": "SOLAR-1",
+      "resolution_sec": 60,
+      "start_time": "2026-01-08T00:05:30.000+00:00",
+      "end_time": "2026-12-08T23:59:30.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "solar1",
+        "Name": "SOLAR-1",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "solarorbiter",
+      "name": "Solar Orbiter",
+      "resolution_sec": 60,
+      "start_time": "2020-02-10T04:56:30.000+00:00",
+      "end_time": "2030-11-20T04:49:30.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "solarorbiter",
+        "Name": "Solar Orbiter",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "stereoa",
+      "name": "STEREO-Ahead",
+      "resolution_sec": 60,
+      "start_time": "2006-10-26T00:05:30.000+00:00",
+      "end_time": "2027-03-11T23:59:30.000+00:00",
+      "resource_id": "spase://SMWG/Observatory/STEREO-A",
+      "group_id": [
+        "java.util.ArrayList",
+        [
+          "spase://SMWG/Observatory/STEREO"
+        ]
+      ],
+      "raw_metadata": {
+        "Id": "stereoa",
+        "Name": "STEREO-Ahead",
+        "Resolution": 60,
+        "ResourceId": "spase://SMWG/Observatory/STEREO-A",
+        "GroupId": [
+          "java.util.ArrayList",
+          [
+            "spase://SMWG/Observatory/STEREO"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "sun",
+      "name": "Sun",
+      "resolution_sec": 60,
+      "start_time": "1959-01-01T00:00:00.000+00:00",
+      "end_time": "2040-12-31T23:58:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "sun",
+        "Name": "Sun",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "swarma",
+      "name": "Swarm A",
+      "resolution_sec": 60,
+      "start_time": "2013-11-26T00:00:00.000+00:00",
+      "end_time": "2026-12-14T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "swarma",
+        "Name": "Swarm A",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "swarmb",
+      "name": "Swarm B",
+      "resolution_sec": 60,
+      "start_time": "2013-11-26T00:00:00.000+00:00",
+      "end_time": "2026-12-14T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "swarmb",
+        "Name": "Swarm B",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "swarmc",
+      "name": "Swarm C",
+      "resolution_sec": 60,
+      "start_time": "2013-11-26T00:00:00.000+00:00",
+      "end_time": "2026-12-14T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "swarmc",
+        "Name": "Swarm C",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "themisapred",
+      "name": "THEMIS-A (8-year Predict)",
+      "resolution_sec": 60,
+      "start_time": "2008-07-18T00:30:00.000+00:00",
+      "end_time": "2032-09-05T23:58:59.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "themisapred",
+        "Name": "THEMIS-A (8-year Predict)",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "themisb",
+      "name": "THEMIS-B (P1)",
+      "resolution_sec": 60,
+      "start_time": "2007-02-18T00:13:59.000+00:00",
+      "end_time": "2032-09-27T23:58:59.000+00:00",
+      "resource_id": "spase://SMWG/Observatory/THEMIS/B",
+      "group_id": [
+        "java.util.ArrayList",
+        [
+          "spase://SMWG/Observatory/THEMIS",
+          "spase://SMWG/Observatory/ARTEMIS"
+        ]
+      ],
+      "raw_metadata": {
+        "Id": "themisb",
+        "Name": "THEMIS-B (P1)",
+        "Resolution": 60,
+        "ResourceId": "spase://SMWG/Observatory/THEMIS/B",
+        "GroupId": [
+          "java.util.ArrayList",
+          [
+            "spase://SMWG/Observatory/THEMIS",
+            "spase://SMWG/Observatory/ARTEMIS"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "themisbpred",
+      "name": "THEMIS-B (6-year Predict)",
+      "resolution_sec": 60,
+      "start_time": "2008-07-18T00:30:00.000+00:00",
+      "end_time": "2032-06-20T23:58:59.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "themisbpred",
+        "Name": "THEMIS-B (6-year Predict)",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "themisc",
+      "name": "THEMIS-C (P2)",
+      "resolution_sec": 60,
+      "start_time": "2007-02-18T00:13:59.000+00:00",
+      "end_time": "2032-09-27T23:58:59.000+00:00",
+      "resource_id": "spase://SMWG/Observatory/THEMIS/C",
+      "group_id": [
+        "java.util.ArrayList",
+        [
+          "spase://SMWG/Observatory/THEMIS",
+          "spase://SMWG/Observatory/ARTEMIS"
+        ]
+      ],
+      "raw_metadata": {
+        "Id": "themisc",
+        "Name": "THEMIS-C (P2)",
+        "Resolution": 60,
+        "ResourceId": "spase://SMWG/Observatory/THEMIS/C",
+        "GroupId": [
+          "java.util.ArrayList",
+          [
+            "spase://SMWG/Observatory/THEMIS",
+            "spase://SMWG/Observatory/ARTEMIS"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "themiscpred",
+      "name": "THEMIS-C (6-year Predict)",
+      "resolution_sec": 60,
+      "start_time": "2008-07-18T00:30:00.000+00:00",
+      "end_time": "2032-06-20T23:58:59.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "themiscpred",
+        "Name": "THEMIS-C (6-year Predict)",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "themisdpred",
+      "name": "THEMIS-D (8-year Predict)",
+      "resolution_sec": 60,
+      "start_time": "2008-07-18T00:30:00.000+00:00",
+      "end_time": "2032-09-05T23:58:59.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "themisdpred",
+        "Name": "THEMIS-D (8-year Predict)",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "themisepred",
+      "name": "THEMIS-E (8-year Predict)",
+      "resolution_sec": 60,
+      "start_time": "2008-07-18T00:30:00.000+00:00",
+      "end_time": "2032-09-05T23:58:59.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "themisepred",
+        "Name": "THEMIS-E (8-year Predict)",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "timed",
+      "name": "TIMED",
+      "resolution_sec": 60,
+      "start_time": "2002-02-07T00:00:00.000+00:00",
+      "end_time": "2026-12-13T00:00:00.000+00:00",
+      "resource_id": "spase://SMWG/Observatory/TIMED",
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "timed",
+        "Name": "TIMED",
+        "Resolution": 60,
+        "ResourceId": "spase://SMWG/Observatory/TIMED"
+      }
+    },
+    {
+      "id": "tracers1",
+      "name": "TRACERS1",
+      "resolution_sec": 60,
+      "start_time": "2025-07-24T15:10:00.000+00:00",
+      "end_time": "2026-12-14T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "tracers1",
+        "Name": "TRACERS1",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "tracers2",
+      "name": "TRACERS2",
+      "resolution_sec": 60,
+      "start_time": "2025-07-24T15:16:59.000+00:00",
+      "end_time": "2026-12-14T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "tracers2",
+        "Name": "TRACERS2",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "uranus",
+      "name": "Uranus",
+      "resolution_sec": 60,
+      "start_time": "1971-01-01T00:00:00.000+00:00",
+      "end_time": "2040-12-31T23:58:59.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "uranus",
+        "Name": "Uranus",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "venus",
+      "name": "Venus",
+      "resolution_sec": 60,
+      "start_time": "1971-01-01T00:00:00.000+00:00",
+      "end_time": "2040-12-31T23:58:59.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "venus",
+        "Name": "Venus",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "voyager1",
+      "name": "Voyager1",
+      "resolution_sec": 60,
+      "start_time": "1977-09-06T00:00:29.000+00:00",
+      "end_time": "2030-12-31T22:59:30.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "voyager1",
+        "Name": "Voyager1",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "voyager2",
+      "name": "Voyager2",
+      "resolution_sec": 60,
+      "start_time": "1977-08-21T00:00:29.000+00:00",
+      "end_time": "2030-12-31T22:59:30.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "voyager2",
+        "Name": "Voyager2",
+        "Resolution": 60
+      }
+    },
+    {
+      "id": "wind",
+      "name": "Wind",
+      "resolution_sec": 720,
+      "start_time": "1994-11-16T00:00:00.000+00:00",
+      "end_time": "2027-01-26T23:48:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "wind",
+        "Name": "Wind",
+        "Resolution": 720
+      }
+    },
+    {
+      "id": "xmm",
+      "name": "XMM-Newton",
+      "resolution_sec": 60,
+      "start_time": "1999-12-21T00:00:00.000+00:00",
+      "end_time": "2026-12-22T00:00:00.000+00:00",
+      "resource_id": null,
+      "group_id": null,
+      "raw_metadata": {
+        "Id": "xmm",
+        "Name": "XMM-Newton",
+        "Resolution": 60
+      }
+    }
+  ]
+}

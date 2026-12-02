@@ -1,0 +1,176 @@
+"""
+src/brain/awareness/proactive/hooks/__init__.py
+═══════════════════════════════════════════════════════════════════════════════
+Unified Hook Hub for A.Y.U. Proactive Awareness.
+Exports verified, non-duplicating hooks into Cognitive, Win32/HW, User/Focus,
+and Globe Weather/Hazard/Satellite subsystems (excluding broken call_assistant.py).
+"""
+
+from __future__ import annotations
+
+from typing import Any, Dict
+
+from .cognitive_hooks import (
+    AcousticCoherenceAnalyzer,
+    AcousticStateSnapshot,
+    DiurnalHawkesAbsenceDetector,
+    DualController,
+    EscalationManager,
+    EventSpine,
+    ExpectationMonitor,
+    HwSnapshot,
+    Labels,
+    LightweightEnergyVAD,
+    NotificationChannel,
+    OverdueExpectationAlert,
+    PerceptualScreenDiffDetector,
+    SensorEvent,
+    SharedHwState,
+    SlotForecast,
+    SplitHeadLearner,
+    TimingDecision,
+    clamp,
+    critical_channel,
+    forecast_slots,
+    get_event_spine,
+    plan_timing,
+    probe_cognitive_hooks_health,
+    receptivity,
+    route_feedback,
+    veto_class,
+)
+from .globe_weather_hooks import (
+    fetch_approaching_satellites,
+    fetch_local_weather,
+    fetch_nearby_hazards,
+    find_night_hemisphere_satellite,
+    find_satellites_near_location,
+    get_hazard_tracker,
+    get_weather_provider,
+    haversine_km,
+    list_satellites,
+    probe_globe_weather_hooks_health,
+    track_satellites,
+)
+from .hardware_hooks import (
+    AppProfile,
+    detect_active_calls,
+    detect_hardware_call_state,
+    detect_password_focus,
+    get_app_profiler,
+    get_foreground_window_info,
+    get_fullscreen_and_presentation_state,
+    get_idle_seconds,
+    get_shared_hw_state,
+    get_user_notification_state,
+    is_password_field_focused,
+    load_app_map,
+    probe_hardware_hooks_health,
+    query_active_device_sessions,
+    read_active_window_profile,
+    read_hardware_call_state,
+    read_live_hw_snapshot,
+)
+from .user_and_focus_hooks import (
+    get_device_location,
+    get_os_user_info,
+    get_study_history,
+    get_study_status,
+    get_user_context,
+    get_user_locale,
+    get_user_name,
+    get_user_settings,
+    probe_user_focus_hooks_health,
+    safe_get_study_history,
+    safe_get_study_status,
+    safe_get_user_location,
+    safe_get_user_name,
+)
+
+
+def probe_all_hooks_health() -> Dict[str, Any]:
+    """Return health diagnostics for all proactive hook subsystems."""
+    return {
+        "cognitive": probe_cognitive_hooks_health(),
+        "hardware": probe_hardware_hooks_health(),
+        "user_focus": probe_user_focus_hooks_health(),
+        "globe_weather": probe_globe_weather_hooks_health(),
+    }
+
+
+__all__ = [
+    # Cognitive & Timing Math
+    "HwSnapshot",
+    "SharedHwState",
+    "SlotForecast",
+    "TimingDecision",
+    "clamp",
+    "critical_channel",
+    "forecast_slots",
+    "plan_timing",
+    "receptivity",
+    "veto_class",
+    "EscalationManager",
+    "NotificationChannel",
+    "EventSpine",
+    "SensorEvent",
+    "get_event_spine",
+    "PerceptualScreenDiffDetector",
+    "AcousticCoherenceAnalyzer",
+    "AcousticStateSnapshot",
+    "LightweightEnergyVAD",
+    "DiurnalHawkesAbsenceDetector",
+    "DualController",
+    "Labels",
+    "SplitHeadLearner",
+    "route_feedback",
+    "ExpectationMonitor",
+    "OverdueExpectationAlert",
+    # Hardware & Win32 Sensors
+    "AppProfile",
+    "detect_active_calls",
+    "detect_hardware_call_state",
+    "detect_password_focus",
+    "get_app_profiler",
+    "get_foreground_window_info",
+    "get_fullscreen_and_presentation_state",
+    "get_idle_seconds",
+    "get_shared_hw_state",
+    "get_user_notification_state",
+    "is_password_field_focused",
+    "load_app_map",
+    "query_active_device_sessions",
+    "read_active_window_profile",
+    "read_hardware_call_state",
+    "read_live_hw_snapshot",
+    # User & Focus
+    "get_device_location",
+    "get_os_user_info",
+    "get_study_history",
+    "get_study_status",
+    "get_user_context",
+    "get_user_locale",
+    "get_user_name",
+    "get_user_settings",
+    "safe_get_study_history",
+    "safe_get_study_status",
+    "safe_get_user_location",
+    "safe_get_user_name",
+    # Weather / Hazards / Satellites
+    "fetch_approaching_satellites",
+    "fetch_local_weather",
+    "fetch_nearby_hazards",
+    "find_night_hemisphere_satellite",
+    "find_satellites_near_location",
+    "get_hazard_tracker",
+    "get_weather_provider",
+    "haversine_km",
+    "list_satellites",
+    "track_satellites",
+    # Health
+    "probe_all_hooks_health",
+    "probe_cognitive_hooks_health",
+    "probe_hardware_hooks_health",
+    "probe_user_focus_hooks_health",
+    "probe_globe_weather_hooks_health",
+]

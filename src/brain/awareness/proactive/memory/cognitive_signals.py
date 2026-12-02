@@ -1,0 +1,147 @@
+"""
+src/brain/awareness/proactive/memory/cognitive_signals.py
+═══════════════════════════════════════════════════════════════════════════════
+Memory & Associative Curiosity POV Signal Producer.
+  1. Bridges CognitiveAdapter commitment SLAs (overdue/imminent promises).
+  2. Performs lightweight associative recall when the operator opens a new active
+     document or project context ("By the way, last time you worked on X...").
+"""
+
+from __future__ import annotations
+
+import os
+import time
+from typing import Any, List, Optional
+
+from brain.awareness.proactive.contracts import (
+    ModalityTier,
+    ProactiveEvent,
+    ProactivePOV,
+    SituationSnapshot,
+    UserFlowState,
+)
+
+
+def _resolve_counterparty_name(cog: Any, raw_counterparty: str) -> str:
+    """Resolve raw numeric WhatsApp JID/@lid IDs to a human name via AddressBook, or 'a contact'."""
+    cp = str(raw_counterparty or "").strip()
+    if not cp:
+        return ""
+    stripped = cp.split("@")[0].strip()
+    book = getattr(getattr(cog, "engine", None), "book", None)
+    if book is not None:
+        for cand in (cp, stripped, f"{stripped}@lid", f"{stripped}@s.whatsapp.net"):
+            try:
+                rec = book.lookup(cand) if hasattr(book, "lookup") else None
+                name = getattr(rec, "name", None) or getattr(rec, "display_name", None)
+                if name and not str(name).strip().isdigit():
+                    return str(name).strip()
+            except Exception:
+                pass
+    if stripped.isdigit() or cp.endswith(("@lid", "@s.whatsapp.net", "@c.us")):
+        return "a contact"
+    return cp
+
+
+class MemoryCognitiveSignals:
+    """Surfaces commitment SLAs and associative task-triggered memory nudges."""
+
+    def __init__(self, cognitive_adapter: Optional[Any] = None) -> None:
+        self._cog = cognitive_adapter
+        self._last_doc_checked: str = ""
+        self._last_assoc_ts: float = 0.0
+
+    def bind_cognitive(self, cognitive_adapter: Any) -> None:
+        self._cog = cognitive_adapter
+
+    def poll(self, sit: SituationSnapshot, now: Optional[float] = None) -> List[ProactiveEvent]:
+        curr = time.time() if now is None else now
+        events: List[ProactiveEvent] = []
+        if self._cog is None:
+            return events
+
+        # 1. Commitment & Expectation SLA alerts
+        try:
+            overdue = self._cog.expectation_monitor.check_overdue_expectations(now=curr)
+            for alert in overdue[:3]:
+                raw_cp = str(alert.counterparty or "").strip()
+                display_cp = _resolve_counterparty_name(self._cog, raw_cp)
+                msg = str(alert.title or "")
+                if raw_cp and display_cp and raw_cp != display_cp:
+                    msg = msg.replace(raw_cp, display_cp)
+                events.append(
+                    ProactiveEvent(
+                        pov=ProactivePOV.MEMORY,
+                        event_type="COMMITMENT_OVERDUE" if alert.is_overdue else "COMMITMENT_DUE_SOON",
+                        title=f"Promise for {display_cp}" if display_cp else "Open commitment",
+                        message=msg,
+                        severity=0.78 if alert.is_overdue else 0.62,
+                        urgency=0.82 if alert.is_overdue else 0.65,
+                        confidence=0.92,
+                        dedup_key=f"mem:sla:{alert.commitment_id}",
+                        topic="commitments",
+                        ttl_s=1800.0,
+                        requires_breakpoint=not alert.is_overdue,
+                        min_tier=ModalityTier.HUD_WHISPER,
+                        max_tier=ModalityTier.SOFT_VOICE_NUDGE,
+                        metadata={
+                            "commitment_id": alert.commitment_id,
+                            "counterparty": alert.counterparty,
+                            "slack_hours": alert.slack_hours,
+                            "is_overdue": alert.is_overdue,
+                        },
+                        created_at=curr,
+                    )
+                )
+        except Exception:
+            pass
+
+        # 2. Associative Task Recall when user switches to a meaningful document (never on SENSITIVE screens)
+        doc = (sit.screen.active_document or "").strip()
+        if (
+            doc
+            and not sit.screen.is_sensitive
+            and doc != self._last_doc_checked
+            and (curr - self._last_assoc_ts) > 600.0
+            and sit.flow_state not in (UserFlowState.HARD_VETO, UserFlowState.AWAY)
+        ):
+            self._last_doc_checked = doc
+            base_name = os.path.basename(doc)
+            if len(base_name) >= 4:
+                try:
+                    q_vec = self._cog.embedder.embed(base_name, mode="query")
+                    items = self._cog.retriever.retrieve_context(
+                        query_text=base_name,
+                        query_vector=q_vec,
+                        token_budget=260,
+                        now=curr,
+                    )
+                    top = next((it for it in items if float(it.score) >= 0.72), None)
+                    if top is not None:
+                        self._last_assoc_ts = curr
+                        events.append(
+                            ProactiveEvent(
+                                pov=ProactivePOV.MEMORY,
+                                event_type="ASSOCIATIVE_TASK_RECALL",
+                                title=f"Context on {base_name}",
+                                message=f"Related note from earlier: {top.content[:180]}",
+                                severity=0.45,
+                                urgency=0.35,
+                                confidence=min(1.0, float(top.score)),
+                                dedup_key=f"mem:assoc:{base_name.lower()}",
+                                topic=f"assoc:{base_name.lower()}",
+                                ttl_s=900.0,
+                                requires_breakpoint=True,
+                                min_tier=ModalityTier.ORB_AURA_PULSE,
+                                max_tier=ModalityTier.HUD_WHISPER,
+                                metadata={"doc": base_name, "score": float(top.score)},
+                                created_at=curr,
+                            )
+                        )
+                except Exception:
+                    pass
+
+        return events
+
+
+__all__ = ["MemoryCognitiveSignals"]

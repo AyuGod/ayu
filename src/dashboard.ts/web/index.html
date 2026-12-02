@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Holo Orb - Neural Dashboard</title>
+    <!-- WebGL 2 Flight Recorder & Overseer Sentinel -->
+    <script type="module" src="/.overseer/webgl_sentinel.js"></script>
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="/chat/chat.css">
+</head>
+<body>
+    <!-- Brand / Status -->
+    <div class="brand">
+        <div class="brand-dot" id="brand-dot"></div>
+        <span>HOLO // ORB</span>
+        <span class="brand-badge" id="brand-engine">ORB.TS</span>
+        <span class="brand-badge" id="brand-preset">JARVIS</span>
+        <span class="brand-badge" id="brand-state">IDLE</span>
+    </div>
+
+    <!-- Background Canvas Container -->
+    <div id="orb" class="orb"></div>
+
+    <!-- Top-Right Action Dock & Hover Hitbox Zone -->
+    <div id="hud-dock-zone" class="hud-dock-zone">
+        <nav id="hud-dock" class="hud-dock" aria-label="Dashboard Controls">
+            <button id="dock-btn-chat" class="dock-btn" title="Toggle Chat Panel [C]" aria-label="Toggle Chat">
+                <svg class="dock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+                </svg>
+                <span class="dock-tooltip">Chat Panel</span>
+            </button>
+            <button id="dock-btn-settings" class="dock-btn" title="Settings [H / S]" aria-label="Toggle Settings">
+                <svg class="dock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="12" cy="12" r="3"></circle>
+                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                </svg>
+                <div class="dock-flyout" id="settings-flyout">
+                    <div class="dock-flyout-item" id="opt-settings-tuner">
+                        <span class="flyout-num">1</span>
+                        <span class="flyout-label">Orb Tuner</span>
+                    </div>
+                    <div class="dock-flyout-item" id="opt-settings-audio">
+                        <span class="flyout-num">2</span>
+                        <span class="flyout-label">Audio Endpoints</span>
+                    </div>
+                </div>
+            </button>
+        </nav>
+    </div>
+
+    <!-- Settings Box (Tree Structure) -->
+    <aside id="settings-panel" class="hud-panel collapsed">
+        <div class="hud-header">
+            <div class="hud-title-wrap">
+                <div class="hud-title">System // Settings</div>
+                <div class="hud-hint">Tree Configuration & Controls [H / S]</div>
+            </div>
+            <button id="settings-close" class="hud-close-btn" title="Close Settings [Esc]" aria-label="Close Settings">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="18" y1="6" x2="6" y2="18"></line>
+                    <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+            </button>
+        </div>
+
+        <div class="hud-body">
+            <!-- Tree Node 1: Tuner HUD (Holo Orb Controller) -->
+            <div class="tree-node is-open" id="node-tuner">
+                <div class="tree-node-header" data-toggle="node-tuner">
+                    <span class="tree-chevron">▾</span>
+                    <span class="tree-node-icon">🎛️</span>
+                    <span class="tree-node-title">Tuner HUD (Orb Controller)</span>
+                    <span class="tree-badge active">Active</span>
+                </div>
+                <div class="tree-node-body">
+                    <!-- Engine Core Switcher -->
+                    <div class="hud-section">
+                        <div class="section-label">
+                            <span>Engine Core</span>
+                            <span class="brand-badge" id="badge-engine">orb.ts</span>
+                        </div>
+                        <div class="btn-group" id="engine-group">
+                            <button class="btn-group-btn" data-engine="orb.js">orb.js</button>
+                            <button class="btn-group-btn" data-engine="orbremastered.js">orbremastered.js</button>
+                            <button class="btn-group-btn active" data-engine="orb.ts">orb.ts</button>
+                        </div>
+                    </div>
+
+                    <!-- Presets -->
+                    <div class="hud-section">
+                        <div class="section-label">Preset</div>
+                        <div class="btn-group" id="preset-group">
+                            <button class="btn-group-btn" data-preset="jarvis">Jarvis</button>
+                            <button class="btn-group-btn" data-preset="kamai">Kamai</button>
+                            <button class="btn-group-btn active" data-preset="minimal">Minimal</button>
+                        </div>
+                    </div>
+
+                    <!-- State -->
+                    <div class="hud-section">
+                        <div class="section-label">AI State</div>
+                        <div class="btn-group" id="state-group">
+                            <button class="btn-group-btn active" data-state="idle">Idle</button>
+                            <button class="btn-group-btn" data-state="thinking">Thinking</button>
+                            <button class="btn-group-btn" data-state="speaking">Speaking</button>
+                        </div>
+
+                        <!-- Speaking Voice Audio Controls -->
+                        <div class="speaking-ctrls" id="speaking-box">
+                            <div class="slider-row">
+                                <div class="slider-header">
+                                    <span>Voice Amplitude</span>
+                                    <span class="slider-val" id="val-level">0.00</span>
+                                </div>
+                                <input type="range" id="ctrl-level" min="0" max="1" step="0.01" value="0.5">
+                                <div class="audio-meter-bar">
+                                    <div class="audio-meter-fill" id="audio-meter"></div>
+                                </div>
+                            </div>
+                            <div class="audio-actions">
+                                <button class="mini-action-btn" id="btn-voice-sim">
+                                    <span>🌊</span> Auto Pulse
+                                </button>
+                                <button class="mini-action-btn" id="btn-mic">
+                                    <span>🎙️</span> Live Mic
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Color Palette & Custom Colors -->
+                    <div class="hud-section">
+                        <div class="section-label">Palette & Colors</div>
+                        <div class="btn-group" id="palette-group">
+                            <button class="btn-group-btn" data-palette="ember">Ember</button>
+                            <button class="btn-group-btn" data-palette="ocean">Ocean</button>
+                            <button class="btn-group-btn" data-palette="aurora">Aurora</button>
+                            <button class="btn-group-btn active" data-palette="arctic_mist">Arctic</button>
+                            <button class="btn-group-btn" data-palette="ice">Ice</button>
+                            <button class="btn-group-btn" data-palette="indigo">Indigo</button>
+                            <button class="btn-group-btn" data-palette="mint_lagoon">Mint</button>
+                            <button class="btn-group-btn" data-palette="aztec_purple">Aztec</button>
+                            <button class="btn-group-btn" data-palette="electric_pink">Pink</button>
+                        </div>
+                        <div class="color-grid">
+                            <div class="color-card">
+                                <div class="color-card-title">Line Color</div>
+                                <div class="color-input-wrap">
+                                    <input type="color" id="ctrl-color" value="#9cebe5">
+                                    <span class="color-hex" id="hex-color">#9cebe5</span>
+                                </div>
+                            </div>
+                            <div class="color-card">
+                                <div class="color-card-title">Hot Spots</div>
+                                <div class="color-input-wrap">
+                                    <input type="color" id="ctrl-hot" value="#effdfc">
+                                    <span class="color-hex" id="hex-hot">#effdfc</span>
+                                </div>
+                            </div>
+                            <div class="color-card">
+                                <div class="color-card-title">Core Particles</div>
+                                <div class="color-input-wrap">
+                                    <input type="color" id="ctrl-core" value="#308287">
+                                    <span class="color-hex" id="hex-core">#308287</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Dynamics & Sliders -->
+                    <div class="hud-section">
+                        <div class="section-label">Dynamics & Scale</div>
+                        <div class="slider-row">
+                            <div class="slider-header">
+                                <span>Density</span>
+                                <span class="slider-val" id="val-density">1.00</span>
+                            </div>
+                            <input type="range" id="ctrl-density" min="0.2" max="2.5" step="0.05" value="1">
+                        </div>
+
+                        <div class="slider-row">
+                            <div class="slider-header">
+                                <span>Glow</span>
+                                <span class="slider-val" id="val-glow">1.00</span>
+                            </div>
+                            <input type="range" id="ctrl-glow" min="0" max="4.0" step="0.1" value="1">
+                        </div>
+
+                        <div class="slider-row">
+                            <div class="slider-header">
+                                <span>Brightness</span>
+                                <span class="slider-val" id="val-brightness">1.00</span>
+                            </div>
+                            <input type="range" id="ctrl-brightness" min="0.1" max="3.0" step="0.05" value="1">
+                        </div>
+
+                        <div class="slider-row">
+                            <div class="slider-header">
+                                <span>Speed</span>
+                                <span class="slider-val" id="val-speed">1.00</span>
+                            </div>
+                            <input type="range" id="ctrl-speed" min="0" max="4.0" step="0.05" value="1">
+                        </div>
+
+                        <div class="slider-row">
+                            <div class="slider-header">
+                                <span>Core Radius</span>
+                                <span class="slider-val" id="val-coreRadius">0.95</span>
+                            </div>
+                            <input type="range" id="ctrl-coreRadius" min="0.2" max="2.0" step="0.05" value="0.95">
+                        </div>
+
+                        <div class="slider-row">
+                            <div class="slider-header">
+                                <span>Seed (Geometry)</span>
+                            </div>
+                            <div class="seed-row">
+                                <input type="number" id="ctrl-seed" class="seed-input" value="7" min="1" max="999999">
+                                <button id="btn-random-seed" class="seed-btn">🎲 Random</button>
+                            </div>
+                        </div>
+
+                        <div class="slider-row">
+                            <div class="slider-header">
+                                <span>Max DPR (Resolution)</span>
+                            </div>
+                            <div class="btn-group" id="dpr-group">
+                                <button class="btn-group-btn" data-dpr="1">1x</button>
+                                <button class="btn-group-btn active" data-dpr="2">2x</button>
+                                <button class="btn-group-btn" data-dpr="3">3x</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Behaviors -->
+                    <div class="hud-section">
+                        <div class="section-label">Behaviors</div>
+                        <div class="behavior-grid">
+                            <label class="behavior-card" for="ctrl-interactive">
+                                <span>Interactive Tilt</span>
+                                <div class="switch">
+                                    <input type="checkbox" id="ctrl-interactive" checked>
+                                    <span class="slider-round"></span>
+                                </div>
+                            </label>
+                            <label class="behavior-card" for="ctrl-autoRotate">
+                                <span>Auto Rotate</span>
+                                <div class="switch">
+                                    <input type="checkbox" id="ctrl-autoRotate" checked>
+                                    <span class="slider-round"></span>
+                                </div>
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- Layer Toggles -->
+                    <div class="hud-section">
+                        <div class="section-label">Active Layers</div>
+                        <div class="layer-grid" id="layer-grid">
+                            <label class="layer-item" for="layer-core">
+                                <span>Core (Particles)</span>
+                                <div class="switch">
+                                    <input type="checkbox" id="layer-core" data-layer="core">
+                                    <span class="slider-round"></span>
+                                </div>
+                            </label>
+                            <label class="layer-item active" for="layer-iris">
+                                <span>Iris Rings</span>
+                                <div class="switch">
+                                    <input type="checkbox" id="layer-iris" data-layer="iris" checked>
+                                    <span class="slider-round"></span>
+                                </div>
+                            </label>
+                            <label class="layer-item active" for="layer-inner">
+                                <span>Inner Traces</span>
+                                <div class="switch">
+                                    <input type="checkbox" id="layer-inner" data-layer="inner" checked>
+                                    <span class="slider-round"></span>
+                                </div>
+                            </label>
+                            <label class="layer-item active" for="layer-shell">
+                                <span>Outer Shell</span>
+                                <div class="switch">
+                                    <input type="checkbox" id="layer-shell" data-layer="shell" checked>
+                                    <span class="slider-round"></span>
+                                </div>
+                            </label>
+                            <label class="layer-item active" for="layer-caps">
+                                <span>Polar Caps</span>
+                                <div class="switch">
+                                    <input type="checkbox" id="layer-caps" data-layer="caps" checked>
+                                    <span class="slider-round"></span>
+                                </div>
+                            </label>
+                            <label class="layer-item active" for="layer-band">
+                                <span>Equatorial Band</span>
+                                <div class="switch">
+                                    <input type="checkbox" id="layer-band" data-layer="band" checked>
+                                    <span class="slider-round"></span>
+                                </div>
+                            </label>
+                            <label class="layer-item active" for="layer-streak">
+                                <span>Diagonal Streak</span>
+                                <div class="switch">
+                                    <input type="checkbox" id="layer-streak" data-layer="streak" checked>
+                                    <span class="slider-round"></span>
+                                </div>
+                            </label>
+                            <label class="layer-item active" for="layer-arcs">
+                                <span>Outer Arcs</span>
+                                <div class="switch">
+                                    <input type="checkbox" id="layer-arcs" data-layer="arcs" checked>
+                                    <span class="slider-round"></span>
+                                </div>
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- Actions -->
+                    <div class="hud-footer-inline">
+                        <button id="btn-copy-config" class="footer-btn btn-primary">
+                            <span>📋</span> Copy Config
+                        </button>
+                        <button id="btn-reset" class="footer-btn btn-secondary">
+                            <span>🔄</span> Reset
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tree Node 2: Audio Endpoints & Hardware (Option 2) -->
+            <div class="tree-node is-open" id="node-audio-endpoints">
+                <div class="tree-node-header" data-toggle="node-audio-endpoints">
+                    <span class="tree-chevron">▾</span>
+                    <span class="tree-node-icon">🎙️</span>
+                    <span class="tree-node-title">Audio Endpoints (Hardware)</span>
+                    <span class="tree-badge active" id="badge-headphone">🎧 Auto-Detect</span>
+                </div>
+                <div class="tree-node-body">
+                    <div class="tree-field-row">
+                        <span class="tree-field-label">Microphone</span>
+                        <select id="sel-mic" class="hud-select" aria-label="Microphone Input">
+                            <option value="">Default Microphone</option>
+                        </select>
+                    </div>
+                    <div class="tree-field-row">
+                        <span class="tree-field-label">Speaker</span>
+                        <select id="sel-spk" class="hud-select" aria-label="Speaker Output">
+                            <option value="">Default Speaker</option>
+                        </select>
+                    </div>
+                    <div class="tree-field-row">
+                        <span class="tree-field-label">Barge-in Profile</span>
+                        <span class="tree-info-text green" id="txt-headphone-mode">Speakers (Echo Suppression Active)</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tree Node 3: Display & GPU Pipeline -->
+            <div class="tree-node" id="node-display">
+                <div class="tree-node-header" data-toggle="node-display">
+                    <span class="tree-chevron">▸</span>
+                    <span class="tree-node-icon">🖥️</span>
+                    <span class="tree-node-title">Display & GPU Pipeline</span>
+                    <span class="tree-badge">Active</span>
+                </div>
+                <div class="tree-node-body">
+                    <div class="tree-field-row">
+                        <span class="tree-field-label">Target Framerate</span>
+                        <div class="btn-group mini">
+                            <button class="btn-group-btn active">60 FPS</button>
+                            <button class="btn-group-btn">120 FPS</button>
+                            <button class="btn-group-btn">Max</button>
+                        </div>
+                    </div>
+                    <div class="tree-field-row">
+                        <span class="tree-field-label">Bloom & Post-Processing</span>
+                        <div class="switch"><input type="checkbox" checked disabled><span class="slider-round"></span></div>
+                    </div>
+                    <div class="tree-field-row">
+                        <span class="tree-field-label">Hardware Acceleration</span>
+                        <span class="tree-info-text green">WebGL 2.0 (Active)</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tree Node 3: Audio & Sensory Bus -->
+            <div class="tree-node" id="node-audio">
+                <div class="tree-node-header" data-toggle="node-audio">
+                    <span class="tree-chevron">▸</span>
+                    <span class="tree-node-icon">🎙️</span>
+                    <span class="tree-node-title">Audio & Sensory Engine</span>
+                    <span class="tree-badge">Active</span>
+                </div>
+                <div class="tree-node-body">
+                    <div class="tree-field-row">
+                        <span class="tree-field-label">Voice Activity Detection</span>
+                        <div class="switch"><input type="checkbox" checked disabled><span class="slider-round"></span></div>
+                    </div>
+                    <div class="tree-field-row">
+                        <span class="tree-field-label">FFT Resolution</span>
+                        <span class="tree-info-text">256 Bins</span>
+                    </div>
+                    <div class="tree-field-row">
+                        <span class="tree-field-label">Noise Gate</span>
+                        <span class="tree-info-text">-42 dB</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tree Node 4: Network & Telemetry Bridge -->
+            <div class="tree-node" id="node-network">
+                <div class="tree-node-header" data-toggle="node-network">
+                    <span class="tree-chevron">▸</span>
+                    <span class="tree-node-icon">🌐</span>
+                    <span class="tree-node-title">Network & Telemetry Bridge</span>
+                    <span class="tree-badge">Active</span>
+                </div>
+                <div class="tree-node-body">
+                    <div class="tree-field-row">
+                        <span class="tree-field-label">Local HTTP Server</span>
+                        <span class="tree-info-text green">127.0.0.1 (Online)</span>
+                    </div>
+                    <div class="tree-field-row">
+                        <span class="tree-field-label">MGC Gateway Port</span>
+                        <span class="tree-info-text">Port 7070</span>
+                    </div>
+                    <div class="tree-field-row">
+                        <span class="tree-field-label">WhatsApp Bridge</span>
+                        <span class="tree-info-text">Port 8080</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tree Node 5: AI Neural Core -->
+            <div class="tree-node" id="node-ai">
+                <div class="tree-node-header" data-toggle="node-ai">
+                    <span class="tree-chevron">▸</span>
+                    <span class="tree-node-icon">🧠</span>
+                    <span class="tree-node-title">AI Neural Core & Matrix</span>
+                    <span class="tree-badge active">Active</span>
+                </div>
+                <div class="tree-node-body">
+                    <div class="tree-field-row">
+                        <span class="tree-field-label">Neural Agent Model</span>
+                        <span class="tree-info-text">AYU Autonomous v2.4</span>
+                    </div>
+                    <div class="tree-field-row">
+                        <span class="tree-field-label">Biometric Access</span>
+                        <span class="tree-info-text green">Verified (Operator ayu)</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <!-- AI Neural Chat Panel (Width 360px matching Orb Controller) -->
+    <aside id="chat-panel" class="hud-panel chat-panel collapsed">
+        <div class="hud-header">
+            <div class="hud-title-wrap">
+                <div class="hud-title">Neural // Chat</div>
+                <div class="hud-hint">Direct Agent Communication [C]</div>
+            </div>
+            <div class="chat-header-actions">
+                <span class="chat-status-pill"><span class="status-dot"></span> LIVE</span>
+                <button id="chat-close" class="hud-close-btn" title="Close Chat [Esc]" aria-label="Close Chat">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="18" y1="6" x2="6" y2="18"></line>
+                        <line x1="6" y1="6" x2="18" y2="18"></line>
+                    </svg>
+                </button>
+            </div>
+        </div>
+
+        <!-- Chat Quick Suggestion Chips -->
+        <div class="chat-chips-bar">
+            <button class="chat-chip" data-command="Activate Thinking Mode">⚡ Think</button>
+            <button class="chat-chip" data-command="Switch palette to Ocean">🌊 Ocean</button>
+            <button class="chat-chip" data-command="Switch preset to Jarvis">🔥 Jarvis</button>
+            <button class="chat-chip" data-command="doubt:test">❓ Doubt Test</button>
+        </div>
+
+        <!-- Messages History Stream -->
+        <div class="chat-messages" id="chat-messages">
+            <div class="chat-msg ai">
+                <div class="chat-msg-header">
+                    <span class="chat-avatar">AI</span>
+                    <span class="chat-sender">AYU Neural Core</span>
+                    <span class="chat-time">Now</span>
+                </div>
+                <div class="chat-bubble">
+                    Neural link established. Orb visualizer synchronized with GPU WebGL 2 pipeline. How may I assist you today, Operator?
+                </div>
+            </div>
+        </div>
+
+        <!-- Chat Input Footer -->
+        <div class="chat-footer">
+            <div class="chat-input-wrap">
+                <input type="text" id="chat-input" placeholder="Transmit neural instruction..." autocomplete="off">
+                <button id="chat-send" title="Send Transmission [Enter]" aria-label="Send">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="22" y1="2" x2="11" y2="13"></line>
+                        <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+                    </svg>
+                </button>
+            </div>
+        </div>
+    </aside>
+
+    <!-- Toast notification -->
+    <div id="toast" class="toast">Configuration updated</div>
+
+    <!-- Scripts (Wired with modern TypeScript / ES modules) -->
+    <script src="orb.legacy.js"></script>
+    <script type="module" src="orb.js"></script>
+    <script type="module" src="/chat/chat.js"></script>
+    <script type="module" src="script.js"></script>
+</body>
+</html>

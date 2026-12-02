@@ -1,0 +1,127 @@
+# ==============================================================================
+# A.Y.U. | Shadow — Gemini Live Multimodal Desktop Studio & Neural Agent
+# Central Configuration Schema (config.yaml)
+# ==============================================================================
+
+app:
+  name: "A.Y.U."
+  codename: "Shadow"
+  version: "0.1.0"
+  environment: "development" # "development", "staging", "production"
+  workspace_root: "."
+
+gemini_live:
+  # Primary Live API model identifier
+  model: "gemini-3.8-live"
+  # Fallback models in priority sequence if primary is rate-limited or unavailable
+  fallback_models:
+    - "gemini-2.5-flash"
+    - "gemini-2.0-flash-exp"
+  api_version: "v1beta"
+  log_level: "INFO" # "DEBUG", "INFO", "WARNING", "ERROR"
+  system_instruction_file: "src/brain/memory/vault/SOUL.md"
+  
+  # Session reliability and resilience thresholds
+  reconnect:
+    max_retries: 6
+    backoff_initial_delay: 0.5
+    backoff_max_delay: 30.0
+    stall_timeout_seconds: 25.0
+    send_timeout_seconds: 10.0
+    keep_alive_ping_interval: 15.0
+
+audio:
+  # PCM Audio stream formats
+  input_sample_rate: 16000 # Hz (Gemini Live standard input)
+  output_sample_rate: 24000 # Hz (Gemini Live high-fidelity playback)
+  channels: 1 # Monophonic PCM16
+  sample_width_bytes: 2 # 16-bit signed integer
+  chunk_duration_ms: 20 # 20ms per audio frame
+  slice_size_bytes: 640 # 16000 * 2 bytes * 0.02s
+
+  # Headphone & acoustic echo cancellation (AEC)
+  # Modes: "auto" (dynamically detects connected headsets/headphones), "true", "false"
+  headphone_mode: "auto"
+  echo_cancellation:
+    enabled: true
+    attenuation_factor: 0.35 # Mute input frame if assistant is actively speaking
+    feedback_threshold_rms: 0.04 # RMS baseline for detecting speaker loopback
+
+vision:
+  enabled: true
+  fps: 1.0 # Capture frames per second
+  jpeg_quality: 75 # Compression ratio (1-100)
+  max_dimension: 1024 # Rescale viewport to keep latency bounded
+  default_source: "screen" # "screen" (desktop grab) or "webcam"
+  webcam_device_index: 0
+
+memory:
+  # SQLite verbatim conversation & FTS5 search
+  db_path: "src/brain/memory/vault/memory.db"
+  # Markdown long-term semantic storage & operator profile
+  vault_dir: "src/brain/memory/vault"
+  # State persistence file for session snapshots
+  session_summary_path: ".logs/.state/live-session.json"
+  
+  # Active in-memory context constraints
+  max_history_messages: 20
+  max_history_characters: 8000
+  vault_files:
+    soul: "SOUL.md"
+    user: "USER.md"
+    memories: "MEMORIES.md"
+
+tools:
+  execution_timeout_seconds: 120.0
+  max_concurrent_tasks: 4
+  tool_search:
+    enabled: "auto"           # "auto" | "on" | "off"
+    listing: "auto"           # "auto" (full -> names -> mixed -> groups) | "off"
+    listing_max_tokens: 4000
+    threshold_pct: 5.0
+    search_default_limit: 5
+    max_search_limit: 25
+    keep_all_voice_tools: true
+    defer_private: false      # Keep dronzer_* loaded by default
+  code_kernel:
+    timeout: 300
+    max_tool_calls: 50
+    idle_timeout: 1800
+    max_kernels: 8
+  checkpoints:
+    enabled: true
+    max_snapshots: 20
+    max_file_size_mb: 10
+  rate_limit:
+    max_burst: 4
+    burst_window_seconds: 10.0
+    suppress_exact_duplicate_window: 15.0
+  builtin:
+    - name: "system_status"
+      enabled: true
+    - name: "save_memory"
+      enabled: true
+    - name: "recall_memory"
+      enabled: true
+    - name: "read_file"
+      enabled: true
+    - name: "write_file"
+      enabled: true
+
+ui:
+  theme: "cyber" # "cyber", "terminal", "minimal"
+  target_fps: 60
+  particles_enabled: true
+  viseme_render_speed: 1.0
+  mouth_sensitivity: 1.2
+  window:
+    title: "A.Y.U. Studio"
+    width: 1280
+    height: 720
+    dark_mode: true
+
+discord:
+  enabled: false
+  channel_id: 0 # Populated securely via .env (CHANNEL_ID)
+  webhook_url: "" # Populated securely via .env (WEBHOOK_URL)
+
