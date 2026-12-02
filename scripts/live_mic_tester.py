@@ -3,7 +3,7 @@ Interactive Gemini Live Voice & Audio Testing Studio.
 
 A production-grade testing PySide6 GUI interface for exercising and testing full-duplex live voice
 and multimodal vision sessions over the Google Gemini Live API, fully integrated with
-LiveSessionEngine from speech.live_session_main.
+LiveSessionEngine from speech.frontend_engine.
 
 Key Capabilities:
     - Live 16 kHz PCM microphone capture with hardware device routing and VU meter.
@@ -60,7 +60,7 @@ from PySide6.QtWidgets import (
 )
 
 try:
-    from speech.live_session_main import (
+    from speech.frontend_engine import (
         DEFAULT_ASSISTANT_VOICE,
         LIVE_MODEL,
         LIVE_MODELS,
@@ -72,7 +72,7 @@ try:
     )
     from speech import audio_devices
 except ImportError:
-    from src.speech.live_session_main import (
+    from src.speech.frontend_engine import (
         DEFAULT_ASSISTANT_VOICE,
         LIVE_MODEL,
         LIVE_MODELS,

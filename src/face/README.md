@@ -43,4 +43,4 @@ All lip-sync logic is ported strictly from `Mark-LVI`:
 - `face.VisemeStream`: Multimodal text/audio queue.
 - `face.Face3DWidget`: PySide6 widget wrapping the 3D model with WebGL shaders.
 - `face.FaceServer`: Lightweight local HTTP server avoiding CORS and file protocol constraints.
-- `speech.live_session_main`: Receives Gemini Live audio/transcripts and drives real-time face animation.
+- `speech.frontend_engine`: Receives Gemini Live audio/transcripts and drives real-time face animation.

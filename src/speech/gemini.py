@@ -334,7 +334,7 @@ class _Reply:
 
 
 def resolve_configured_live_model() -> str:
-    live_mod = sys.modules.get("speech.live_session_main") or sys.modules.get("src.speech.live_session_main")
+    live_mod = sys.modules.get("speech.frontend_engine") or sys.modules.get("src.speech.frontend_engine")
     if live_mod:
         model = getattr(live_mod, "LIVE_MODEL", None)
         if model:

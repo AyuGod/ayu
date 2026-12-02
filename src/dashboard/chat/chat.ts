@@ -590,7 +590,7 @@ export class ChatManager {
                     <div class="doubt-title">
                         AI IS QUESTIONING <span class="doubt-badge-pill">DISAMBIGUATION</span>
                     </div>
-                    <div class="doubt-subtitle">Clarification Needed // ${escapeHtml(entityType)}</div>
+                    <div class="doubt-subtitle">Clarification Needed · ${escapeHtml(entityType)}</div>
                 </div>
             </div>
 

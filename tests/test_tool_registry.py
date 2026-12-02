@@ -229,7 +229,7 @@ class TestAsyncDispatcher(unittest.IsolatedAsyncioTestCase):
 
     async def test_live_session_dispatch_voice_tool(self):
         from unittest.mock import MagicMock
-        from speech.live_session_main import LiveSessionEngine, HeadlessSessionUI
+        from speech.frontend_engine import LiveSessionEngine, HeadlessSessionUI
 
         engine = LiveSessionEngine(ui=HeadlessSessionUI())
         mock_fc = MagicMock()

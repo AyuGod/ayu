@@ -204,7 +204,7 @@ class TestGeminiNativeAdapter(unittest.TestCase):
 
     def test_gemini_api_key_isolation_between_catalog_and_main_ayu(self):
         from speech.gemini import get_gemini_api_key
-        from speech.live_session_main import resolve_gemini_api_key
+        from speech.frontend_engine import resolve_gemini_api_key
 
         test_env = {
             "GEMINI_API_KEY_MAIN": "ayu_live_session_super_secret_key",

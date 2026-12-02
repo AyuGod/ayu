@@ -157,7 +157,7 @@ class TestToneSyncAndLiveSession(unittest.IsolatedAsyncioTestCase):
         )
         cog_mgr = SimpleNamespace(get_snapshot=lambda: SimpleNamespace(pleasure=0.40, arousal=0.25, dominance=0.70))
 
-        from speech.live_session_main import LiveSessionEngine
+        from speech.frontend_engine import LiveSessionEngine
 
         eng = LiveSessionEngine.__new__(LiveSessionEngine)
         eng._awake = True
@@ -188,7 +188,7 @@ class TestToneSyncAndLiveSession(unittest.IsolatedAsyncioTestCase):
         self.assertIn("PLAYFUL_SARCASTIC", kwargs["turns"][0].parts[0].text)
 
     def test_build_live_connect_config_enables_affective_dialog_and_tone(self):
-        from speech.live_session_main import LiveSessionEngine
+        from speech.frontend_engine import LiveSessionEngine
 
         eng = LiveSessionEngine.__new__(LiveSessionEngine)
         eng._active_model = "gemini-3.8-live"

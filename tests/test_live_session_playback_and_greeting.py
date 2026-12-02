@@ -16,7 +16,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import numpy as np
 
 from speech.filters import ArbiterDecisionType, ArbiterResult
-from speech.live_session_main import LiveSessionEngine
+from speech.frontend_engine import LiveSessionEngine
 
 
 class _MockInlineData:
@@ -199,7 +199,7 @@ class TestLiveSessionPlaybackAndGreeting(unittest.IsolatedAsyncioTestCase):
         engine._require_session = MagicMock(return_value=mock_session)
 
         proc_task = asyncio.create_task(engine.process_live_server_events())
-        with patch("speech.live_session_main.asyncio.sleep", new=AsyncMock()):
+        with patch("speech.frontend_engine.asyncio.sleep", new=AsyncMock()):
             await engine.deliver_startup_briefing()
         await asyncio.sleep(0.05)
         proc_task.cancel()
@@ -326,7 +326,7 @@ class TestLiveSessionPlaybackAndGreeting(unittest.IsolatedAsyncioTestCase):
             def __exit__(self, *args):
                 return False
 
-        with patch("speech.live_session_main.sd.RawInputStream", side_effect=_FakeStream):
+        with patch("speech.frontend_engine.sd.RawInputStream", side_effect=_FakeStream):
             mic_task = asyncio.create_task(engine.capture_microphone_audio())
             await asyncio.sleep(0.05)
             mic_task.cancel()
@@ -379,7 +379,7 @@ class TestLiveSessionPlaybackAndGreeting(unittest.IsolatedAsyncioTestCase):
 
         engine.audio_in_queue.put_nowait(b"\x01\x00" * 1200)
 
-        with patch("speech.live_session_main.sd.RawOutputStream", side_effect=stream_factory):
+        with patch("speech.frontend_engine.sd.RawOutputStream", side_effect=stream_factory):
             spk_task = asyncio.create_task(engine.render_speaker_playback())
             await asyncio.sleep(0.15)
             spk_task.cancel()

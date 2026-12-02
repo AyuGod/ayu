@@ -12,7 +12,7 @@ from face import (
     VisemeStream,
     get_face_server,
 )
-from speech.live_session_main import HeadlessSessionUI
+from speech.frontend_engine import HeadlessSessionUI
 
 
 class TestFaceIntegration(unittest.TestCase):
@@ -78,7 +78,7 @@ class TestFaceIntegration(unittest.TestCase):
 
     def test_live_stream_playback_cursor_and_session_reset(self):
         from scripts.live_mic_tester import QtSessionUIAdapter
-        from speech.live_session_main import LiveSessionEngine
+        from speech.frontend_engine import LiveSessionEngine
 
         adapter = QtSessionUIAdapter()
         widget = Face3DWidget()

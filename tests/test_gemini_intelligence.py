@@ -178,14 +178,14 @@ class TestGeminiIntelligence(unittest.TestCase):
         self.assertIn("gemini-3.1-flash-live-preview", live_ladder)
 
     def test_live_session_uses_gemini_ladder(self):
-        """Verifies live_session_main uses speech.gemini for candidate models and cooldowns."""
+        """Verifies frontend_engine uses speech.gemini for candidate models and cooldowns."""
         from speech.gemini import (
             apply_endpoint_cooldown,
             get_active_live_model,
             get_live_model_candidates,
             is_endpoint_cooling,
         )
-        from speech.live_session_main import LIVE_MODEL, LIVE_MODELS
+        from speech.frontend_engine import LIVE_MODEL, LIVE_MODELS
 
         self.assertIn("gemini-3.8-live", LIVE_MODELS)
         self.assertEqual(LIVE_MODEL, "gemini-3.8-live")
