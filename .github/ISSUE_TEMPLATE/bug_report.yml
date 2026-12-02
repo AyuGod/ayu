@@ -1,0 +1,57 @@
+name: Bug Report
+description: Report a bug, edge case, or unexpected behavior in A.Y.U.
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping improve A.Y.U.! Giving clear context helps my dev fix issues faster.
+  - type: dropdown
+    id: subsystem
+    attributes:
+      label: Affected Subsystem
+      options:
+        - Cognitive Engine (src/brain/cognitive/)
+        - Proactive Awareness (src/brain/awareness/proactive/)
+        - Memory Vault (src/brain/memory/)
+        - Speech & Filters (src/speech/)
+        - Desktop Studio / Launcher (src/dashboard/)
+        - 3D Face / Lip-Sync (src/face/)
+        - MCP Bridge / Tools (src/tools/)
+        - Providers / Routers (src/providers/)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the bug or unexpected behavior clearly.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Run `ayu`
+        2. Trigger ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      placeholder: |
+        - OS: Windows 11
+        - Python: 3.12
+        - Model/Provider:
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs (redact any API keys or secrets!)
+      render: shell
