@@ -47,6 +47,31 @@ class AyuDoctor:
         items: List[DiagnosticItem] = []
 
         # 1. Environment & Python checks
+        uv_exe = shutil.which("uv") or (
+            str(Path.home() / ".local" / "bin" / "uv.exe")
+            if (Path.home() / ".local" / "bin" / "uv.exe").is_file()
+            else None
+        )
+        if uv_exe:
+            items.append(
+                DiagnosticItem(
+                    category="Environment",
+                    target="uv Package Manager",
+                    status="PASS",
+                    details=f"uv detected at {uv_exe}",
+                )
+            )
+        else:
+            items.append(
+                DiagnosticItem(
+                    category="Environment",
+                    target="uv Package Manager",
+                    status="WARN",
+                    details="uv not found on PATH; launcher will auto-install uv or fall back to pip.",
+                    action="Install uv: irm https://astral.sh/uv/install.ps1 | iex",
+                )
+            )
+
         if VENV_PYTHON.is_file():
             items.append(
                 DiagnosticItem(
@@ -63,7 +88,7 @@ class AyuDoctor:
                     target="Python Virtualenv",
                     status="FAIL",
                     details=f"Missing virtualenv interpreter at {VENV_PYTHON}",
-                    action="Run: python -m venv .venv && .venv\\Scripts\\pip install -r requirements.txt",
+                    action="Run: uv sync (or .\\src\\.launcher\\ayu.bat)",
                 )
             )
 

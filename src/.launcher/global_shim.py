@@ -103,7 +103,7 @@ def ensure_global_shims(*, force: bool = False) -> Dict[str, Any]:
     dynamically from the current repository & `.launcher` location.
     """
     launcher_dir = Path(__file__).resolve().parent
-    project_root = launcher_dir.parent.parent.parent
+    project_root = launcher_dir.parent.parent
     bin_dir = Path.home() / ".local" / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
 

@@ -55,7 +55,7 @@ _NO_TABS = "--no-tabs" in sys.argv or "--no-services" in sys.argv
 _IN_WT = "--in-wt" in sys.argv or os.environ.get("_DTS_TABS_SPAWNED") == "1"
 
 def _load_dts_launcher():
-    launcher_init = DASH_TS_DIR / ".launcher" / "__init__.py"
+    launcher_init = SRC_DIR / ".launcher" / "__init__.py"
     spec_l = importlib.util.spec_from_file_location(
         "dts_launcher",
         str(launcher_init),
@@ -70,7 +70,7 @@ def _load_dts_launcher():
 
 # Handle lightweight launcher CLI flags (`--doctor`, `--status`, `--logs`) without booting GUI
 if any(flag in sys.argv for flag in ("--doctor", "--status", "--logs")):
-    _cli_init = DASH_TS_DIR / ".launcher" / "cli" / "__init__.py"
+    _cli_init = SRC_DIR / ".launcher" / "cli" / "__init__.py"
     _cli_spec = importlib.util.spec_from_file_location(
         "dts_launcher_cli",
         str(_cli_init),
