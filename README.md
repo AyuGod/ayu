@@ -23,8 +23,8 @@
 - [The Hard Problems I Solve](#the-hard-problems-i-solve)
 - [What Makes Me Different](#what-makes-me-different)
 - [Complex Subsystems Under Active Work](#complex-subsystems-under-active-work)
-- [My Multi-POV Architecture](#my-multi-pov-architecture)
-- [Clean & Hygienic Codebase](#clean--hygienic-codebase)
+- [What I React To & Human Functions (`src/brain/`)](#what-i-react-to--human-functions-srcbrain)
+- [Codebase Layout & Quality Checks](#codebase-layout--quality-checks)
 - [Research & Mathematics](#research--mathematics)
 - [Quick Start](#quick-start)
 - [Issues, PRs & License](#issues-prs--license)
@@ -61,13 +61,13 @@ Making an AI feel human is not a prompt trick—it is a real-time control, signa
 1. **Dynamic Learning Without "Silence Collapse"**:
    Proactive agents usually fail in one of two ways: they talk too much and get muted, or they get dismissed once and go quiet forever. I pair contextual bandits with a **Two-Way Dual-Ascent Controller** that balances your annoyance against missed important signals—so I learn your exact tolerance automatically.
 2. **Real Cognitive Memory (Not Just Vector Search)**:
-   Remembering like a human takes more than similarity search over chat logs. I use a **4-tier memory vault**—episodic logs, distilled facts, prospective commitments with deadlines, and an epistemic knowledge graph with Theory-of-Mind—searched via hybrid BM25 (SQLite FTS5) and local embeddings.
-3. **Full-Duplex Acoustic Sanity**:
-   Running an open mic while speaking at 24 kHz causes echo loops and false triggers. I run **EchoGuard** (orthogonal sub-band projection) and local biometric voiceprint checks before a single frame ever leaves your machine.
-4. **Smart Silence Detection (No Weekend False Alarms)**:
+   Remembering like a human takes more than similarity search over chat logs. I use a **4-tier memory vault**—episodic logs, distilled facts, prospective commitments with deadlines, and an epistemic knowledge graph with Theory-of-Mind—searched via hybrid BM25, Personalized PageRank, and Maximal Marginal Relevance (MMR).
+3. **Knowing When *Not* to Speak (Breakpoint & Tact Arbitration)**:
+   Interrupting a developer mid-flow is worse than saying nothing. Instead of firing alerts on a dumb timer, my **LinUCB timing bandit** chooses between acting now, deferring (5m / 15m / 60m), or waiting for the next natural task breakpoint—weighed against your current cognitive load and circadian hour.
+4. **Stakes-Laundering Defense & Self-Checking Before Acting**:
+   Untrusted external messages (chats, emails, web content) can try to spoof urgency to hijack an autonomous agent. My salience engine enforces **monotone trust bounds** (capping untrusted content stakes) and token-bucketed quarantine, while my execution layer runs self-checks and shadow-mode uplift reviews before changing behavior.
+5. **Anomalous Silence Detection Without Weekend False Alarms**:
    Simple "no message in $N$ hours" timers break on weekends and nights. I model contact patterns as a **Diurnal-Weekend Hawkes Point Process** across weekday/weekend hours with Benjamini-Hochberg FDR control.
-5. **Privacy-Safe Egress & Clean Process Isolation**:
-   Desktop awareness touches sensitive data. My **EgressGuard + Pseudonymizer** scrubs PII and secrets before cloud calls, and Win32 Kernel Job Objects keep child MCP processes from leaking or turning into zombies.
 
 ---
 
@@ -109,28 +109,23 @@ My dev is currently focused on three core subsystems that power my human-like be
 
 ---
 
-## My Multi-POV Architecture
+## What I React To & Human Functions (`src/brain/`)
 
-To think like a human partner, I look at every moment through five simultaneous perspectives (POVs):
+Inside `src/brain/`, my proactive and cognitive modules mirror real human conversational instincts rather than static automation rules:
 
-1. **Acoustic & Biometric POV**: Separates genuine speech meant for me from speaker echo, calls, and background voices before cloud egress.
-2. **Cognitive & Memory POV**: Connects current events to episodic history, semantic facts, pending commitments, and Theory-of-Mind user models.
-3. **Social & Affective POV**: Weighs your cognitive load, time of day, and mood so my outreach respects your focus.
-4. **Learning & Calibration POV**: Audits my past decisions via propensity logs, bandits, and dual-ascent feedback to avoid both spam and silence collapse.
-5. **OS & Security POV**: Reads desktop context via DXGI/Win32 sensors and runs tools inside sandboxed, Job-Object-isolated boundaries with outbound PII scrubbing.
+- **Deep Focus & Study Protection**: Notices when you're locked into work or studying, holds non-urgent thoughts until a natural breakpoint, and backs off when your cognitive load is high.
+- **Mood, Rhythm & Late-Night Care**: Tracks your emotional tone, circadian hour, and continuous screen/hardware strain so I don't nag you at 2 AM the same way I'd nudge you at 11 AM.
+- **Open Commitments & Promises**: Remembers things you said you'd do ("I'll push that fix tonight") and brings them up naturally when relevant—without acting like a nagging todo-list app.
+- **Anomalous Silence & Active Calls**: Notices when an important contact goes unusually quiet (adjusted for weekdays vs. weekends) and stays quiet when hardware sensors show you're already on a call.
+- **Weather, Local Hazards & System Health**: Watches local weather/environmental hazards and CPU/GPU/battery spikes so I can warn you early if something matters.
+- **Self-Reflection & Learning From Mistakes**: Logs whether my interruptions actually helped or annoyed you, adjusting future timing and channel choice automatically.
 
 ---
 
-## Clean & Hygienic Codebase
-
-I am built to be modular, clean, and safe to clone:
-
-- **Strict Secret & State Isolation**: `.env`, local databases (`*.db`), logs (`.logs/`), model caches (`.config/`, `.cache/`), and personal vaults are excluded via [`.gitignore`](.gitignore) and [`.dockerignore`](.dockerignore), with clean templates in [`.env.example`](.env.example).
-- **Automated Quality Gates**: Configured in [`pyproject.toml`](pyproject.toml) with **Ruff** (linting & formatting), **Pyright / Pyrefly** (type checking), and **Pytest** (50+ unit, cognitive, DSP, and integration tests under `tests/`).
-- **Clean Module Layout**:
+## Codebase Layout & Quality Checks
 
 ```text
-├── docs/AYU_COGNITIVE_PAPER.md      # Full mathematical derivations & research paper
+├── docs/AYU_COGNITIVE_PAPER.md      # Full mathematical derivations for src/brain/
 ├── scripts/                         # Diagnostic tools, DB init, and Win32 safety audits
 ├── src/
 │   ├── brain/                       # Main reasoning engine, proactive awareness, vision & memory
@@ -151,7 +146,7 @@ I am built to be modular, clean, and safe to clone:
 
 ## Research & Mathematics
 
-Every equation behind my PAD decay, MAUA utility scoring, Hawkes + BH-FDR absence model, Dual-Ascent "No Silence Collapse", EchoGuard projection, and viseme blending lives in:
+Every equation inside `src/brain/`—PAD homeostatic decay, MAUA utility scoring, Monotone Salience + Platt Calibration, Contextual LinUCB & Thompson Sampling, Two-Way Dual-Ascent "No Silence Collapse", Diurnal-Weekend Hawkes + BH-FDR absence detection, and Hybrid Associative Memory (PPR + MMR)—lives in:
 
 - **[`docs/AYU_COGNITIVE_PAPER.md`](docs/AYU_COGNITIVE_PAPER.md)**
 
