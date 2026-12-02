@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mgc-gateway"
+version = "2.4.0"
+description = "Universal Autonomous Inbound Message Gateway Core"
+requires-python = ">=3.10"
+license = { text = "Proprietary - See root LICENSE.md" }
+authors = [
+    { name = "A.Y.U. DeepMind Core Engineering", email = "dev@ayu.local" }
+]
+keywords = ["messaging", "gateway", "ai", "mcp", "fastapi", "webhooks"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Communications :: Chat",
+]
+dependencies = [
+    "fastapi>=0.110.0",
+    "uvicorn>=0.28.0",
+    "httpx>=0.27.0",
+    "pydantic>=2.0.0",
+    "cryptography>=42.0.0",
+]
+
+[project.optional-dependencies]
+ai = [
+    "google-genai>=0.1.0",
+    "anthropic>=0.18.0",
+    "openai>=1.12.0",
+]
+mcp = [
+    "mcp>=1.0.0",
+]
+redis = [
+    "redis>=5.0.0",
+]
+
+[project.scripts]
+mgc = "mgc.cli:main"
+
+[tool.setuptools.packages.find]
+where = [".."]
+include = ["mgc*"]

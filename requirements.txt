@@ -1,0 +1,63 @@
+# ── LUNA CYBER-TERMINAL & AUTONOMOUS AGENT DEPENDENCIES ────────────────────
+
+# ── Core UI, Audio & Gemini Live Neural Engine ──────────────────────────────
+PySide6>=6.6,<7
+PySide6-Addons
+sounddevice>=0.4,<1
+numpy>=1.24,<2.5
+google-genai>=2.8.0,<3
+openai>=1.20.0
+edge-tts>=6.1,<8
+pywinpty>=2.0,<3
+requests>=2.31,<3
+python-dotenv>=1.0,<2
+pyyaml>=6.0.0
+websockets>=12.0,<15
+
+# ── Automation, Input & Window Management ────────────────────────────────────
+mcp>=1.2.0
+pyautogui
+pyperclip
+pygetwindow
+send2trash
+psutil>=5.9,<8
+
+# ── Windows System Control & Hardware ────────────────────────────────────────
+comtypes;   sys_platform == "win32"
+pycaw;      sys_platform == "win32"
+pywin32;    sys_platform == "win32"
+wmi;        sys_platform == "win32"
+pywinauto;  sys_platform == "win32"
+win10toast; sys_platform == "win32"
+pynvml
+
+# ── Vision, Screen Capture & Media ───────────────────────────────────────────
+pillow>=13,<14
+opencv-python>=4.8,<5
+mss>=9,<11
+yt-dlp
+pydub
+
+# ── Documents, Data & File Processing ────────────────────────────────────────
+pdfplumber
+PyPDF2
+python-docx
+python-pptx
+pandas
+openpyxl
+
+# ── Web Search & Online Intelligence ─────────────────────────────────────────
+beautifulsoup4>=4.12,<5
+duckduckgo-search
+ddgs>=9,<10
+youtube-transcript-api
+discord.py
+playwright>=1.40,<2
+camoufox[geoip]>=0.5.9
+# ── Formal Methods & SMT Theorem Proving ──────────────────────────
+z3-solver>=4.12.0
+
+# ── Local ONNX Semantic Embeddings ───────────────────────────────
+onnxruntime>=1.16.0
+tokenizers>=0.19.0
+huggingface_hub>=0.23.0

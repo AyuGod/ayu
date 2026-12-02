@@ -1,0 +1,1812 @@
+/**
+ * HoloOrb Neural Dashboard - Core Script & UI Bridge
+ * TypeScript Translation (Fully Typed, Zero Logic Dropped)
+ */
+import HoloOrbRemastered from './orb';
+/* =========================================================================
+ * SECTION 2: STATE MANAGEMENT
+ * ========================================================================= */
+// State management for all tunable properties
+const state = {
+    preset: 'minimal',
+    palette: 'arctic_mist',
+    color: '#9cebe5',
+    hot: '#effdfc',
+    coreColor: '#308287',
+    density: 1,
+    glow: 1,
+    brightness: 1,
+    speed: 1,
+    seed: 7,
+    state: 'idle',
+    coreRadius: 0.95,
+    interactive: true,
+    autoRotate: true,
+    maxDpr: 2,
+    layers: {
+        core: false,
+        iris: true,
+        inner: true,
+        shell: true,
+        caps: true,
+        band: true,
+        streak: true,
+        arcs: true
+    }
+};
+let currentEngine = 'orbremastered.js';
+let orb = null;
+let voicePulseActive = false;
+let micActive = false;
+let micAudioContext = null;
+let micAnalyser = null;
+let micStream = null;
+let voicePulseRaf = null;
+let situationalOrchestrator = null;
+/* =========================================================================
+ * SECTION 3: PYTHON LIVE ENGINE BRIDGE INTERFACE
+ * ========================================================================= */
+// Bridge interface connecting WebGL UI with Python LiveSessionEngine
+window.dashBridge = {
+    _listeners: {},
+    on(event, fn) {
+        if (!this._listeners[event])
+            this._listeners[event] = [];
+        this._listeners[event].push(fn);
+    },
+    emit(event, data) {
+        if (this._listeners[event]) {
+            this._listeners[event].forEach(fn => {
+                try {
+                    fn(data);
+                }
+                catch (e) {
+                    console.error('[Bridge Error]', e);
+                }
+            });
+        }
+    },
+    async sendPrompt(text) {
+        try {
+            const res = await fetch('/api/prompt', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ text })
+            });
+            return await res.json();
+        }
+        catch (e) {
+            return { status: 'offline' };
+        }
+    },
+    async respondConfirm(id, approved) {
+        try {
+            const res = await fetch('/api/confirm', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ id, approved })
+            });
+            return await res.json();
+        }
+        catch (e) {
+            return { status: 'error' };
+        }
+    },
+    async setMuted(muted) {
+        try {
+            await fetch('/api/mute', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ muted })
+            });
+        }
+        catch (e) { }
+    },
+    async setFocusMode(enabled) {
+        try {
+            const body = enabled !== undefined ? JSON.stringify({ enabled }) : JSON.stringify({});
+            const res = await fetch('/api/focus_mode', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body
+            });
+            const data = await res.json();
+            if (data && typeof data.focus_mode === 'boolean') {
+                situationalOrchestrator?.setFocusMode(data.focus_mode);
+            }
+            return data;
+        }
+        catch (e) {
+            return { status: 'offline' };
+        }
+    },
+    async getCognitiveStatus() {
+        try {
+            const res = await fetch('/api/cognitive/status');
+            return await res.json();
+        }
+        catch (e) {
+            return { status: 'offline' };
+        }
+    },
+    async sendCognitiveFeedback(decisionId, feedback) {
+        try {
+            const res = await fetch('/api/cognitive/feedback', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ decision_id: decisionId, feedback })
+            });
+            return await res.json();
+        }
+        catch (e) {
+            return { status: 'error' };
+        }
+    }
+};
+if (typeof window !== 'undefined' && window.chatManager) {
+    if (typeof window.chatManager.bindBridge === 'function') {
+        window.chatManager.bindBridge();
+    }
+}
+/* =========================================================================
+ * SECTION 4: ORB FACTORY & LIFECYCLE
+ * ========================================================================= */
+function createOrb(engine) {
+    if (orb) {
+        orb.destroy();
+        orb = null;
+    }
+    // Support orbremastered.js, orb.ts, and legacy orb.js
+    let EngineClass = null;
+    if (engine === 'orbremastered.js' || engine === 'orb.ts' || engine === 'orb') {
+        EngineClass = HoloOrbRemastered;
+    }
+    else if (typeof window !== 'undefined' && window.HoloOrb) {
+        EngineClass = window.HoloOrb;
+    }
+    else {
+        EngineClass = HoloOrbRemastered;
+    }
+    if (!EngineClass) {
+        console.error(`[HoloOrb] Engine class for "${engine}" not found!`);
+        showToast(`Error: ${engine} is not loaded.`);
+        return null;
+    }
+    orb = new EngineClass({
+        container: '#orb',
+        preset: state.preset,
+        density: state.density,
+        glow: state.glow,
+        speed: state.speed,
+        seed: state.seed,
+        state: state.state,
+        palette: state.palette,
+        color: state.color,
+        hot: state.hot,
+        coreColor: state.coreColor,
+        layers: Object.assign({}, state.layers),
+        brightness: state.brightness,
+        coreRadius: state.coreRadius,
+        interactive: state.interactive,
+        autoRotate: state.autoRotate,
+        maxDpr: state.maxDpr
+    });
+    if (!orb.ok) {
+        console.error(`[${engine}] WebGL2 is not available in this browser.`);
+        showToast('WebGL2 not available! Using 2D fallback.');
+        return null;
+    }
+    // Expose to window for external console access
+    window.orb = orb;
+    window.orbState = state;
+    window.currentEngine = currentEngine;
+    return orb;
+}
+function init() {
+    createOrb(currentEngine);
+    situationalOrchestrator = new SituationalOrchestrator(() => orb);
+    window.situationalOrchestrator = situationalOrchestrator;
+    bindUI();
+    bindChat();
+    bindAudioEndpoints();
+    bindLiveBridge();
+    updateBrandBadges();
+    updateThemeAccents(state.color);
+    // Initial status check to hydrate focus mode state
+    fetch('/api/status')
+        .then(res => res.json())
+        .then(data => {
+        if (data && typeof data.focus_mode === 'boolean' && data.focus_mode) {
+            situationalOrchestrator?.setFocusMode(true);
+        }
+    })
+        .catch(() => { });
+}
+function setVoiceLevel(val) {
+    const num = Math.max(0, Math.min(1, +val || 0));
+    const valLevel = document.getElementById('val-level');
+    const audioMeter = document.getElementById('audio-meter');
+    const ctrlLevel = document.getElementById('ctrl-level');
+    if (valLevel)
+        valLevel.textContent = num.toFixed(2);
+    if (audioMeter)
+        audioMeter.style.width = `${num * 100}%`;
+    if (ctrlLevel && document.activeElement !== ctrlLevel)
+        ctrlLevel.value = String(num);
+    if (orb && typeof orb.setLevel === 'function')
+        orb.setLevel(num);
+}
+/* =========================================================================
+ * SECTION 5: DOM CONTROLS & EVENT BINDINGS
+ * ========================================================================= */
+function bindUI() {
+    const dockZone = document.getElementById('hud-dock-zone');
+    const settingsPanel = document.getElementById('settings-panel');
+    const settingsClose = document.getElementById('settings-close');
+    const dockBtnSettings = document.getElementById('dock-btn-settings');
+    const chatPanel = document.getElementById('chat-panel');
+    const chatClose = document.getElementById('chat-close');
+    const dockBtnChat = document.getElementById('dock-btn-chat');
+    // Centralized Panel & Dock Visibility State Manager
+    function updatePanelState(isClosing = false) {
+        const isSettingsOpen = !settingsPanel.classList.contains('collapsed');
+        const isChatOpen = !chatPanel.classList.contains('collapsed');
+        const anyPanelOpen = isSettingsOpen || isChatOpen;
+        dockBtnSettings.classList.toggle('active', isSettingsOpen);
+        dockBtnChat.classList.toggle('active', isChatOpen);
+        if (anyPanelOpen) {
+            document.body.classList.add('panel-active');
+            if (dockZone)
+                dockZone.classList.add('panel-active');
+        }
+        else {
+            document.body.classList.remove('panel-active');
+            if (dockZone) {
+                dockZone.classList.remove('panel-active');
+                if (isClosing) {
+                    dockZone.classList.add('dock-cooldown');
+                    setTimeout(() => {
+                        dockZone.classList.remove('dock-cooldown');
+                    }, 350);
+                }
+            }
+        }
+    }
+    // Open/Close Actions
+    function openSettings() {
+        chatPanel.classList.add('collapsed');
+        settingsPanel.classList.remove('collapsed');
+        updatePanelState(false);
+        loadAudioEndpoints();
+    }
+    function closeSettings() {
+        settingsPanel.classList.add('collapsed');
+        updatePanelState(true);
+    }
+    function toggleSettings() {
+        if (settingsPanel.classList.contains('collapsed')) {
+            openSettings();
+        }
+        else {
+            closeSettings();
+        }
+    }
+    function openChat() {
+        settingsPanel.classList.add('collapsed');
+        chatPanel.classList.remove('collapsed');
+        updatePanelState(false);
+        const input = document.getElementById('chat-input');
+        if (input)
+            setTimeout(() => input.focus(), 60);
+    }
+    function closeChat() {
+        chatPanel.classList.add('collapsed');
+        updatePanelState(true);
+    }
+    function toggleChat() {
+        if (chatPanel.classList.contains('collapsed')) {
+            openChat();
+        }
+        else {
+            closeChat();
+        }
+    }
+    function closeAllPanels() {
+        const wasOpen = !settingsPanel.classList.contains('collapsed') ||
+            !chatPanel.classList.contains('collapsed');
+        settingsPanel.classList.add('collapsed');
+        chatPanel.classList.add('collapsed');
+        if (wasOpen)
+            updatePanelState(true);
+    }
+    dockBtnSettings.addEventListener('click', (e) => {
+        // If clicking directly on flyout items, avoid double-toggle
+        const target = e.target;
+        if (target && target.closest('.dock-flyout-item'))
+            return;
+        toggleSettings();
+    });
+    settingsClose.addEventListener('click', closeSettings);
+    // Settings Flyout Option 1: Orb Tuner
+    const optTuner = document.getElementById('opt-settings-tuner');
+    if (optTuner) {
+        optTuner.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openSettings();
+            const nodeTuner = document.getElementById('node-tuner');
+            if (nodeTuner)
+                nodeTuner.classList.add('is-open');
+            const nodeAudio = document.getElementById('node-audio-endpoints');
+            if (nodeAudio)
+                nodeAudio.classList.remove('is-open');
+        });
+    }
+    // Settings Flyout Option 2: Audio Endpoints
+    const optAudio = document.getElementById('opt-settings-audio');
+    if (optAudio) {
+        optAudio.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openSettings();
+            const nodeAudio = document.getElementById('node-audio-endpoints');
+            if (nodeAudio) {
+                nodeAudio.classList.add('is-open');
+                setTimeout(() => nodeAudio.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 50);
+            }
+            const nodeTuner = document.getElementById('node-tuner');
+            if (nodeTuner)
+                nodeTuner.classList.remove('is-open');
+            loadAudioEndpoints();
+        });
+    }
+    dockBtnChat.addEventListener('click', toggleChat);
+    chatClose.addEventListener('click', closeChat);
+    // Global Keyboard Shortcuts
+    window.addEventListener('keydown', (e) => {
+        const target = e.target;
+        if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT'))
+            return;
+        if (e.key === 'h' || e.key === 'H' || e.key === 's' || e.key === 'S') {
+            e.preventDefault();
+            toggleSettings();
+        }
+        else if (e.key === 'a' || e.key === 'A') {
+            // Option 2 shortcut: Direct Audio Endpoints
+            e.preventDefault();
+            openSettings();
+            const nodeAudio = document.getElementById('node-audio-endpoints');
+            if (nodeAudio) {
+                nodeAudio.classList.add('is-open');
+                setTimeout(() => nodeAudio.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 50);
+            }
+            loadAudioEndpoints();
+        }
+        else if (e.key === 'c' || e.key === 'C') {
+            e.preventDefault();
+            toggleChat();
+        }
+        else if (e.key === 'f' || e.key === 'F') {
+            // Focus Mode: Internal Shortcut Listener (Toggle)
+            // Operates strictly internally without displaying any UI elements or visual indicators
+            e.preventDefault();
+            const targetState = !(situationalOrchestrator && situationalOrchestrator.isFocusMode);
+            window.dashBridge.setFocusMode(targetState).catch(err => {
+                console.debug('[FocusMode] Internal shortcut dispatch error:', err);
+            });
+        }
+        else if (e.key === 'Escape') {
+            closeAllPanels();
+        }
+    });
+    // Initialize clean Idle State
+    updatePanelState(false);
+    // Interactive Settings Tree Nodes
+    document.querySelectorAll('.tree-node-header').forEach(header => {
+        header.addEventListener('click', () => {
+            const nodeId = header.getAttribute('data-toggle');
+            if (nodeId) {
+                const node = document.getElementById(nodeId);
+                if (node) {
+                    node.classList.toggle('is-open');
+                    if (nodeId === 'node-audio-endpoints' && node.classList.contains('is-open')) {
+                        loadAudioEndpoints();
+                    }
+                }
+            }
+        });
+    });
+    // Engine Switcher
+    const engineButtons = document.querySelectorAll('#engine-group .btn-group-btn');
+    engineButtons.forEach(btn => {
+        btn.addEventListener('click', () => {
+            const targetEngine = btn.dataset.engine;
+            if (!targetEngine || targetEngine === currentEngine)
+                return;
+            engineButtons.forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            switchEngine(targetEngine);
+        });
+    });
+    function switchEngine(engineName) {
+        currentEngine = engineName;
+        createOrb(currentEngine);
+        updateBrandBadges();
+        showToast(`Switched active engine to ${engineName}`);
+    }
+    // Presets
+    const presetButtons = document.querySelectorAll('#preset-group .btn-group-btn');
+    presetButtons.forEach(btn => {
+        btn.addEventListener('click', () => {
+            presetButtons.forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            const presetName = btn.dataset.preset;
+            if (presetName)
+                applyPreset(presetName);
+        });
+    });
+    // AI States
+    const stateButtons = document.querySelectorAll('#state-group .btn-group-btn');
+    stateButtons.forEach(btn => {
+        btn.addEventListener('click', () => {
+            stateButtons.forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            const st = btn.dataset.state;
+            if (st)
+                selectState(st);
+        });
+    });
+    // Speaking Level Slider
+    const ctrlLevel = document.getElementById('ctrl-level');
+    ctrlLevel.addEventListener('input', (e) => {
+        const val = +e.target.value;
+        setVoiceLevel(val);
+        if (state.state !== 'speaking') {
+            selectState('speaking');
+        }
+    });
+    // Auto Voice Simulation
+    const btnVoiceSim = document.getElementById('btn-voice-sim');
+    btnVoiceSim.addEventListener('click', () => {
+        voicePulseActive = !voicePulseActive;
+        btnVoiceSim.classList.toggle('active', voicePulseActive);
+        if (voicePulseActive) {
+            if (micActive)
+                stopMic();
+            selectState('speaking');
+            runVoiceSimulation();
+        }
+        else {
+            if (voicePulseRaf !== null)
+                cancelAnimationFrame(voicePulseRaf);
+            setVoiceLevel(0);
+        }
+    });
+    function runVoiceSimulation() {
+        if (!voicePulseActive)
+            return;
+        const t = performance.now() * 0.005;
+        const lvl = Math.max(0, Math.sin(t * 3.1) * 0.45 + Math.sin(t * 5.7) * 0.35 + Math.sin(t * 1.3) * 0.2);
+        setVoiceLevel(lvl);
+        ctrlLevel.value = String(lvl);
+        voicePulseRaf = requestAnimationFrame(runVoiceSimulation);
+    }
+    // Live Microphone Reactive
+    const btnMic = document.getElementById('btn-mic');
+    btnMic.addEventListener('click', () => {
+        if (!micActive) {
+            startMic();
+        }
+        else {
+            stopMic();
+        }
+    });
+    function startMic() {
+        if (voicePulseActive) {
+            voicePulseActive = false;
+            btnVoiceSim.classList.remove('active');
+            if (voicePulseRaf !== null)
+                cancelAnimationFrame(voicePulseRaf);
+        }
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+            showToast('Microphone access is not supported by your browser environment.');
+            return;
+        }
+        navigator.mediaDevices
+            .getUserMedia({ audio: true, video: false })
+            .then(stream => {
+            micStream = stream;
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            micAudioContext = new AudioCtx();
+            const source = micAudioContext.createMediaStreamSource(stream);
+            micAnalyser = micAudioContext.createAnalyser();
+            micAnalyser.fftSize = 256;
+            source.connect(micAnalyser);
+            micActive = true;
+            btnMic.classList.add('active');
+            selectState('speaking');
+            showToast('Microphone connected! Speak to pulse the orb.');
+            processMicAudio();
+        })
+            .catch(err => {
+            console.warn('[HoloOrb] Mic error:', err);
+            showToast('Microphone access denied or unavailable.');
+        });
+    }
+    function stopMic() {
+        micActive = false;
+        btnMic.classList.remove('active');
+        if (micStream) {
+            micStream.getTracks().forEach(t => t.stop());
+            micStream = null;
+        }
+        if (micAudioContext) {
+            micAudioContext.close();
+            micAudioContext = null;
+        }
+        setVoiceLevel(0);
+    }
+    function processMicAudio() {
+        if (!micActive || !micAnalyser)
+            return;
+        const data = new Uint8Array(micAnalyser.frequencyBinCount);
+        micAnalyser.getByteFrequencyData(data);
+        let sum = 0;
+        for (let i = 0; i < data.length; i++)
+            sum += data[i];
+        const avg = sum / data.length / 255;
+        const boosted = Math.min(1, avg * 2.5);
+        setVoiceLevel(boosted);
+        ctrlLevel.value = String(boosted);
+        requestAnimationFrame(processMicAudio);
+    }
+    // Palette Buttons
+    const paletteButtons = document.querySelectorAll('#palette-group .btn-group-btn');
+    paletteButtons.forEach(btn => {
+        btn.addEventListener('click', () => {
+            paletteButtons.forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            const pal = btn.dataset.palette;
+            if (pal)
+                applyPalette(pal);
+        });
+    });
+    // Color Pickers
+    const ctrlColor = document.getElementById('ctrl-color');
+    const ctrlHot = document.getElementById('ctrl-hot');
+    const ctrlCore = document.getElementById('ctrl-core');
+    let colorRaf = null;
+    ctrlColor.addEventListener('input', (e) => {
+        state.color = e.target.value;
+        const hex = document.getElementById('hex-color');
+        if (hex)
+            hex.textContent = state.color;
+        if (colorRaf !== null)
+            cancelAnimationFrame(colorRaf);
+        colorRaf = requestAnimationFrame(() => {
+            colorRaf = null;
+            if (orb)
+                orb.set({ color: state.color });
+            updateThemeAccents(state.color);
+            clearPaletteActive();
+        });
+    });
+    let hotRaf = null;
+    ctrlHot.addEventListener('input', (e) => {
+        state.hot = e.target.value;
+        const hex = document.getElementById('hex-hot');
+        if (hex)
+            hex.textContent = state.hot;
+        if (hotRaf !== null)
+            cancelAnimationFrame(hotRaf);
+        hotRaf = requestAnimationFrame(() => {
+            hotRaf = null;
+            if (orb)
+                orb.set({ hot: state.hot });
+            clearPaletteActive();
+        });
+    });
+    let coreRaf = null;
+    ctrlCore.addEventListener('input', (e) => {
+        state.coreColor = e.target.value;
+        const hex = document.getElementById('hex-core');
+        if (hex)
+            hex.textContent = state.coreColor;
+        if (coreRaf !== null)
+            cancelAnimationFrame(coreRaf);
+        coreRaf = requestAnimationFrame(() => {
+            coreRaf = null;
+            if (orb)
+                orb.set({ coreColor: state.coreColor });
+            clearPaletteActive();
+        });
+    });
+    function clearPaletteActive() {
+        paletteButtons.forEach(b => b.classList.remove('active'));
+    }
+    // Range Sliders
+    bindSlider('ctrl-density', 'val-density', 'density', (v) => {
+        if (orb)
+            orb.set({ density: v });
+    });
+    bindSlider('ctrl-glow', 'val-glow', 'glow', (v) => {
+        if (orb)
+            orb.set({ glow: v });
+    });
+    bindSlider('ctrl-brightness', 'val-brightness', 'brightness', (v) => {
+        if (orb)
+            orb.set({ brightness: v });
+    });
+    bindSlider('ctrl-speed', 'val-speed', 'speed', (v) => {
+        if (orb)
+            orb.set({ speed: v });
+    });
+    bindSlider('ctrl-coreRadius', 'val-coreRadius', 'coreRadius', (v) => {
+        if (orb)
+            orb.set({ coreRadius: v });
+    });
+    // Seed
+    const ctrlSeed = document.getElementById('ctrl-seed');
+    const btnRandomSeed = document.getElementById('btn-random-seed');
+    ctrlSeed.addEventListener('change', (e) => {
+        state.seed = parseInt(e.target.value, 10) || 1;
+        if (orb)
+            orb.set({ seed: state.seed });
+    });
+    btnRandomSeed.addEventListener('click', () => {
+        state.seed = Math.floor(Math.random() * 99999) + 1;
+        ctrlSeed.value = String(state.seed);
+        if (orb)
+            orb.set({ seed: state.seed });
+    });
+    // DPR Buttons
+    const dprButtons = document.querySelectorAll('#dpr-group .btn-group-btn');
+    dprButtons.forEach(btn => {
+        btn.addEventListener('click', () => {
+            dprButtons.forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            state.maxDpr = +(btn.dataset.dpr || 2);
+            if (orb)
+                orb.set({ maxDpr: state.maxDpr });
+        });
+    });
+    // Behaviors (Interactive & AutoRotate)
+    const ctrlInteractive = document.getElementById('ctrl-interactive');
+    const ctrlAutoRotate = document.getElementById('ctrl-autoRotate');
+    ctrlInteractive.addEventListener('change', (e) => {
+        state.interactive = e.target.checked;
+        if (orb)
+            orb.set({ interactive: state.interactive });
+    });
+    ctrlAutoRotate.addEventListener('change', (e) => {
+        state.autoRotate = e.target.checked;
+        if (orb)
+            orb.set({ autoRotate: state.autoRotate });
+    });
+    // Layers
+    const layerCheckboxes = document.querySelectorAll('#layer-grid input[type="checkbox"]');
+    layerCheckboxes.forEach(cb => {
+        cb.addEventListener('change', () => {
+            const layerName = cb.dataset.layer;
+            if (layerName) {
+                state.layers[layerName] = cb.checked;
+                const parent = cb.closest('.layer-item');
+                if (parent)
+                    parent.classList.toggle('active', cb.checked);
+                if (orb)
+                    orb.set({ layers: { [layerName]: cb.checked } });
+            }
+        });
+    });
+    // Footer Actions: Copy Config & Reset
+    const btnCopy = document.getElementById('btn-copy-config');
+    if (btnCopy)
+        btnCopy.addEventListener('click', copyConfigSnippet);
+    const btnReset = document.getElementById('btn-reset');
+    if (btnReset)
+        btnReset.addEventListener('click', resetToDefaults);
+}
+/* =========================================================================
+ * SECTION 5B: AUDIO ENDPOINTS & HARDWARE ROUTING
+ * ========================================================================= */
+function updateAudioBadgeAndMode(isHp) {
+    const badgeHp = document.getElementById('badge-headphone');
+    const txtHpMode = document.getElementById('txt-headphone-mode');
+    if (badgeHp) {
+        badgeHp.textContent = isHp ? '🎧 Headphones Active' : '🔊 Speakers Active';
+        badgeHp.className = isHp ? 'tree-badge active' : 'tree-badge speaker';
+    }
+    if (txtHpMode) {
+        txtHpMode.textContent = isHp
+            ? 'Headphones Active (Full-Duplex Barge-in)'
+            : 'Speakers Active (Echo Suppression Active)';
+        txtHpMode.className = `tree-info-text ${isHp ? 'green' : 'speaker'}`;
+    }
+}
+async function loadAudioEndpoints() {
+    try {
+        const res = await fetch('/api/audio_devices');
+        if (!res.ok)
+            return;
+        const data = await res.json();
+        const selMic = document.getElementById('sel-mic');
+        const selSpk = document.getElementById('sel-spk');
+        const defaultMicLabel = data.resolved_input
+            ? `Default (${data.resolved_input})`
+            : 'Default Microphone';
+        const defaultSpkLabel = data.resolved_output
+            ? `Default (${data.resolved_output}${data.headphones ? ' - 🎧 Headset' : ''})`
+            : 'Default Speaker';
+        if (selMic && Array.isArray(data.inputs)) {
+            const curVal = selMic.value;
+            selMic.innerHTML = '';
+            const defOpt = document.createElement('option');
+            defOpt.value = '';
+            defOpt.textContent = defaultMicLabel;
+            selMic.appendChild(defOpt);
+            data.inputs.forEach((dev) => {
+                const opt = document.createElement('option');
+                opt.value = dev;
+                opt.textContent = dev;
+                if ((data.current_input && data.current_input === dev) || (!data.current_input && curVal === dev)) {
+                    opt.selected = true;
+                }
+                selMic.appendChild(opt);
+            });
+            if (!data.current_input && !curVal) {
+                defOpt.selected = true;
+            }
+        }
+        if (selSpk && Array.isArray(data.outputs)) {
+            const curVal = selSpk.value;
+            selSpk.innerHTML = '';
+            const defOpt = document.createElement('option');
+            defOpt.value = '';
+            defOpt.textContent = defaultSpkLabel;
+            selSpk.appendChild(defOpt);
+            data.outputs.forEach((dev) => {
+                const opt = document.createElement('option');
+                opt.value = dev;
+                opt.textContent = dev;
+                if ((data.current_output && data.current_output === dev) || (!data.current_output && curVal === dev)) {
+                    opt.selected = true;
+                }
+                selSpk.appendChild(opt);
+            });
+            if (!data.current_output && !curVal) {
+                defOpt.selected = true;
+            }
+        }
+        const isHp = Boolean(data.headphones);
+        updateAudioBadgeAndMode(isHp);
+    }
+    catch (err) {
+        console.warn('[AudioEndpoints] Failed loading endpoints:', err);
+    }
+}
+function bindAudioEndpoints() {
+    const selMic = document.getElementById('sel-mic');
+    const selSpk = document.getElementById('sel-spk');
+    const badgeHp = document.getElementById('badge-headphone');
+    if (selMic) {
+        selMic.addEventListener('change', async () => {
+            const val = selMic.value;
+            try {
+                const res = await fetch('/api/audio_device', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ direction: 'input', device: val })
+                });
+                const data = await res.json();
+                if (data && typeof data.headphones === 'boolean') {
+                    updateAudioBadgeAndMode(data.headphones);
+                }
+                showToast(`Microphone switched: ${val || 'Default'}`);
+                await loadAudioEndpoints();
+            }
+            catch (e) {
+                console.error('Error changing mic:', e);
+            }
+        });
+    }
+    if (selSpk) {
+        selSpk.addEventListener('change', async () => {
+            const val = selSpk.value;
+            try {
+                const res = await fetch('/api/audio_device', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ direction: 'output', device: val })
+                });
+                const data = await res.json();
+                if (data && typeof data.headphones === 'boolean') {
+                    updateAudioBadgeAndMode(data.headphones);
+                }
+                showToast(`Speaker switched: ${val || 'Default'}`);
+                await loadAudioEndpoints();
+            }
+            catch (e) {
+                console.error('Error changing speaker:', e);
+            }
+        });
+    }
+    // Interactive badge: click to toggle Headphone / Speaker Barge-in Mode
+    if (badgeHp) {
+        badgeHp.title = 'Click to toggle Headphone / Speaker mode';
+        badgeHp.addEventListener('click', async () => {
+            const currentlyHp = badgeHp.classList.contains('active');
+            const targetHp = !currentlyHp;
+            updateAudioBadgeAndMode(targetHp);
+            try {
+                await fetch('/api/headphone_mode', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ enabled: targetHp })
+                });
+                showToast(`Audio Profile: ${targetHp ? '🎧 Headphones (Full-Duplex)' : '🔊 Speakers (Echo Guard)'}`);
+            }
+            catch (e) {
+                console.error('Error toggling headphone mode:', e);
+            }
+        });
+    }
+    // React to auto hotplug events pushed from Python LiveSessionWorker
+    window.dashBridge.on('audio_endpoint_changed', (data) => {
+        if (data && typeof data.headphones === 'boolean') {
+            updateAudioBadgeAndMode(Boolean(data.headphones));
+        }
+        loadAudioEndpoints();
+        if (data && data.reason && data.reason !== 'Hardware initialized') {
+            const hp = Boolean(data.headphones);
+            showToast(`Audio Auto-Migrated: ${hp ? '🎧 Headphones Connected (Full-Duplex Active)' : '🔊 Speakers Connected'}`);
+        }
+    });
+    // Initial endpoints hydration
+    loadAudioEndpoints();
+}
+/* =========================================================================
+ * SECTION 6: NEURAL CHAT COMPONENT
+ * ========================================================================= */
+function bindChat() {
+    if (window.chatManager) {
+        window.chatManager.init();
+        if (typeof window.chatManager.bindBridge === 'function') {
+            window.chatManager.bindBridge();
+        }
+        return;
+    }
+    const chatInput = document.getElementById('chat-input');
+    const chatSend = document.getElementById('chat-send');
+    const chatMessages = document.getElementById('chat-messages');
+    async function sendMessage(text) {
+        const msgText = (text || chatInput.value).trim();
+        if (!msgText)
+            return;
+        // Render User Bubble
+        appendChatMessage('user', 'Operator', msgText);
+        chatInput.value = '';
+        // Mark previous AI messages as finalized so next stream chunk starts a new bubble
+        document.querySelectorAll('.chat-msg.ai').forEach(m => m.classList.add('finalized'));
+        // Set thinking state
+        selectState('thinking');
+        if (situationalOrchestrator) {
+            situationalOrchestrator.setSituation('thinking');
+        }
+        // Attempt send via live bridge
+        const res = await window.dashBridge.sendPrompt(msgText);
+        if (!res || res.status !== 'ok') {
+            // Client simulation fallback if engine offline
+            setTimeout(() => {
+                handleAiResponse(msgText, 'idle');
+            }, 400);
+        }
+    }
+    chatSend.addEventListener('click', () => sendMessage());
+    chatInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            sendMessage();
+        }
+    });
+    // Quick suggestion chips
+    document.querySelectorAll('.chat-chip').forEach(chip => {
+        chip.addEventListener('click', () => {
+            const cmd = chip.getAttribute('data-command');
+            if (cmd)
+                sendMessage(cmd);
+        });
+    });
+    function appendChatMessage(senderType, senderName, text) {
+        const msgDiv = document.createElement('div');
+        msgDiv.className = `chat-msg ${senderType}`;
+        const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        msgDiv.innerHTML = `
+            <div class="chat-msg-header">
+                <span class="chat-avatar">${senderType === 'user' ? 'OP' : 'AI'}</span>
+                <span class="chat-sender">${senderName}</span>
+                <span class="chat-time">${timeStr}</span>
+            </div>
+            <div class="chat-bubble">${escapeHtml(text)}</div>
+        `;
+        chatMessages.appendChild(msgDiv);
+        chatMessages.scrollTop = chatMessages.scrollHeight;
+    }
+    function appendLiveTranscript(speaker, text) {
+        if (!text)
+            return;
+        const lastMsg = chatMessages.lastElementChild;
+        if (lastMsg && lastMsg.classList.contains('ai') && !lastMsg.classList.contains('finalized')) {
+            const bubble = lastMsg.querySelector('.chat-bubble');
+            if (bubble) {
+                bubble.textContent += text;
+                chatMessages.scrollTop = chatMessages.scrollHeight;
+                return;
+            }
+        }
+        appendChatMessage(speaker || 'ai', speaker === 'user' ? 'Operator' : 'AYU Neural Core', text);
+    }
+    function showToolConfirmationCard(id, title, description) {
+        const card = document.createElement('div');
+        card.className = 'chat-confirm-card';
+        card.id = `confirm-${id}`;
+        card.innerHTML = `
+            <div class="confirm-title">⚠️ ${escapeHtml(title)}</div>
+            <div class="confirm-desc">${escapeHtml(description)}</div>
+            <div class="confirm-actions">
+                <button class="confirm-btn approve">Approve & Execute</button>
+                <button class="confirm-btn reject">Decline</button>
+            </div>
+        `;
+        const approveBtn = card.querySelector('.approve');
+        if (approveBtn) {
+            approveBtn.addEventListener('click', () => {
+                window.dashBridge.respondConfirm(id, true);
+                card.remove();
+            });
+        }
+        const rejectBtn = card.querySelector('.reject');
+        if (rejectBtn) {
+            rejectBtn.addEventListener('click', () => {
+                window.dashBridge.respondConfirm(id, false);
+                card.remove();
+            });
+        }
+        chatMessages.appendChild(card);
+        chatMessages.scrollTop = chatMessages.scrollHeight;
+    }
+    window._appendLiveTranscript = appendLiveTranscript;
+    window._showToolConfirmationCard = showToolConfirmationCard;
+    function handleAiResponse(inputText, prevState) {
+        const lower = inputText.toLowerCase();
+        let reply = 'Transmission received and computed by neural visualizer.';
+        if (lower.includes('ocean') || lower.includes('kamai')) {
+            applyPreset('kamai');
+            reply = 'Calibrating orbital harmonics to Ocean/Kamai matrix. Blue coherent frequency engaged.';
+        }
+        else if (lower.includes('jarvis') || lower.includes('ember')) {
+            applyPreset('jarvis');
+            reply = 'Restoring Jarvis Ember profile. All shell, caps, and orbital arcs initialized.';
+        }
+        else if (lower.includes('minimal') || lower.includes('ice')) {
+            applyPreset('minimal');
+            reply = 'Streamlining visuals to Minimal Ice configuration. Subdued orbital ribbons.';
+        }
+        else if (lower.includes('think')) {
+            selectState('thinking');
+            reply = 'Neural Core entered extended inference mode. Damping rotational flux.';
+        }
+        else if (lower.includes('speak')) {
+            selectState('speaking');
+            reply = 'Audio modulator activated. Simulating voice wave pulses on core.';
+        }
+        else if (lower.includes('idle')) {
+            selectState('idle');
+            reply = 'Orb state set to idle standby.';
+        }
+        else if (lower.includes('reset')) {
+            resetToDefaults();
+            reply = 'Default configurations, seed, and visual matrix restored.';
+        }
+        else {
+            reply = `Instruction registered: "${inputText}". Orb kinematics stable. WebGL 2 rendering at ${state.density.toFixed(2)}x density.`;
+        }
+        // Enter Speaking state while outputting message
+        selectState('speaking');
+        appendChatMessage('ai', 'AYU Neural Core', reply);
+        // Pulse speaking level briefly then restore state
+        let pulseCount = 0;
+        const pulseInterval = setInterval(() => {
+            pulseCount++;
+            const fakeLevel = Math.max(0.15, Math.sin(pulseCount * 0.8) * 0.7);
+            if (orb)
+                orb.setLevel(fakeLevel);
+            if (pulseCount > 8) {
+                clearInterval(pulseInterval);
+                if (orb)
+                    orb.setLevel(0);
+                selectState(prevState === 'thinking' ? 'idle' : prevState);
+            }
+        }, 120);
+    }
+}
+/* =========================================================================
+ * SECTION 7: SITUATIONAL ORCHESTRATION & AUTOMATION ENGINE
+ * ========================================================================= */
+export class SituationalOrchestrator {
+    getOrb;
+    current;
+    target;
+    smoothing;
+    fpsCounter;
+    fpsLowTimer;
+    lastFrameTime;
+    activeSituation;
+    isFocusMode = false;
+    isConfirming = false;
+    _preFocusCore = false;
+    _flashTimer;
+    _confirmStartTime = 0;
+    _confirmTimer = null;
+    _preConfirmSituation = 'idle';
+    _preConfirmPalette = 'arctic_mist';
+    constructor(getOrb) {
+        this.getOrb = getOrb;
+        this.current = {
+            speed: 1.0,
+            glow: 1.0,
+            coreRadius: 0.95,
+            brightness: 1.0
+        };
+        this.target = Object.assign({}, this.current);
+        this.smoothing = 0.08;
+        this.fpsCounter = 60;
+        this.fpsLowTimer = 0;
+        this.lastFrameTime = performance.now();
+        this.activeSituation = 'idle';
+        this.isFocusMode = false;
+        this.isConfirming = false;
+        this._preFocusCore = false;
+        this._flashTimer = null;
+        this._confirmStartTime = 0;
+        this._confirmTimer = null;
+        this._preConfirmSituation = 'idle';
+        this._preConfirmPalette = 'arctic_mist';
+        this.initGovernor();
+        this.initLoop();
+        this.setSituation('idle');
+    }
+    setFocusMode(enabled) {
+        if (this.isFocusMode === enabled)
+            return;
+        this.isFocusMode = enabled;
+        const currentOrb = this.getOrb();
+        if (enabled) {
+            this._preFocusCore = Boolean(state.layers.core);
+            state.layers.core = true;
+            if (currentOrb) {
+                currentOrb.set({ layers: { ...state.layers, core: true }, density: 1.85 });
+            }
+            const layerCoreChk = document.getElementById('layer-core');
+            if (layerCoreChk)
+                layerCoreChk.checked = true;
+        }
+        else {
+            state.layers.core = this._preFocusCore;
+            if (currentOrb) {
+                currentOrb.set({ layers: { ...state.layers, core: this._preFocusCore }, density: 1.0 });
+            }
+            const layerCoreChk = document.getElementById('layer-core');
+            if (layerCoreChk)
+                layerCoreChk.checked = this._preFocusCore;
+        }
+        this.setSituation(this.activeSituation);
+    }
+    setSituation(situation) {
+        this.activeSituation = situation;
+        const currentOrb = this.getOrb();
+        if (!currentOrb)
+            return;
+        // If in confirmation mode and an active speech interaction begins, dismiss confirmation
+        if (this.isConfirming && (situation === 'listening' || situation === 'speaking' || situation === 'thinking')) {
+            this.stopConfirmation(false);
+        }
+        // If confirmation is actively breathing, let its loop govern glow/brightness targets
+        if (this.isConfirming)
+            return;
+        // If a tool flash is currently active, keep the flash until its timer expires
+        if (this._flashTimer)
+            return;
+        if (this.isFocusMode) {
+            // Focus Mode parameters requested:
+            // glow = 2.60, brightness = 1.50, speed = 1.50, core radius = 0.95, core = enabled
+            this.target.glow = 2.60;
+            this.target.brightness = 1.50;
+            this.target.speed = 1.50;
+            this.target.coreRadius = 0.95;
+            if (!state.layers.core) {
+                state.layers.core = true;
+                currentOrb.set({ layers: { ...state.layers, core: true } });
+                const layerCoreChk = document.getElementById('layer-core');
+                if (layerCoreChk)
+                    layerCoreChk.checked = true;
+            }
+            switch (situation) {
+                case 'listening':
+                    currentOrb.set({ interactive: true });
+                    applyPalette('aurora');
+                    break;
+                case 'thinking':
+                    applyPalette('indigo');
+                    break;
+                case 'speaking':
+                    applyPalette('ember');
+                    break;
+                case 'tool':
+                case 'tool_running':
+                    this.flashToolUsage(200);
+                    break;
+                case 'idle':
+                default:
+                    applyPalette('aztec_purple');
+                    break;
+            }
+            return;
+        }
+        switch (situation) {
+            case 'listening':
+                this.target.speed = 0.8;
+                this.target.glow = 1.35;
+                this.target.coreRadius = 1.02;
+                this.target.brightness = 1.15;
+                currentOrb.set({ interactive: true });
+                applyPalette('aurora');
+                break;
+            case 'thinking':
+                this.target.speed = 2.6;
+                this.target.glow = 1.6;
+                this.target.coreRadius = 0.86;
+                this.target.brightness = 1.3;
+                applyPalette('indigo');
+                break;
+            case 'speaking':
+                this.target.speed = 1.3;
+                this.target.glow = 1.45;
+                this.target.coreRadius = 0.98;
+                this.target.brightness = 1.2;
+                applyPalette('ember');
+                break;
+            case 'tool':
+            case 'tool_running':
+                this.flashToolUsage(200);
+                break;
+            case 'error':
+            case 'offline':
+                this.target.speed = 0.35;
+                this.target.glow = 0.7;
+                this.target.coreRadius = 0.9;
+                this.target.brightness = 0.8;
+                break;
+            case 'idle':
+            default:
+                this.target.speed = 0.6;
+                this.target.glow = 0.95;
+                this.target.coreRadius = 0.95;
+                this.target.brightness = 1.0;
+                applyPalette('arctic_mist');
+                break;
+        }
+    }
+    flashToolUsage(durationMs = 200) {
+        // Flash Mint Lagoon for exactly 1/5th of a second (200 ms)
+        applyPalette('mint_lagoon');
+        this.target.speed = 2.4;
+        this.target.glow = 1.7;
+        this.target.coreRadius = 0.92;
+        this.target.brightness = 1.3;
+        if (this._flashTimer) {
+            clearTimeout(this._flashTimer);
+        }
+        this._flashTimer = setTimeout(() => {
+            this._flashTimer = null;
+            this.setSituation(this.activeSituation);
+        }, durationMs);
+    }
+    startConfirmation(durationMs = 8000) {
+        if (this._flashTimer) {
+            clearTimeout(this._flashTimer);
+            this._flashTimer = null;
+        }
+        if (this._confirmTimer) {
+            clearTimeout(this._confirmTimer);
+            this._confirmTimer = null;
+        }
+        this._preConfirmSituation = this.activeSituation;
+        this._preConfirmPalette = state.palette || 'arctic_mist';
+        this.isConfirming = true;
+        this._confirmStartTime = performance.now();
+        // Switch to Electric Pink palette and update theme accents
+        applyPalette('electric_pink');
+        updateThemeAccents('#ff2a8d');
+        const brandState = document.getElementById('brand-state');
+        if (brandState)
+            brandState.textContent = 'CONFIRM? [SPACE]';
+        this._confirmTimer = setTimeout(() => {
+            this.stopConfirmation(true);
+        }, durationMs);
+    }
+    stopConfirmation(restoreDefaults = true) {
+        if (!this.isConfirming)
+            return;
+        this.isConfirming = false;
+        if (this._confirmTimer) {
+            clearTimeout(this._confirmTimer);
+            this._confirmTimer = null;
+        }
+        const brandState = document.getElementById('brand-state');
+        if (brandState)
+            brandState.textContent = this.activeSituation.toUpperCase();
+        if (restoreDefaults) {
+            if (this._preConfirmPalette) {
+                applyPalette(this._preConfirmPalette);
+            }
+            this.setSituation(this.activeSituation);
+        }
+    }
+    applyVisemeImpulse(openness, _width) {
+        this.target.coreRadius = 0.95 + openness * 0.12;
+        this.target.glow = 1.3 + openness * 0.35;
+    }
+    initGovernor() {
+        window.addEventListener('blur', () => {
+            if (this.activeSituation === 'idle') {
+                this.target.glow = 0.55;
+                this.target.speed = 0.25;
+                this.target.brightness = 0.7;
+            }
+        });
+        window.addEventListener('focus', () => {
+            this.setSituation(this.activeSituation);
+        });
+    }
+    initLoop() {
+        const tick = (now) => {
+            const dt = (now - this.lastFrameTime) / 1000;
+            this.lastFrameTime = now;
+            if (this.isConfirming) {
+                const elapsed = (now - this._confirmStartTime) / 1000;
+                // Harmonic sinusoidal breathing cycle with a smooth 1.8-second period
+                // Math.sin oscillates between -1 and +1 -> breath ranges smoothly from 0.0 to 1.0
+                const breath = 0.5 + 0.5 * Math.sin(elapsed * (Math.PI * 2 / 1.8));
+                // Smooth breathing glow: continuous sinusoidal wave from 0.85 to 2.40
+                this.target.glow = 0.85 + breath * 1.55;
+                // Smooth breathing brightness: continuous sinusoidal wave from 0.80 to 1.50
+                this.target.brightness = 0.80 + breath * 0.70;
+                // Gentle breathing modulation of core radius and speed
+                this.target.speed = 0.65 + breath * 0.70;
+                this.target.coreRadius = 0.93 + breath * 0.10;
+            }
+            if (dt > 0 && dt < 0.5) {
+                const currentFps = 1 / dt;
+                this.fpsCounter = this.fpsCounter * 0.9 + currentFps * 0.1;
+                if (this.fpsCounter < 45) {
+                    this.fpsLowTimer += dt;
+                    if (this.fpsLowTimer > 3.0) {
+                        const currentOrb = this.getOrb();
+                        if (currentOrb && state.maxDpr > 1) {
+                            state.maxDpr = 1;
+                            currentOrb.set({ maxDpr: 1 });
+                            syncUIFromState();
+                            showToast('Adaptive Governor: Adjusted DPR to 1x for 60 FPS fluidity.');
+                            this.fpsLowTimer = 0;
+                        }
+                    }
+                }
+                else {
+                    this.fpsLowTimer = 0;
+                }
+            }
+            let changed = false;
+            for (const k in this.target) {
+                const key = k;
+                const diff = this.target[key] - this.current[key];
+                if (Math.abs(diff) > 0.001) {
+                    this.current[key] += diff * this.smoothing;
+                    state[key] = this.current[key];
+                    changed = true;
+                }
+            }
+            const currentOrb = this.getOrb();
+            if (changed && currentOrb) {
+                currentOrb.set(this.current);
+            }
+            requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+    }
+}
+/* =========================================================================
+ * SECTION 8: LIVE BRIDGE EVENT LISTENERS
+ * ========================================================================= */
+function bindLiveBridge() {
+    const brandBadge = document.getElementById('brand-state');
+    const chatStatusPill = document.querySelector('.chat-status-pill');
+    window.dashBridge.on('state', (data) => {
+        const rawState = (data && data.state ? data.state : 'idle').toLowerCase();
+        let mappedOrbState = 'idle';
+        if (rawState.includes('listen')) {
+            mappedOrbState = 'listening';
+        }
+        else if (rawState.includes('think')) {
+            mappedOrbState = 'thinking';
+        }
+        else if (rawState.includes('speak')) {
+            mappedOrbState = 'speaking';
+        }
+        else if (rawState.includes('tool')) {
+            mappedOrbState = 'tool';
+        }
+        else if (rawState.includes('connect')) {
+            mappedOrbState = 'connecting';
+        }
+        else if (rawState.includes('error') || rawState.includes('offline')) {
+            mappedOrbState = 'error';
+        }
+        if (['idle', 'thinking', 'speaking'].includes(mappedOrbState)) {
+            selectState(mappedOrbState);
+        }
+        if (situationalOrchestrator) {
+            situationalOrchestrator.setSituation(mappedOrbState);
+        }
+        if (brandBadge) {
+            brandBadge.textContent = rawState.toUpperCase();
+        }
+        if (chatStatusPill) {
+            chatStatusPill.innerHTML = `<span class="status-dot"></span> ${rawState.toUpperCase()}`;
+        }
+    });
+    window.dashBridge.on('level', (data) => {
+        const level = data ? Number(data.level) : 0;
+        setVoiceLevel(level);
+    });
+    window.dashBridge.on('viseme', (data) => {
+        if (!data)
+            return;
+        const openness = Number(data.openness || 0);
+        const width = Number(data.width || 0);
+        const energy = Number(data.energy || openness);
+        setVoiceLevel(Math.max(openness * 0.9, energy));
+        if (situationalOrchestrator) {
+            situationalOrchestrator.applyVisemeImpulse(openness, width);
+        }
+    });
+    // Orb visual reactions to bridge events (chat panel rendering is handled exclusively by chat.js)
+    let pendingAddresseePrompt = null;
+    let pendingEventId = null;
+    let addresseeDismissTimer = null;
+    function postAddresseeFeedback(eventId, label, weight = 1.0) {
+        if (!eventId)
+            return;
+        fetch('/api/addressee_feedback', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ event_id: eventId, label, weight }),
+        }).catch(() => { });
+    }
+    window.dashBridge.on('addressee_confirmation', (data) => {
+        if (!data)
+            return;
+        pendingAddresseePrompt = data.prompt || 'Respond? [Space]';
+        pendingEventId = data.event_id ? String(data.event_id) : null;
+        showToast(`💬 ${pendingAddresseePrompt}`);
+        if (situationalOrchestrator) {
+            situationalOrchestrator.flashToolUsage(400);
+        }
+        if (addresseeDismissTimer)
+            clearTimeout(addresseeDismissTimer);
+        addresseeDismissTimer = setTimeout(() => {
+            const expiredEventId = pendingEventId;
+            pendingAddresseePrompt = null;
+            pendingEventId = null;
+            postAddresseeFeedback(expiredEventId, 'to_human', 0.5);
+        }, 6000);
+    });
+    window.addEventListener('keydown', (e) => {
+        if (e.code === 'Space' && pendingAddresseePrompt) {
+            const activeTag = (document.activeElement?.tagName || '').toLowerCase();
+            if (activeTag !== 'input' && activeTag !== 'textarea') {
+                const confirmedEventId = pendingEventId;
+                pendingAddresseePrompt = null;
+                pendingEventId = null;
+                if (addresseeDismissTimer) {
+                    clearTimeout(addresseeDismissTimer);
+                    addresseeDismissTimer = null;
+                }
+                postAddresseeFeedback(confirmedEventId, 'to_ai', 1.0);
+                fetch('/api/prompt', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ prompt: 'Yes, please respond.' }),
+                }).catch(() => { });
+                showToast('⚡ Authorized: Answering...');
+                e.preventDefault();
+            }
+        }
+    });
+    window.dashBridge.on('confirm', () => {
+        if (situationalOrchestrator) {
+            situationalOrchestrator.flashToolUsage(200);
+        }
+    });
+    window.dashBridge.on('cognitive_delivery', (data) => {
+        if (!data)
+            return;
+        const ch = String(data.channel || 'HUD_NOTICE');
+        if (ch === 'AURA_PULSE') {
+            if (situationalOrchestrator) {
+                situationalOrchestrator.flashToolUsage(180);
+            }
+            return;
+        }
+        const sender = String(data.sender || 'Cognitive');
+        const preview = String(data.preview || '');
+        showToast(`[${ch}] ${sender}: ${preview.slice(0, 72)}`);
+        if (situationalOrchestrator) {
+            situationalOrchestrator.flashToolUsage(250);
+        }
+    });
+    window.dashBridge.on('tool_call', () => {
+        if (situationalOrchestrator) {
+            situationalOrchestrator.flashToolUsage(200);
+        }
+    });
+    window.dashBridge.on('tool_event', (data) => {
+        if (situationalOrchestrator && data && (data.phase === 'executing' || data.status === 'running')) {
+            situationalOrchestrator.flashToolUsage(200);
+        }
+    });
+    window.dashBridge.on('log', (data) => {
+        if (data && data.message) {
+            console.info('[LiveEngine Log]', data.message);
+            if (data.message.startsWith('ERR:')) {
+                showToast(data.message);
+            }
+        }
+    });
+    window.dashBridge.on('focus_mode', (data) => {
+        let isEnabled = false;
+        if (typeof data === 'boolean') {
+            isEnabled = data;
+        }
+        else if (data && typeof data.enabled === 'boolean') {
+            isEnabled = data.enabled;
+        }
+        else if (data && data.enabled && typeof data.enabled.enabled === 'boolean') {
+            isEnabled = data.enabled.enabled;
+        }
+        else if (data && 'enabled' in data) {
+            isEnabled = Boolean(data.enabled);
+        }
+        if (situationalOrchestrator) {
+            situationalOrchestrator.setFocusMode(isEnabled);
+        }
+    });
+}
+function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+}
+function applyPreset(presetName) {
+    state.preset = presetName;
+    const EngineRef = HoloOrbRemastered;
+    const p = EngineRef.PRESETS[presetName];
+    if (p) {
+        state.palette = p.palette;
+        const pal = EngineRef.PALETTES[p.palette];
+        if (pal) {
+            state.color = pal.color;
+            state.hot = pal.hot;
+            state.coreColor = pal.core;
+        }
+        state.layers = Object.assign({}, p.layers);
+    }
+    if (orb) {
+        orb.set({
+            preset: state.preset,
+            palette: state.palette,
+            color: state.color,
+            hot: state.hot,
+            coreColor: state.coreColor,
+            layers: Object.assign({}, state.layers)
+        });
+    }
+    syncUIFromState();
+}
+function applyPalette(palName) {
+    state.palette = palName;
+    const EngineRef = HoloOrbRemastered;
+    const pal = EngineRef.PALETTES[palName];
+    if (pal) {
+        state.color = pal.color;
+        state.hot = pal.hot;
+        state.coreColor = pal.core;
+    }
+    if (orb) {
+        orb.set({
+            palette: state.palette,
+            color: state.color,
+            hot: state.hot,
+            coreColor: state.coreColor
+        });
+    }
+    document.querySelectorAll('#palette-group .btn-group-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.palette === palName);
+    });
+    syncColorInputs();
+    updateThemeAccents(state.color);
+}
+function selectState(st) {
+    state.state = st;
+    document.querySelectorAll('#state-group .btn-group-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.state === st);
+    });
+    if (orb)
+        orb.setState(st);
+    updateBrandBadges();
+    const speakingBox = document.getElementById('speaking-box');
+    if (speakingBox) {
+        speakingBox.style.borderColor = st === 'speaking' ? 'var(--accent)' : 'var(--border-subtle)';
+    }
+}
+function bindSlider(inputId, valId, prop, updateFn) {
+    const input = document.getElementById(inputId);
+    const valSpan = document.getElementById(valId);
+    if (!input || !valSpan)
+        return;
+    let rafHandle = null;
+    input.addEventListener('input', (e) => {
+        const v = parseFloat(e.target.value);
+        if (isNaN(v))
+            return;
+        state[prop] = v;
+        valSpan.textContent = v.toFixed(2);
+        if (rafHandle !== null) {
+            cancelAnimationFrame(rafHandle);
+        }
+        rafHandle = requestAnimationFrame(() => {
+            rafHandle = null;
+            updateFn(v);
+        });
+    });
+}
+function syncColorInputs() {
+    const ctrlColor = document.getElementById('ctrl-color');
+    const hexColor = document.getElementById('hex-color');
+    if (ctrlColor)
+        ctrlColor.value = state.color;
+    if (hexColor)
+        hexColor.textContent = state.color;
+    const ctrlHot = document.getElementById('ctrl-hot');
+    const hexHot = document.getElementById('hex-hot');
+    if (ctrlHot)
+        ctrlHot.value = state.hot;
+    if (hexHot)
+        hexHot.textContent = state.hot;
+    const ctrlCore = document.getElementById('ctrl-core');
+    const hexCore = document.getElementById('hex-core');
+    if (ctrlCore)
+        ctrlCore.value = state.coreColor;
+    if (hexCore)
+        hexCore.textContent = state.coreColor;
+}
+function syncUIFromState() {
+    // Preset buttons
+    document.querySelectorAll('#preset-group .btn-group-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.preset === state.preset);
+    });
+    // Palette buttons
+    document.querySelectorAll('#palette-group .btn-group-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.palette === state.palette);
+    });
+    syncColorInputs();
+    updateThemeAccents(state.color);
+    // Layer checkboxes
+    Object.keys(state.layers).forEach(layerName => {
+        const cb = document.getElementById('layer-' + layerName);
+        if (cb) {
+            cb.checked = !!state.layers[layerName];
+            const parent = cb.closest('.layer-item');
+            if (parent)
+                parent.classList.toggle('active', cb.checked);
+        }
+    });
+    updateBrandBadges();
+}
+function updateBrandBadges() {
+    const badgeEngine = document.getElementById('badge-engine');
+    if (badgeEngine)
+        badgeEngine.textContent = currentEngine;
+    const brandEngine = document.getElementById('brand-engine');
+    if (brandEngine)
+        brandEngine.textContent = currentEngine.toUpperCase();
+    const brandPreset = document.getElementById('brand-preset');
+    if (brandPreset)
+        brandPreset.textContent = state.preset.toUpperCase();
+    const brandState = document.getElementById('brand-state');
+    if (brandState)
+        brandState.textContent = state.state.toUpperCase();
+}
+function updateThemeAccents(hexColor) {
+    document.documentElement.style.setProperty('--accent', hexColor);
+    document.documentElement.style.setProperty('--accent-glow', hexColor + '66');
+    const brandDot = document.getElementById('brand-dot');
+    if (brandDot) {
+        brandDot.style.background = hexColor;
+        brandDot.style.boxShadow = `0 0 12px ${hexColor}`;
+    }
+}
+function resetToDefaults() {
+    if (voicePulseActive) {
+        voicePulseActive = false;
+        const btnVoiceSim = document.getElementById('btn-voice-sim');
+        if (btnVoiceSim)
+            btnVoiceSim.classList.remove('active');
+        if (voicePulseRaf !== null)
+            cancelAnimationFrame(voicePulseRaf);
+    }
+    if (micActive) {
+        const btnMic = document.getElementById('btn-mic');
+        if (btnMic)
+            btnMic.classList.remove('active');
+        if (micStream)
+            micStream.getTracks().forEach(t => t.stop());
+        if (micAudioContext)
+            micAudioContext.close();
+        micActive = false;
+    }
+    state.preset = 'jarvis';
+    state.palette = 'ember';
+    state.color = '#ff9a3d';
+    state.hot = '#ffe6c2';
+    state.coreColor = '#ff7a2a';
+    state.density = 1;
+    state.glow = 1;
+    state.brightness = 1;
+    state.speed = 1;
+    state.seed = 7;
+    state.state = 'idle';
+    state.coreRadius = 0.95;
+    state.interactive = true;
+    state.autoRotate = true;
+    state.maxDpr = 2;
+    state.layers = {
+        core: false,
+        iris: true,
+        inner: true,
+        shell: true,
+        caps: true,
+        band: true,
+        streak: true,
+        arcs: true
+    };
+    // Update range inputs
+    const ctrlDensity = document.getElementById('ctrl-density');
+    if (ctrlDensity)
+        ctrlDensity.value = '1';
+    const valDensity = document.getElementById('val-density');
+    if (valDensity)
+        valDensity.textContent = '1.00';
+    const ctrlGlow = document.getElementById('ctrl-glow');
+    if (ctrlGlow)
+        ctrlGlow.value = '1';
+    const valGlow = document.getElementById('val-glow');
+    if (valGlow)
+        valGlow.textContent = '1.00';
+    const ctrlBrightness = document.getElementById('ctrl-brightness');
+    if (ctrlBrightness)
+        ctrlBrightness.value = '1';
+    const valBrightness = document.getElementById('val-brightness');
+    if (valBrightness)
+        valBrightness.textContent = '1.00';
+    const ctrlSpeed = document.getElementById('ctrl-speed');
+    if (ctrlSpeed)
+        ctrlSpeed.value = '1';
+    const valSpeed = document.getElementById('val-speed');
+    if (valSpeed)
+        valSpeed.textContent = '1.00';
+    const ctrlCoreRadius = document.getElementById('ctrl-coreRadius');
+    if (ctrlCoreRadius)
+        ctrlCoreRadius.value = '0.95';
+    const valCoreRadius = document.getElementById('val-coreRadius');
+    if (valCoreRadius)
+        valCoreRadius.textContent = '0.95';
+    const ctrlSeed = document.getElementById('ctrl-seed');
+    if (ctrlSeed)
+        ctrlSeed.value = '7';
+    const ctrlInteractive = document.getElementById('ctrl-interactive');
+    if (ctrlInteractive)
+        ctrlInteractive.checked = true;
+    const ctrlAutoRotate = document.getElementById('ctrl-autoRotate');
+    if (ctrlAutoRotate)
+        ctrlAutoRotate.checked = true;
+    document.querySelectorAll('#dpr-group .btn-group-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.dpr === '2');
+    });
+    document.querySelectorAll('#state-group .btn-group-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.state === 'idle');
+    });
+    if (orb) {
+        orb.set(Object.assign({}, state));
+        orb.setState('idle');
+    }
+    syncUIFromState();
+    showToast('Restored default configuration.');
+}
+function copyConfigSnippet() {
+    const className = 'HoloOrbRemastered';
+    const configCode = `const orb = new ${className}({
+    container: '#orb',
+    preset: '${state.preset}',
+    palette: '${state.palette}',
+    color: '${state.color}',
+    hot: '${state.hot}',
+    coreColor: '${state.coreColor}',
+    density: ${state.density},
+    glow: ${state.glow},
+    brightness: ${state.brightness},
+    speed: ${state.speed},
+    seed: ${state.seed},
+    state: '${state.state}',
+    coreRadius: ${state.coreRadius},
+    interactive: ${state.interactive},
+    autoRotate: ${state.autoRotate},
+    maxDpr: ${state.maxDpr},
+    layers: ${JSON.stringify(state.layers, null, 8)}
+});`;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard
+            .writeText(configCode)
+            .then(() => {
+            showToast('Copied JS configuration to clipboard!');
+        })
+            .catch(() => {
+            fallbackCopy(configCode);
+        });
+    }
+    else {
+        fallbackCopy(configCode);
+    }
+}
+function fallbackCopy(text) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    document.body.removeChild(ta);
+    showToast('Copied JS configuration to clipboard!');
+}
+let toastTimer = null;
+function showToast(msg) {
+    const toast = document.getElementById('toast');
+    if (!toast)
+        return;
+    toast.textContent = msg;
+    toast.classList.add('show');
+    if (toastTimer)
+        clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+        toast.classList.remove('show');
+    }, 2800);
+}
+/* =========================================================================
+ * SECTION 9: AUTO BOOTSTRAP
+ * ========================================================================= */
+if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+    }
+    else {
+        init();
+    }
+}
+export { state, createOrb, init, setVoiceLevel, bindUI, bindChat, bindLiveBridge, applyPreset, applyPalette, selectState, resetToDefaults, copyConfigSnippet, showToast };
+//# sourceMappingURL=script.js.map

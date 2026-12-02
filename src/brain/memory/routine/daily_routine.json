@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "defaults": {
+    "wake_time": "07:30",
+    "sleep_target": "23:30",
+    "min_sleep_hours": 7.0,
+    "early_morning_cutoff": "09:00"
+  },
+  "weekly_template": {
+    "mon": [],
+    "tue": [],
+    "wed": [],
+    "thu": [],
+    "fri": [],
+    "sat": [],
+    "sun": []
+  },
+  "dated_items": {}
+}
+
