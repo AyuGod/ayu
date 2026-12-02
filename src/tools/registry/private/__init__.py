@@ -67,11 +67,32 @@ def _discover_private_tools(force_reload: bool = False) -> None:
                         break
 
             if defs and handler:
+                from tools.registry.registry import registry
+
                 for t in defs:
                     t_name = t.get("name")
                     if t_name:
                         definitions.append(t)
                         handlers[t_name] = handler
+
+                        def _make_wrapper(fn: Callable[..., Any], bound_name: str) -> Callable[..., Any]:
+                            if inspect.iscoroutinefunction(fn):
+                                async def _async_wrap(args: Dict[str, Any], context: Optional[Dict[str, Any]] = None) -> Any:
+                                    return await fn(bound_name, args, context=context)
+                                return _async_wrap
+
+                            def _sync_wrap(args: Dict[str, Any], context: Optional[Dict[str, Any]] = None) -> Any:
+                                return fn(bound_name, args, context=context)
+                            return _sync_wrap
+
+                        registry.register(
+                            t_name,
+                            schema=t,
+                            handler=_make_wrapper(handler, t_name),
+                            scope=str(t.get("scope") or "all").lower().strip(),
+                            toolset="private",
+                            source="private",
+                        )
                 logger.debug("[PrivateTools] Auto-discovered %d tools from '%s'", len(defs), file_path.name)
 
         except Exception as exc:

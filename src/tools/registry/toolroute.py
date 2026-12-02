@@ -233,15 +233,16 @@ _init_core_adapters()
 
 def auto_discover_mirror_routes() -> int:
     """
-    Dynamically inspects VOICE_TOOL_DEFINITIONS and DEV_TOOL_DEFINITIONS.
+    Dynamically inspects self-registered tools in ``registry``.
     Any tool declaring 'tier': 'primary_native' and 'mcp_mirror' is auto-registered.
     """
     discovered = 0
 
-    # 1. Check voice tools
     try:
-        from tools.registry.voice_tools import VOICE_TOOL_DEFINITIONS
-        for t in VOICE_TOOL_DEFINITIONS:
+        from tools.registry.registry import registry
+        registry.discover_builtin_tools()
+        for entry in registry.list_entries(scope="all", include_unavailable=True):
+            t = entry.to_canonical_spec()
             name = t.get("name")
             mirror = t.get("mcp_mirror")
             tier = t.get("tier")
@@ -255,26 +256,7 @@ def auto_discover_mirror_routes() -> int:
                 )
                 discovered += 1
     except Exception as exc:
-        logger.debug("[ToolRoute] Auto-discovery voice scan notice: %s", exc)
-
-    # 2. Check dev tools
-    try:
-        from tools.registry.dev_tools import DEV_TOOL_DEFINITIONS
-        for t in DEV_TOOL_DEFINITIONS:
-            name = t.get("name")
-            mirror = t.get("mcp_mirror")
-            tier = t.get("tier")
-            if name and mirror and tier == "primary_native" and name not in _ROUTES_BY_NATIVE:
-                register_mirror_route(
-                    ToolMirrorRoute(
-                        native_tool=name,
-                        mcp_mirror=mirror,
-                        condition=lambda r, a: not r.get("success", False),
-                    )
-                )
-                discovered += 1
-    except Exception as exc:
-        logger.debug("[ToolRoute] Auto-discovery dev scan notice: %s", exc)
+        logger.debug("[ToolRoute] Auto-discovery scan notice: %s", exc)
 
     return discovered
 

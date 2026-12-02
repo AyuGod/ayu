@@ -38,21 +38,22 @@ from tools.registry.tool import (
     find_tool_declaration,
     get_tools,
 )
-from tools.registry.voice_tools import VOICE_TOOL_DEFINITIONS
+from tools.registry.registry import registry
 
 
 class TestDeferredToolDisclosure(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        registry.discover_builtin_tools()
         ensure_mcp_tools_loaded()
 
     def test_voice_keeps_all_voice_tools_and_excludes_rea(self):
         voice_deferred = fetch_active_tool_declarations()
         voice_names = {t["name"] for t in voice_deferred}
 
-        # Every daily tool from voice_tools.py must stay always loaded
-        for vt in VOICE_TOOL_DEFINITIONS:
-            self.assertIn(vt["name"], voice_names)
+        # Every daily voice tool must stay always loaded
+        for vt_name in registry.list_names(scope="voice", source="voice"):
+            self.assertIn(vt_name, voice_names)
 
         # Essential shared + clarify + manage_process + dronzer + 3 bridges stay visible
         for req in ("clarify", "read_file", "write_file", "edit_file", "locate_file", "bash__run_script", "manage_process", "dronzer_execute", *BRIDGE_TOOL_NAMES):

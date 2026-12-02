@@ -20,8 +20,7 @@ for _p in (_SRC, _PROJECT_ROOT):
     if str(_p) not in sys.path:
         sys.path.insert(0, str(_p))
 
-from tools.registry.dev_tools import (
-    DEV_TOOL_DEFINITIONS,
+from helpers.agent.tools.file_workspace import (
     execute_edit_file,
     execute_read_file,
     execute_search_files,
@@ -34,18 +33,20 @@ from tools.registry.dispatcher import (
     register_tool_handler,
     unregister_tool_handler,
 )
+from tools.registry.registry import registry
 from tools.registry.tool import find_tool, get_tools
-from tools.registry.voice_tools import VOICE_TOOL_DEFINITIONS
 
 
 class TestToolRegistryArchitecture(unittest.TestCase):
     def test_voice_tools_defined(self):
-        names = {t["name"] for t in VOICE_TOOL_DEFINITIONS}
+        registry.discover_builtin_tools()
+        names = set(registry.list_names(scope="voice", source="voice"))
         expected = {"system_status", "screen_process", "save_memory", "recall_memory", "undo", "spawn_dev_agent"}
         self.assertTrue(expected.issubset(names))
 
     def test_dev_tools_defined(self):
-        names = {t["name"] for t in DEV_TOOL_DEFINITIONS}
+        registry.discover_builtin_tools()
+        names = set(registry.list_names(scope="all", source="native"))
         expected = {
             "read_file", "write_file", "edit_file", "search_web", "search_files",
             "bash__run_script", "python__run_script",
@@ -250,6 +251,62 @@ class TestAsyncDispatcher(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(dispatcher, ToolDispatcher)
         status = await dispatcher.dispatch("system_status", {})
         self.assertTrue(status["success"])
+
+
+class TestSelfRegisteringRegistry(unittest.IsolatedAsyncioTestCase):
+    def test_builtin_discovery_and_check_fn(self):
+        from tools.registry.registry import registry
+
+        count = registry.discover_builtin_tools()
+        self.assertGreaterEqual(count, 30)
+
+        registry.register(
+            "temp_gated_tool",
+            schema={"name": "temp_gated_tool", "description": "Gated", "parameters": {"type": "object", "properties": {}}},
+            handler=lambda args, ctx=None: {"success": True},
+            scope="dev",
+            check_fn=lambda: False,
+        )
+        try:
+            dev_names = {t["name"] for t in get_tools(scope="dev")}
+            self.assertNotIn("temp_gated_tool", dev_names)
+        finally:
+            registry.unregister("temp_gated_tool")
+
+    async def test_self_registered_sync_and_async_dispatch(self):
+        from tools.registry.registry import registry
+
+        def _sync_tool(args, context=None):
+            return {"success": True, "mode": "sync", "val": args.get("x")}
+
+        async def _async_tool(args, context=None):
+            return {"success": True, "mode": "async", "val": args.get("x")}
+
+        registry.register(
+            "temp_sync_self_tool",
+            schema={"name": "temp_sync_self_tool", "description": "Sync", "parameters": {"type": "object", "properties": {}}},
+            handler=_sync_tool,
+            scope="all",
+        )
+        registry.register(
+            "temp_async_self_tool",
+            schema={"name": "temp_async_self_tool", "description": "Async", "parameters": {"type": "object", "properties": {}}},
+            handler=_async_tool,
+            scope="all",
+        )
+        try:
+            res_s = await dispatch_tool("temp_sync_self_tool", {"x": 1})
+            self.assertTrue(res_s["success"])
+            self.assertEqual(res_s["mode"], "sync")
+            self.assertEqual(res_s["val"], 1)
+
+            res_a = await dispatch_tool("temp_async_self_tool", {"x": 2})
+            self.assertTrue(res_a["success"])
+            self.assertEqual(res_a["mode"], "async")
+            self.assertEqual(res_a["val"], 2)
+        finally:
+            registry.unregister("temp_sync_self_tool")
+            registry.unregister("temp_async_self_tool")
 
 
 if __name__ == "__main__":

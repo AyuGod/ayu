@@ -24,56 +24,20 @@ from tools.registry.deferred_router import (
     assemble_scoped_tools,
     load_deferral_config,
 )
-from tools.registry.dev_tools import DEV_TOOL_DEFINITIONS
 from tools.registry.dispatcher import dispatch_tool
-from tools.registry.private import get_private_tool_definitions
-from tools.registry.voice_tools import VOICE_TOOL_DEFINITIONS
+from tools.registry.registry import registry
 
 logger = logging.getLogger("AYU.Tools.Registry")
 
-_ALL_CANONICAL_TOOLS: List[Dict[str, Any]] = []
-_NATIVE_TOOL_NAMES: set[str] = set()
+registry.discover_builtin_tools()
 
 
-def _refresh_canonical_registry() -> None:
-    """Aggregates all built-in voice, dev, and private tools cleanly."""
-    global _ALL_CANONICAL_TOOLS, _NATIVE_TOOL_NAMES
-    merged = []
-    seen = set()
-    native_names = set()
-
-    for t in VOICE_TOOL_DEFINITIONS:
-        name = t.get("name")
-        if name and name not in seen:
-            seen.add(name)
-            native_names.add(name)
-            entry = copy.deepcopy(t)
-            entry.setdefault("source", "voice")
-            merged.append(entry)
-
-    for t in DEV_TOOL_DEFINITIONS:
-        name = t.get("name")
-        if name and name not in seen:
-            seen.add(name)
-            native_names.add(name)
-            entry = copy.deepcopy(t)
-            entry.setdefault("source", "native")
-            merged.append(entry)
-
-    for t in get_private_tool_definitions():
-        name = t.get("name")
-        if name and name not in seen:
-            seen.add(name)
-            native_names.add(name)
-            entry = copy.deepcopy(t)
-            entry.setdefault("source", "private")
-            merged.append(entry)
-
-    _ALL_CANONICAL_TOOLS = merged
-    _NATIVE_TOOL_NAMES = native_names
-
-
-_refresh_canonical_registry()
+def _native_tool_names() -> set[str]:
+    return {
+        e.name
+        for e in registry.list_entries(scope="all", include_unavailable=True)
+        if e.source in ("voice", "native", "private")
+    }
 
 
 def _convert_schema_to_gemini(schema: Dict[str, Any]) -> Dict[str, Any]:
@@ -100,27 +64,29 @@ def _infer_mcp_scope(tool_name: str, decl: Dict[str, Any]) -> str:
 
 def _collect_canonical_tools(scope: str, *, include_mcp: bool) -> List[Dict[str, Any]]:
     """Collect normalized canonical specs filtered by scope and optional MCP declarations."""
+    registry.discover_builtin_tools()
     clean_scope = (scope or "all").lower().strip()
     selected: List[Dict[str, Any]] = []
     seen_names: set[str] = set()
 
-    for t in _ALL_CANONICAL_TOOLS:
-        name = t.get("name")
+    for reg_entry in registry.list_entries(scope=clean_scope):
+        name = reg_entry.name
         if not name or name in seen_names:
             continue
-        if not include_mcp and t.get("source") == "mcp":
+        if not include_mcp and reg_entry.source == "mcp":
             continue
-        tool_scope = _infer_mcp_scope(name, t) if t.get("source") == "mcp" else str(t.get("scope", "all")).lower().strip()
+        t = reg_entry.to_canonical_spec()
+        tool_scope = _infer_mcp_scope(name, t) if reg_entry.source == "mcp" else reg_entry.scope
         if clean_scope == "all" or tool_scope == "all" or tool_scope == clean_scope:
             if clean_scope == "voice" and name.startswith("rea__"):
                 continue
-            item = copy.deepcopy(t)
-            item["scope"] = tool_scope
-            if "parameters" in item and isinstance(item["parameters"], dict):
-                item["parameters"] = normalize_json_schema(item["parameters"])
-            selected.append(item)
+            t["scope"] = tool_scope
+            if "parameters" in t and isinstance(t["parameters"], dict):
+                t["parameters"] = normalize_json_schema(t["parameters"])
+            selected.append(t)
             seen_names.add(name)
 
+    native_names = _native_tool_names()
     if include_mcp:
         try:
             from tools.mcp.mcp_manager import get_mcp_manager
@@ -134,7 +100,7 @@ def _collect_canonical_tools(scope: str, *, include_mcp: bool) -> List[Dict[str,
 
             for m in mcp_decls:
                 m_name = m.get("name")
-                if not m_name or m_name in seen_names or m_name in _NATIVE_TOOL_NAMES or m_name in BRIDGE_TOOL_NAMES:
+                if not m_name or m_name in seen_names or m_name in native_names or m_name in BRIDGE_TOOL_NAMES:
                     continue
                 m_scope = _infer_mcp_scope(m_name, m)
                 if clean_scope == "voice" and (m_scope == "dev" or m_name.startswith("rea__")):
@@ -223,9 +189,9 @@ def get_tools(
 
     cfg = load_deferral_config()
     if deferred is None:
-        use_deferred = bool(include_mcp) and cfg.enabled != "off"
+        use_deferred = include_mcp and cfg.enabled != "off"
     else:
-        use_deferred = bool(deferred)
+        use_deferred = deferred
 
     if use_deferred:
         assembled = assemble_scoped_tools(
@@ -242,11 +208,9 @@ def get_tools(
 
 def find_tool(name: str) -> Optional[Dict[str, Any]]:
     """Finds a tool specification by its unique identifier."""
-    clean = name.strip()
-    for t in _ALL_CANONICAL_TOOLS:
-        if t.get("name") == clean:
-            return t
-    return None
+    registry.discover_builtin_tools()
+    entry = registry.get(name.strip())
+    return entry.to_canonical_spec() if entry is not None else None
 
 
 def find_tool_declaration(tool_name: str, include_mcp: bool = True) -> Optional[Dict[str, Any]]:
@@ -256,10 +220,9 @@ def find_tool_declaration(tool_name: str, include_mcp: bool = True) -> Optional[
         return None
     direct = find_tool(clean)
     if direct is not None:
-        out = copy.deepcopy(direct)
-        if isinstance(out.get("parameters"), dict):
-            out["parameters"] = normalize_json_schema(out["parameters"])
-        return out
+        if isinstance(direct.get("parameters"), dict):
+            direct["parameters"] = normalize_json_schema(direct["parameters"])
+        return direct
     if include_mcp:
         for item in _collect_canonical_tools("all", include_mcp=True):
             if item.get("name") == clean:
@@ -269,7 +232,7 @@ def find_tool_declaration(tool_name: str, include_mcp: bool = True) -> Optional[
 
 def register_tool_specification(spec: Dict[str, Any], *, allow_override: bool = False) -> bool:
     """Registers or updates a tool specification dynamically while protecting native/bridge tools."""
-    global _ALL_CANONICAL_TOOLS
+    registry.discover_builtin_tools()
     name = str(spec.get("name") or "").strip()
     if not name or name in BRIDGE_TOOL_NAMES:
         return False
@@ -278,7 +241,7 @@ def register_tool_specification(spec: Dict[str, Any], *, allow_override: bool = 
     if item.get("source") is None:
         item["source"] = "mcp" if name.startswith(("windows_mcp__", "windows_", "whatsapp__", "nasa__", "rea__")) else "custom"
 
-    if name in _NATIVE_TOOL_NAMES and not allow_override and item.get("source") == "mcp":
+    if name in _native_tool_names() and not allow_override and item.get("source") == "mcp":
         # Cached MCP sandbox entries (bash__run_script / python__run_script) must not clobber native defs.
         return False
 
@@ -286,17 +249,23 @@ def register_tool_specification(spec: Dict[str, Any], *, allow_override: bool = 
     if isinstance(item.get("parameters"), dict):
         item["parameters"] = normalize_json_schema(item["parameters"])
 
-    _ALL_CANONICAL_TOOLS = [t for t in _ALL_CANONICAL_TOOLS if t.get("name") != name]
-    _ALL_CANONICAL_TOOLS.append(item)
+    existing = registry.get(name)
+    registry.register(
+        name,
+        schema=item,
+        handler=existing.handler if existing is not None else None,
+        scope=item["scope"],
+        toolset=existing.toolset if existing is not None else item.get("source", "custom"),
+        source=item["source"],
+        behavior=item.get("behavior", "NON_BLOCKING"),
+        allow_override=True,
+    )
     return True
 
 
 def unregister_tool_by_name(name: str) -> bool:
     """Removes a registered tool specification by name."""
-    global _ALL_CANONICAL_TOOLS
-    orig_len = len(_ALL_CANONICAL_TOOLS)
-    _ALL_CANONICAL_TOOLS = [t for t in _ALL_CANONICAL_TOOLS if t.get("name") != name]
-    return len(_ALL_CANONICAL_TOOLS) < orig_len
+    return registry.unregister(name)
 
 
 def render_tool_system_prompt_manifest(scope: Any = "all") -> str:
@@ -385,6 +354,4 @@ __all__ = [
     "fetch_active_tool_declarations",
     "fetch_raw_tool_declarations",
     "BUILTIN_TOOL_SPECS",
-    "VOICE_TOOL_DEFINITIONS",
-    "DEV_TOOL_DEFINITIONS",
 ]

@@ -1,0 +1,280 @@
+"""Self-registering memory vault and commitment tracking tools."""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+from typing import Any, Dict, Optional
+
+from tools.registry.registry import registry
+
+logger = logging.getLogger("AYU.Tools.Memory")
+
+
+def _resolve_memory(ctx: Dict[str, Any]) -> Any:
+    memory = ctx.get("memory")
+    if not memory and ctx.get("session_engine"):
+        memory = getattr(ctx["session_engine"], "_memory", None)
+    if memory is None:
+        try:
+            from brain.memory.manager import get_memory_manager
+            memory = get_memory_manager()
+        except Exception:
+            memory = None
+    return memory
+
+
+def execute_save_memory(
+    args: Dict[str, Any],
+    context: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Stores key-value memory into persistent memory vaults (USER.md / MEMORIES.md)."""
+    ctx = context or {}
+    target = args.get("target") or args.get("category", "operator")
+    section = args.get("section") or args.get("category", "")
+    key = str(args.get("key", "")).strip()
+    val = str(args.get("value", "")).strip()
+
+    if not key or not val:
+        return {
+            "status": "error",
+            "error": "Both 'key' and 'value' parameters are required for save_memory.",
+            "success": False,
+            "output": "Error: Both 'key' and 'value' parameters are required for save_memory.",
+        }
+
+    memory = _resolve_memory(ctx)
+    if memory is not None:
+        try:
+            if hasattr(memory, "save_memory"):
+                res = memory.save_memory(
+                    key=key,
+                    value=val,
+                    target=target,
+                    section=section,
+                    category=args.get("category", target),
+                )
+                saved_loc = f"{target}/{key}"
+                return {
+                    "status": "ok",
+                    "saved": saved_loc,
+                    "details": res,
+                    "success": True,
+                    "output": f"Memory saved successfully: {saved_loc} = {val}",
+                }
+            if hasattr(memory, "update"):
+                memory.update({section or "general": {key: {"value": val}}})
+            return {
+                "status": "ok",
+                "saved": f"{target}/{key}",
+                "success": True,
+                "output": f"Memory saved: {target}/{key}",
+            }
+        except Exception as exc:
+            logger.error("[Memory:save_memory] Failed to save: %s", exc)
+            return {
+                "status": "error",
+                "error": str(exc),
+                "success": False,
+                "output": f"Failed to save memory: {exc}",
+            }
+
+    return {
+        "status": "error",
+        "error": "No memory vault subsystem is available.",
+        "success": False,
+        "output": "Error: Memory vault subsystem is not initialized.",
+    }
+
+
+def execute_recall_memory(
+    args: Dict[str, Any],
+    context: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Retrieves relevant facts and preferences matching query across memory vaults."""
+    ctx = context or {}
+    query = str(args.get("query", "")).strip()
+
+    if not query:
+        return {
+            "status": "error",
+            "query": "",
+            "matches": "",
+            "success": False,
+            "output": "Error: 'query' parameter is required for recall_memory.",
+        }
+
+    memory = _resolve_memory(ctx)
+    matches_text = ""
+    if memory is not None:
+        try:
+            if hasattr(memory, "recall_memory"):
+                mem_res = memory.recall_memory(query)
+                matches_text = mem_res.get("matches", "") if isinstance(mem_res, dict) else str(mem_res)
+            elif hasattr(memory, "search"):
+                matches_text = str(memory.search(query))
+        except Exception as exc:
+            logger.warning("[Memory:recall_memory] Error: %s", exc)
+            matches_text = f"Error during memory recall: {exc}"
+
+    output_str = matches_text if matches_text else f"No memory entries found matching '{query}'."
+    return {
+        "status": "ok",
+        "query": query,
+        "matches": matches_text,
+        "success": True,
+        "output": output_str,
+    }
+
+
+def execute_manage_commitment(
+    args: Dict[str, Any],
+    context: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Updates, reschedules, completes, or lists cognitive commitments."""
+    try:
+        from core.cognitive_bridge import get_cognitive_bridge
+
+        bridge = get_cognitive_bridge()
+        ledger = getattr(getattr(bridge.cognitive, "engine", None), "ledger", None)
+        if ledger is None or not hasattr(ledger, "manage_commitment"):
+            return {"success": False, "error": "Commitment ledger unavailable."}
+
+        raw_off = args.get("offset_hours")
+        offset_h = float(raw_off) if raw_off is not None else None
+        res = ledger.manage_commitment(
+            action=str(args.get("action") or "list"),
+            commitment_id=str(args.get("commitment_id") or ""),
+            new_due=str(args.get("new_due") or ""),
+            offset_hours=offset_h,
+            reason=str(args.get("reason") or ""),
+        )
+        if res.get("success") and res.get("cid") and bridge.proactive is not None:
+            key = f"mem:sla:{res['cid']}"
+            next_ts = res.get("next_eval_ts")
+            if isinstance(next_ts, (int, float)) and next_ts > time.time():
+                bridge.proactive.policy._cooldown_until[key] = float(next_ts)
+            elif res.get("action") in ("complete", "dismiss"):
+                bridge.proactive.policy._cooldown_until.pop(key, None)
+        res.setdefault("output", json.dumps(res, ensure_ascii=False, default=str))
+        return res
+    except Exception as exc:
+        return {"success": False, "error": str(exc), "output": f"Commitment action failed: {exc}"}
+
+
+_MEMORY_TOOLS = (
+    (
+        {
+            "name": "save_memory",
+            "description": (
+                "Records an important fact, preference, or system decision for persistent recall across sessions. "
+                "Set target='operator' for facts about the human user/operator (saved to USER.md), "
+                "or target='memory' for everything else not related to the operator itself, including codebase, architecture, bugs, notes, and general facts (saved to MEMORIES.md)."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "target": {
+                        "type": "string",
+                        "description": "'operator' for the human user (profile, habits, life facts, family, education) or 'memory' for everything else (codebase, architecture, bugs, notes, general knowledge).",
+                        "enum": ["operator", "memory"],
+                    },
+                    "section": {
+                        "type": "string",
+                        "description": "Subtopic or category (e.g., 'identity', 'preferences', 'architecture', 'bugfix').",
+                    },
+                    "key": {
+                        "type": "string",
+                        "description": "Clear title or identifier for the fact (e.g. 'Favorite Editor', 'Python Version').",
+                    },
+                    "value": {
+                        "type": "string",
+                        "description": "The exact fact, preference, or decision to store.",
+                    },
+                    "category": {
+                        "type": "string",
+                        "description": "Legacy fallback category name.",
+                    },
+                },
+                "required": ["target", "key", "value"],
+            },
+            "behavior": "NON_BLOCKING",
+            "scope": "voice",
+        },
+        execute_save_memory,
+    ),
+    (
+        {
+            "name": "recall_memory",
+            "description": "Searches stored user preferences, notes, and historical facts across memory vaults.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "Search keyword or topic.",
+                    },
+                },
+                "required": ["query"],
+            },
+            "behavior": "NON_BLOCKING",
+            "scope": "voice",
+        },
+        execute_recall_memory,
+    ),
+    (
+        {
+            "name": "manage_commitment",
+            "description": (
+                "Updates or lists tracked commitments/promises from chat or proactive voice reminders. "
+                "Use ONLY when the user explicitly responds to complete, dismiss, or reschedule a commitment "
+                "(e.g. 'I will send it tomorrow' -> action='reschedule', new_due='tomorrow'). "
+                "If the user ignores a reminder or changes topic, do NOT call this tool (commitments auto-snooze 1 hour)."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": ["reschedule", "complete", "dismiss", "snooze", "list"],
+                        "description": "Action to perform on the commitment ledger.",
+                    },
+                    "commitment_id": {
+                        "type": "string",
+                        "description": "Commitment ID (from [commitment_ids=...] context) for reschedule/complete/dismiss/snooze.",
+                    },
+                    "new_due": {
+                        "type": "string",
+                        "description": "Natural timeframe ('tomorrow', 'tonight', 'kal 6 pm') or ISO-8601 timestamp when rescheduling.",
+                    },
+                    "offset_hours": {
+                        "type": "number",
+                        "description": "Optional explicit hours from now to snooze/reschedule.",
+                    },
+                    "reason": {
+                        "type": "string",
+                        "description": "Brief note about why the commitment changed.",
+                    },
+                },
+                "required": ["action"],
+            },
+            "behavior": "NON_BLOCKING",
+            "scope": "voice",
+            "tier": "primary_native",
+            "mcp_mirror": None,
+        },
+        execute_manage_commitment,
+    ),
+)
+
+for _schema, _handler in _MEMORY_TOOLS:
+    registry.register(
+        str(_schema["name"]),
+        schema=_schema,
+        handler=_handler,
+        scope="voice",
+        toolset="memory",
+        source="voice",
+    )
+

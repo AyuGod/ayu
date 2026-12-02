@@ -28,7 +28,7 @@ for p in (_SRC, _PROJECT_ROOT):
 
 from helpers.ai.interceptor import auto_anchor_path, pre_flight_intercept
 from helpers.ai.micro_reflection import micro_reflect_and_heal
-from tools.registry.dev_tools import _resolve_path, execute_read_file
+from helpers.agent.tools.file_workspace import _resolve_path, execute_read_file
 from tools.registry.dispatcher import dispatch_tool
 from tools.registry.toolroute import _adapt_native_file_to_mcp_fs
 
