@@ -235,7 +235,7 @@ class TestGenericMCPBridge(unittest.IsolatedAsyncioTestCase):
 
     async def test_live_session_tool_dispatch(self):
         """Simulates AYU LiveSessionEngine dispatching an aggregated MCP / Sandbox tool call."""
-        from speech.live_session_main import LiveSessionEngine, HeadlessSessionUI
+        from speech.frontend_engine import LiveSessionEngine, HeadlessSessionUI
 
         engine = LiveSessionEngine(ui=HeadlessSessionUI())
         mock_fc = MagicMock()

@@ -28,3 +28,4 @@ body:
       label: Proposed Behavior / Design
       validations:
         required: true
+

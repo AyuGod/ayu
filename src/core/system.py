@@ -62,7 +62,7 @@ class CoreSystem:
             with self._lock:
                 if self._speech_engine is None:
                     try:
-                        from speech.live_session_main import LiveSessionEngine
+                        from speech.frontend_engine import LiveSessionEngine
                         self._speech_engine = LiveSessionEngine()
                         # Ensure speech engine shares this core memory instance
                         self._speech_engine._memory = self.memory

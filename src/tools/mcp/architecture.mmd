@@ -20,7 +20,7 @@ graph TD
 
     subgraph ClientLayer ["1. User & AYU Voice Runtime Layer"]
         User(["👤 User Voice / Text Command"])
-        VoiceEngine["🎙️ AYU LiveSessionEngine<br/>(speech/live_session_main.py)"]
+        VoiceEngine["🎙️ AYU LiveSessionEngine<br/>(speech/frontend_engine.py)"]
         GeminiLive["☁️ Google Gemini Live API<br/>(WebSocket Full-Duplex Audio & Function Calling)"]
         
         User <-->|"Bi-directional Voice Stream"| VoiceEngine

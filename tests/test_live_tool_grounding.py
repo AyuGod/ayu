@@ -119,7 +119,7 @@ class TestLiveSessionStagingRaceCondition(unittest.TestCase):
         When content.turn_complete is True and _addressee_eval_pending is True,
         _pending_turn_tool_calls must NOT be cleared.
         """
-        from speech.live_session_main import LiveSessionEngine
+        from speech.frontend_engine import LiveSessionEngine
 
         engine = LiveSessionEngine.__new__(LiveSessionEngine)
         engine._addressee_eval_pending = True
@@ -147,7 +147,7 @@ class TestLiveSessionStagingRaceCondition(unittest.TestCase):
         When AddresseeGate authorizes (RESPOND), staged tools are passed to _start_tool_calls.
         """
         from speech.filters import ArbiterDecisionType, ArbiterResult
-        from speech.live_session_main import LiveSessionEngine
+        from speech.frontend_engine import LiveSessionEngine
 
         engine = LiveSessionEngine.__new__(LiveSessionEngine)
         engine._addressee_eval_pending = False
@@ -185,7 +185,7 @@ class TestLiveSessionStagingRaceCondition(unittest.TestCase):
         staged tools are dropped, and no tool call is dispatched.
         """
         from speech.filters import ArbiterDecisionType, ArbiterResult
-        from speech.live_session_main import LiveSessionEngine
+        from speech.frontend_engine import LiveSessionEngine
 
         engine = LiveSessionEngine.__new__(LiveSessionEngine)
         engine._addressee_eval_pending = False
@@ -234,7 +234,7 @@ class TestLiveSessionStagingRaceCondition(unittest.TestCase):
         _is_turn_authorized returns True ONLY when _is_authorized_turn is True
         and not suppressed; previous leases do not authorize new turns.
         """
-        from speech.live_session_main import LiveSessionEngine
+        from speech.frontend_engine import LiveSessionEngine
         import time
 
         engine = LiveSessionEngine.__new__(LiveSessionEngine)
@@ -259,7 +259,7 @@ class TestLiveSessionStagingRaceCondition(unittest.TestCase):
         _execute_and_reply_tool_calls aborts immediately without dispatching tools
         or sending responses when _suppress_current_turn_audio is True.
         """
-        from speech.live_session_main import LiveSessionEngine
+        from speech.frontend_engine import LiveSessionEngine
         import asyncio
 
         engine = LiveSessionEngine.__new__(LiveSessionEngine)
@@ -305,7 +305,7 @@ class TestLiveSessionStagingRaceCondition(unittest.TestCase):
 
     def test_transcript_cleaning_strips_trailing_hallucinations(self):
         """Verifies join_transcript_chunks strips trailing ASR noise like 'Sí.', '¿Qué?', 'Hey'."""
-        from speech.live_session_main import join_transcript_chunks
+        from speech.frontend_engine import join_transcript_chunks
         
         self.assertEqual(join_transcript_chunks(["Can you find mgc.py? Sí."]), "Can you find mgc.py?")
         self.assertEqual(join_transcript_chunks(["Can you find the filters folder? ¿Qué?"]), "Can you find the filters folder?")
@@ -360,7 +360,7 @@ class TestLiveSessionStagingRaceCondition(unittest.TestCase):
         """Verifies that unexecuted staged tools from Turn N are cancelled and do not leak into Turn N+1."""
         from collections import deque
         import threading
-        from speech.live_session_main import LiveSessionEngine
+        from speech.frontend_engine import LiveSessionEngine
 
         engine = LiveSessionEngine.__new__(LiveSessionEngine)
         engine._pending_turn_tool_calls = [{"name": "old_tool", "args": {}}]
@@ -396,7 +396,7 @@ class TestLiveSessionStagingRaceCondition(unittest.TestCase):
         from collections import deque, OrderedDict
         from unittest.mock import AsyncMock
         from google.genai import types
-        from speech.live_session_main import LiveSessionEngine
+        from speech.frontend_engine import LiveSessionEngine
 
         engine = LiveSessionEngine.__new__(LiveSessionEngine)
         engine._fresh_session_serial = 1

@@ -27,7 +27,7 @@ for p in (_SRC, _PROJECT_ROOT):
         sys.path.insert(0, str(p))
 
 from speech import gemini
-from speech.live_session_main import LiveSessionEngine, HeadlessSessionUI
+from speech.frontend_engine import LiveSessionEngine, HeadlessSessionUI
 
 
 class TestLiveModelLadder(unittest.TestCase):

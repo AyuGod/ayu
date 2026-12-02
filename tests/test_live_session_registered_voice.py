@@ -26,7 +26,7 @@ import numpy as np
 from speech.filters import ArbiterDecisionType, ArbiterResult, SpeechAddresseePipeline
 from speech.filters.confirmation_arbiter import ConfirmationArbiter
 from speech.filters.speaker_verifier import SpeakerVerifier
-from speech.live_session_main import LiveSessionEngine
+from speech.frontend_engine import LiveSessionEngine
 
 
 class TestBossVoiceprintAndLiveSession(unittest.TestCase):

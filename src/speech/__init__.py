@@ -16,8 +16,8 @@ from . import (
     audio_devices,
     audio_formats,
     echo,
+    frontend_engine,
     gemini,
-    live_session_main,
 )
 
 from .audio_formats import (
@@ -98,7 +98,7 @@ from .gemini import (
     transform_to_live_turn_parts,
 )
 
-from .live_session_main import (
+from .frontend_engine import (
     CHANNELS,
     CHUNK_SIZE,
     DEFAULT_ASSISTANT_VOICE,
@@ -129,8 +129,8 @@ __all__ = [
     "audio_devices",
     "audio_formats",
     "echo",
+    "frontend_engine",
     "gemini",
-    "live_session_main",
     # Engines & Classes
     "LiveSessionEngine",
     "EchoGuard",

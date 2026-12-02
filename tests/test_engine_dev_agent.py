@@ -120,7 +120,7 @@ class TestRegistryIntegration(unittest.TestCase):
 
 class TestLiveSessionToolActionCycleBreaker(unittest.IsolatedAsyncioTestCase):
     async def test_live_engine_loopguard_suppresses_identical_repetition(self):
-        from speech.live_session_main import LiveSessionEngine, HeadlessSessionUI
+        from speech.frontend_engine import LiveSessionEngine, HeadlessSessionUI
         from types import SimpleNamespace
 
         engine = LiveSessionEngine(ui=HeadlessSessionUI())
@@ -142,7 +142,7 @@ class TestLiveSessionToolActionCycleBreaker(unittest.IsolatedAsyncioTestCase):
         self.assertIn("identical parameters was already executed", res_data.get("output", ""))
 
     async def test_live_engine_loopguard_burst_rate_limit(self):
-        from speech.live_session_main import LiveSessionEngine, HeadlessSessionUI
+        from speech.frontend_engine import LiveSessionEngine, HeadlessSessionUI
         from types import SimpleNamespace
 
         engine = LiveSessionEngine(ui=HeadlessSessionUI())

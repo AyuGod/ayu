@@ -31,3 +31,4 @@ jobs:
 
       - name: Run core unit tests
         run: pytest tests/test_providers.py tests/test_memory_and_core.py tests/test_proactive_awareness.py
+

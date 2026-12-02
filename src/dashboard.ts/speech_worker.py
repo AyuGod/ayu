@@ -116,7 +116,7 @@ def print_terminal_tag(
 
 
 try:
-    from speech.live_session_main import LiveSessionEngine, resolve_gemini_api_key
+    from speech.frontend_engine import LiveSessionEngine, resolve_gemini_api_key
     try:
         from speech import audio_devices
     except ImportError:
@@ -126,7 +126,7 @@ try:
             audio_devices = None
     _SPEECH_AVAILABLE = True
 except ImportError as err:
-    logger.warning("speech.live_session_main could not be imported: %s", err)
+    logger.warning("speech.frontend_engine could not be imported: %s", err)
     _SPEECH_AVAILABLE = False
     audio_devices = None
 
@@ -755,7 +755,7 @@ class LiveSessionWorker:
         try:
             if _SPEECH_AVAILABLE:
                 try:
-                    from speech.live_session_main import evaluate_focus_intent
+                    from speech.frontend_engine import evaluate_focus_intent
                     intent = evaluate_focus_intent(text)
                     if intent is not None:
                         self.set_focus_mode(intent)

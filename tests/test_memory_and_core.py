@@ -17,7 +17,7 @@ from brain.memory.manager import (
     load_memory_map,
 )
 from core.system import CoreSystem, get_core_system
-from speech.live_session_main import LiveSessionEngine, HeadlessSessionUI
+from speech.frontend_engine import LiveSessionEngine, HeadlessSessionUI
 
 
 class TestMemoryAndCore(unittest.TestCase):
@@ -248,7 +248,7 @@ class TestMemoryAndCore(unittest.TestCase):
         self.assertIn("user_section_map", fallback_data)
 
     def test_join_transcript_chunks_accumulation(self):
-        from speech.live_session_main import join_transcript_chunks
+        from speech.frontend_engine import join_transcript_chunks
 
         chunks = [
             'Your most recent',

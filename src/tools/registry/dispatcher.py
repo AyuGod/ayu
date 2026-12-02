@@ -2,7 +2,7 @@
 Central Tool Dispatcher for AYU (dispatcher.py).
 
 Acts as the single, production-grade tool execution authority across the entire codebase.
-Decouples execution routing from declaration schemas (tool.py) and UI session logic (live_session_main.py).
+Decouples execution routing from declaration schemas (tool.py) and UI session logic (frontend_engine.py).
 
 Unified Architecture:
 1. Custom Dynamic Handlers — Registered hooks for extensions and plugins
