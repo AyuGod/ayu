@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["dom", "esnext"],
+    "strict": true,
+    "rootDir": ".",
+    "outDir": "./compiled",
+    "skipLibCheck": true,
+    "sourceMap": true
+  },
+  "include": [
+    "core/**/*.ts",
+    "web/**/*.ts",
+    ".abilities/**/*.ts"
+  ],
+  "exclude": [
+    "compiled",
+    "node_modules"
+  ]
+}
+

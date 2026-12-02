@@ -1,0 +1,252 @@
+"""
+connections/instagram/browser/launcher.py
+═══════════════════════════════════════════════════════════════════════════════
+Browser context launcher supporting user-switchable engines via BROWSER_IG:
+- camoufox  : Anti-detect Firefox (Camoufox) with C++-level fingerprint spoofing (Default)
+- chrome    : Google Chrome (channel='chrome' with fallback to Chromium)
+- chromium  : Bundled Playwright Chromium
+- brave     : Brave Browser (detected via PATH or standard Windows paths)
+- firefox   : Mozilla Firefox / Playwright Firefox
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from playwright.sync_api import BrowserContext, Playwright, ViewportSize
+
+from ..config import ig_log, load_unified_config
+
+
+def find_browser_executable(browser_name: str) -> Optional[Path]:
+    """Locates the binary executable for a given browser on the host system."""
+    b_name = (browser_name or "").strip().lower()
+
+    if b_name == "brave":
+        candidates = [
+            shutil.which("brave"),
+            r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe",
+            r"C:\Program Files (x86)\BraveSoftware\Brave-Browser\Application\brave.exe",
+            os.path.expandvars(
+                r"%LOCALAPPDATA%\BraveSoftware\Brave-Browser\Application\brave.exe"
+            ),
+        ]
+        for c in candidates:
+            if c and os.path.exists(c):
+                return Path(c)
+
+    elif b_name == "firefox":
+        candidates = [
+            shutil.which("firefox"),
+            r"C:\Program Files\Mozilla Firefox\firefox.exe",
+            r"C:\Program Files (x86)\Mozilla Firefox\firefox.exe",
+            os.path.expandvars(r"%LOCALAPPDATA%\Mozilla Firefox\firefox.exe"),
+        ]
+        for c in candidates:
+            if c and os.path.exists(c):
+                return Path(c)
+
+    elif b_name == "chrome":
+        candidates = [
+            shutil.which("chrome"),
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+            os.path.expandvars(
+                r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"
+            ),
+        ]
+        for c in candidates:
+            if c and os.path.exists(c):
+                return Path(c)
+
+    return None
+
+
+def _read_env_file_variable(var_name: str) -> Optional[str]:
+    """Reads a variable directly from the project's .env file if not present in os.environ."""
+    val = os.environ.get(var_name, "").strip()
+    if val:
+        return val
+
+    from core.config import ENV_FILE, PROJECT_ROOT as BASE_DIR
+
+    env_candidates = [
+        ENV_FILE,
+        BASE_DIR / ".env",
+        Path.cwd() / ".env",
+    ]
+    for p in env_candidates:
+        if p.exists() and p.is_file():
+            try:
+                for line in p.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    line = line.strip()
+                    if not line or line.startswith("#") or "=" not in line:
+                        continue
+                    k, v = line.split("=", 1)
+                    if k.strip() == var_name:
+                        cleaned = v.strip().strip("'\"")
+                        if cleaned:
+                            return cleaned
+            except Exception:
+                pass
+    return None
+
+
+def get_configured_browser_name() -> str:
+    """
+    Retrieves the user's selected browser from:
+    1. BROWSER_IG in os.environ or .env file
+    2. 'browser_ig' in insta.json
+    3. Default: 'camoufox'
+    Returns normalized string: 'camoufox', 'chrome', 'chromium', 'brave', or 'firefox'.
+    """
+    env_choice = (_read_env_file_variable("BROWSER_IG") or "").strip().lower()
+    if env_choice:
+        return env_choice
+
+    cfg = load_unified_config()
+    cfg_choice = str(cfg.get("browser_ig", "")).strip().lower()
+    if cfg_choice:
+        return cfg_choice
+
+    return "camoufox"
+
+
+def launch_instagram_browser_context(
+    playwright: Playwright,
+    profile_dir: Path,
+    headless: bool = False,
+    viewport: Optional[ViewportSize] = None,
+    no_viewport: bool = False,
+    extra_args: Optional[List[str]] = None,
+) -> BrowserContext:
+    """
+    Launches a persistent browser context honoring the user's BROWSER_IG preference:
+    - 'camoufox' : Launches Camoufox anti-detect Firefox persistent context (Default).
+    - 'chrome'   : Launches host Google Chrome via channel='chrome' (with Chromium fallback).
+    - 'chromium' : Launches bundled Playwright Chromium.
+    - 'brave'    : Launches Brave browser using detected executable path.
+    - 'firefox'  : Launches Firefox persistent context.
+    """
+    browser_choice = get_configured_browser_name()
+    profile_dir.mkdir(parents=True, exist_ok=True)
+
+    args = [
+        "--disable-blink-features=AutomationControlled",
+        "--start-maximized",
+        "--new-window",
+    ]
+    if extra_args:
+        args.extend(extra_args)
+
+    chrome_ua = (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    )
+    firefox_ua = (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:132.0) Gecko/20100101 Firefox/132.0"
+    )
+
+    ig_log(
+        f"[Browser Launcher] Selected BROWSER_IG='{browser_choice}' (headless={headless})."
+    )
+
+    if browser_choice == "camoufox":
+        try:
+            from camoufox.sync_api import NewBrowser
+
+            camoufox_kwargs: Dict[str, Any] = {
+                "headless": headless,
+                "persistent_context": True,
+                "user_data_dir": str(profile_dir),
+                "humanize": True,
+                "os": "windows",
+            }
+            if viewport and isinstance(viewport, dict) and "width" in viewport and "height" in viewport:
+                camoufox_kwargs["window"] = (int(viewport["width"]), int(viewport["height"]))
+
+            ig_log("Launching Camoufox anti-detect browser...")
+            return NewBrowser(playwright, **camoufox_kwargs)  # type: ignore[return-value]
+        except Exception as exc:
+            ig_log(f"Camoufox launch failed ({exc}), falling back to Chrome...")
+
+    if browser_choice == "brave":
+        brave_exe = find_browser_executable("brave")
+        if brave_exe:
+            try:
+                ig_log(f"Launching Brave browser from: {brave_exe}")
+                return playwright.chromium.launch_persistent_context(
+                    str(profile_dir),
+                    executable_path=str(brave_exe),
+                    headless=headless,
+                    user_agent=chrome_ua,
+                    args=args,
+                    no_viewport=no_viewport,
+                    viewport=viewport,
+                )
+            except Exception as exc:
+                ig_log(f"Brave launch failed ({exc}), falling back to Chrome...")
+        else:
+            ig_log(
+                "Brave executable not found in standard paths. Falling back to Chrome..."
+            )
+
+    elif browser_choice == "firefox":
+        ff_exe = find_browser_executable("firefox")
+        try:
+            ig_log(
+                f"Launching Firefox (executable={ff_exe or 'bundled Playwright'})..."
+            )
+            return playwright.firefox.launch_persistent_context(
+                str(profile_dir),
+                executable_path=str(ff_exe) if ff_exe else None,
+                headless=headless,
+                user_agent=firefox_ua,
+                no_viewport=no_viewport,
+                viewport=viewport,
+            )
+        except Exception as exc:
+            ig_log(f"Firefox launch failed ({exc}), falling back to Chrome...")
+
+    elif browser_choice == "chromium":
+        try:
+            ig_log("Launching bundled Playwright Chromium...")
+            return playwright.chromium.launch_persistent_context(
+                str(profile_dir),
+                headless=headless,
+                user_agent=chrome_ua,
+                args=args,
+                no_viewport=no_viewport,
+                viewport=viewport,
+            )
+        except Exception as exc:
+            ig_log(f"Chromium launch error: {exc}")
+            raise
+
+    # Default / Fallback: Google Chrome (channel='chrome')
+    try:
+        ig_log("Launching Google Chrome (channel='chrome')...")
+        return playwright.chromium.launch_persistent_context(
+            str(profile_dir),
+            headless=headless,
+            channel="chrome",
+            user_agent=chrome_ua,
+            args=args,
+            no_viewport=no_viewport,
+            viewport=viewport,
+        )
+    except Exception as exc:
+        ig_log(
+            f"Google Chrome channel='chrome' failed ({exc}), falling back to bundled Chromium..."
+        )
+        return playwright.chromium.launch_persistent_context(
+            str(profile_dir),
+            headless=headless,
+            user_agent=chrome_ua,
+            args=args,
+            no_viewport=no_viewport,
+            viewport=viewport,
+        )

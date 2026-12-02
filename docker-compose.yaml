@@ -1,0 +1,43 @@
+# ==============================================================================
+# A.Y.U. | Shadow — Docker Compose Orchestration (docker-compose.yaml)
+# ==============================================================================
+services:
+  ayu-core:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ayu-core
+    restart: unless-stopped
+    stdin_open: true
+    tty: true
+    env_file:
+      - .env
+    environment:
+      - PYTHONUNBUFFERED=1
+      - LIVE_LOG_LEVEL=${LIVE_LOG_LEVEL:-INFO}
+      - GEMINI_LIVE_MODEL=${GEMINI_LIVE_MODEL:-gemini-3.8-live}
+      - LIVE_ASSUME_HEADPHONES=${LIVE_ASSUME_HEADPHONES:-auto}
+      - LIVE_SESSION_SUMMARY_PATH=.logs/.state/live-session.json
+    volumes:
+      # Live development mount
+      - .:/app
+      # Persistent brain memory vault and SQLite state
+      - ayu-vault:/app/src/brain/memory/vault
+      - ayu-state:/app/.logs/.state
+    # Host device forwarding (uncomment when running with ALSA/PulseAudio on Linux host)
+    # devices:
+    #   - /dev/snd:/dev/snd
+    networks:
+      - ayu-net
+
+volumes:
+  ayu-vault:
+    name: ayu-memory-vault
+  ayu-state:
+    name: ayu-session-state
+
+networks:
+  ayu-net:
+    name: ayu-network
+    driver: bridge
+

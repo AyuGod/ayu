@@ -1,0 +1,202 @@
+"""
+src/brain/awareness/proactive/contracts.py
+═══════════════════════════════════════════════════════════════════════════════
+Canonical schemas and data contracts for the Proactive Awareness Subsystem.
+Shared across hooks, POV producers, SituationEngine, SocialPolicyEngine,
+CompanionPhrasing, and src/core/situation.py.
+"""
+
+from __future__ import annotations
+
+import enum
+import time
+import uuid
+from dataclasses import dataclass, field
+from typing import Any, Dict, List, Optional
+
+
+class ProactivePOV(str, enum.Enum):
+    """Multi-dimensional origins of proactive signals."""
+
+    COGNITIVE = "cognitive"
+    SENSORY = "sensory"
+    COMMUNICATION = "communication"
+    MEMORY = "memory"
+    SYSTEM = "system"
+    ENVIRONMENTAL = "environmental"
+    TEMPORAL = "temporal"
+
+
+class UserFlowState(str, enum.Enum):
+    """Real-time human intervenability & attention state."""
+
+    HARD_VETO = "HARD_VETO"                      # Active call, screen share, OS DND, password input
+    SPEAKING_OR_LISTENING = "SPEAKING_OR_LISTENING"  # VAD speech active, AI speaking, or echo tail
+    DEEP_FLOW = "DEEP_FLOW"                      # Sustained focused typing/coding without breaks
+    ACTIVE_TASK = "ACTIVE_TASK"                  # Active interaction/typing mid-action
+    TASK_BREAKPOINT = "TASK_BREAKPOINT"          # Window transition or perceptual visual diff + pause
+    RETURNED_FROM_AWAY = "RETURNED_FROM_AWAY"    # Idle > 5 min dropped back to active
+    IDLE_PRESENT = "IDLE_PRESENT"                # Seated & idle at desk (12s..300s)
+    AWAY = "AWAY"                                # Unattended (> 300s idle)
+
+
+class ModalityTier(enum.IntEnum):
+    """Graduated silence-first delivery ladder matching EscalationManager."""
+
+    SILENT_RECORD = 0           # Log to memory/telemetry only
+    ORB_AURA_PULSE = 1          # Subtle Holo Orb WebGL shader pulse (0 sound, 0 text)
+    HUD_WHISPER = 2             # Non-blocking dashboard pill / chat drawer card
+    SOFT_VOICE_NUDGE = 3        # Conversational check-in at TASK_BREAKPOINT / IDLE_PRESENT
+    URGENT_VOICE_INTERRUPT = 4  # Immediate spoken interruption for critical events only
+
+
+@dataclass
+class ProactiveEvent:
+    """Typed trigger emitted by any POV producer onto the proactive bus."""
+
+    pov: ProactivePOV
+    event_type: str
+    title: str
+    message: str
+    severity: float = 0.40          # 0.0..1.0 impact severity
+    urgency: float = 0.40           # 0.0..1.0 time sensitivity
+    confidence: float = 0.80        # 0.0..1.0 trigger confidence
+    dedup_key: str = ""
+    topic: str = ""
+    ttl_s: float = 1800.0
+    requires_breakpoint: bool = True
+    allow_coalesce: bool = True
+    min_tier: ModalityTier = ModalityTier.SILENT_RECORD
+    max_tier: ModalityTier = ModalityTier.SOFT_VOICE_NUDGE
+    metadata: Dict[str, Any] = field(default_factory=dict)
+    created_at: float = field(default_factory=time.time)
+    event_id: str = field(default_factory=lambda: f"pev_{uuid.uuid4().hex[:10]}")
+
+    def __post_init__(self) -> None:
+        if not self.dedup_key:
+            self.dedup_key = f"{self.pov.value}:{self.event_type}:{self.topic or self.title[:40]}".lower()
+        if not self.topic:
+            self.topic = self.event_type.lower()
+
+    def is_expired(self, now: Optional[float] = None) -> bool:
+        curr = time.time() if now is None else now
+        return (curr - self.created_at) > max(1.0, self.ttl_s)
+
+    def decayed_priority(self, now: Optional[float] = None) -> float:
+        curr = time.time() if now is None else now
+        age = max(0.0, curr - self.created_at)
+        half_life = max(60.0, self.ttl_s * 0.5)
+        decay = 0.5 ** (age / half_life)
+        base = 0.45 * self.severity + 0.35 * self.urgency + 0.20 * self.confidence
+        return float(min(1.0, max(0.0, base * (0.35 + 0.65 * decay))))
+
+
+@dataclass
+class ScreenContext:
+    """Lightweight privacy-safe view of what the user is working on right now."""
+
+    process_name: str = ""
+    window_title: str = ""
+    category: str = "GENERAL"
+    active_document: str = ""
+    app_confidence: float = 0.0
+    is_dev: bool = False
+    is_comm: bool = False
+    is_browser: bool = False
+    is_sensitive: bool = False
+    visual_diff_delta: int = 0
+    visual_breakpoint: bool = False
+
+
+@dataclass
+class SituationSnapshot:
+    """Comprehensive live awareness state computed by SituationEngine."""
+
+    timestamp: float
+    flow_state: UserFlowState
+    veto_class: str                     # ABSOLUTE | HARD | UNKNOWN | NONE
+    r_soft: float                       # Unvetoed mathematical receptivity [0, 1]
+    r_effective: float                  # Veto-gated receptivity [0, 1]
+    intervenability: float              # Final situation intervenability score [0, 1]
+    timing_action: str                  # ACT_NOW | DEFER | DIGEST
+    recommended_delay_s: float
+    idle_s: float
+    vad_prob: float
+    in_call: bool
+    screen_share: bool
+    dnd: bool
+    password_focus: bool
+    ai_speaking: bool
+    focus_mode: bool
+    window_switches_60s: int = 0
+    frustration_score: float = 0.0      # Multi-signal real-world frustration [0, 1]
+    frustration_driver: str = "none"    # error_loop | ping_pong | vocal_stress | input_agitation | negative_text | fatigue_strain
+    mood_label: str = "calm"            # calm | focused | upbeat | frustrated | stressed | exhausted
+    pad_affect: tuple[float, float, float] = (0.20, 0.20, 0.65)
+    continuous_work_s: float = 0.0
+    seconds_since_last_ai_turn: float = 999.0
+    study_active: bool = False
+    screen: ScreenContext = field(default_factory=ScreenContext)
+    recent_event_summary: str = ""
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "timestamp": round(self.timestamp, 3),
+            "flow_state": self.flow_state.value,
+            "veto_class": self.veto_class,
+            "r_soft": round(self.r_soft, 3),
+            "r_effective": round(self.r_effective, 3),
+            "intervenability": round(self.intervenability, 3),
+            "timing_action": self.timing_action,
+            "recommended_delay_s": round(self.recommended_delay_s, 1),
+            "idle_s": round(self.idle_s, 2),
+            "vad_prob": round(self.vad_prob, 3),
+            "in_call": self.in_call,
+            "screen_share": self.screen_share,
+            "dnd": self.dnd,
+            "password_focus": self.password_focus,
+            "ai_speaking": self.ai_speaking,
+            "focus_mode": self.focus_mode,
+            "window_switches_60s": self.window_switches_60s,
+            "frustration_score": round(self.frustration_score, 3),
+            "frustration_driver": self.frustration_driver,
+            "mood_label": self.mood_label,
+            "pad_affect": [round(x, 3) for x in self.pad_affect],
+            "continuous_work_s": round(self.continuous_work_s, 1),
+            "study_active": self.study_active,
+            "screen": {
+                "process_name": self.screen.process_name,
+                "category": self.screen.category,
+                "active_document": self.screen.active_document,
+                "is_sensitive": self.screen.is_sensitive,
+                "visual_breakpoint": self.screen.visual_breakpoint,
+            },
+        }
+
+
+@dataclass
+class SocialDecision:
+    """Result of SocialPolicyEngine filtering an event or batch against SituationSnapshot."""
+
+    action: str                     # DELIVER | DEFER | DROP | DIGEST
+    tier: ModalityTier
+    events: List[ProactiveEvent]
+    reason: str
+    coalesced: bool = False
+    score: float = 0.0
+
+
+@dataclass
+class CompanionTurn:
+    """Final human-phrased proactive intervention ready for DashUI / LiveSessionEngine."""
+
+    turn_id: str
+    tier: ModalityTier
+    channel_name: str               # AURA_PULSE | HUD_NOTICE | VOICE_INTERRUPT | CRITICAL_ALERT
+    spoken_prompt: str              # Prompt / phrasing for LiveSessionEngine.send_text_turn
+    display_title: str
+    display_body: str
+    flow_state: UserFlowState
+    events: List[ProactiveEvent]
+    metadata: Dict[str, Any] = field(default_factory=dict)
+    created_at: float = field(default_factory=time.time)

@@ -1,0 +1,4 @@
+project-includes = ["."]
+search-path = [".", "src"]
+python-version = "3.12"
+

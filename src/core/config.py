@@ -1,0 +1,368 @@
+"""
+src/core/config.py
+═══════════════════════════════════════════════════════════════════════════════
+Central Configuration Path & Resource Locator for AYU.
+
+Locates and provides canonical paths to:
+  • Project root (Z:\\A.Y.U.bkp)
+  • Primary action configs: .config/config
+  • Sub-configurations (user, insta, plugins, sdk, skills, etc.)
+  • Safe JSON config read/write helpers for any action module.
+═══════════════════════════════════════════════════════════════════════════════
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+from pathlib import Path
+from typing import Any, Optional, Union
+
+# ---------------------------------------------------------------------------
+# Project & Directory Resolution
+# ---------------------------------------------------------------------------
+
+# Resolve repository root (supports AYU_PROJECT_ROOT env override)
+_ENV_ROOT = os.environ.get("AYU_PROJECT_ROOT")
+if _ENV_ROOT and Path(_ENV_ROOT).is_dir():
+    PROJECT_ROOT = Path(_ENV_ROOT).resolve()
+else:
+    # __file__ is in src/core/config.py -> parent: core, parent.parent: src, parent.parent.parent: PROJECT_ROOT
+    PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+
+# Virtual environment Python executable (falls back to current interpreter)
+VENV_PYTHON = PROJECT_ROOT / ".venv" / "Scripts" / "python.exe"
+if not VENV_PYTHON.is_file():
+    VENV_PYTHON = Path(sys.executable)
+
+# Ensure project root and 'src' are discoverable on sys.path
+SRC_DIR = PROJECT_ROOT / "src"
+CORE_DIR = SRC_DIR / "core"
+PACKAGES_DIR = SRC_DIR / "packages"
+ACTIONS_DIR = SRC_DIR / "actions"
+ASSETS_DIR = PROJECT_ROOT / "assets"
+SCRIPTS_DIR = PROJECT_ROOT / "scripts"
+TESTS_DIR = PROJECT_ROOT / "tests"
+SECRETS_DIR = PROJECT_ROOT / "secrets"
+
+# Load .env variables if present
+ENV_FILE = PROJECT_ROOT / ".env"
+_ENV_FILE = ENV_FILE
+if ENV_FILE.is_file():
+    try:
+        from dotenv import load_dotenv
+        load_dotenv(_ENV_FILE, override=False)
+    except ImportError:
+        pass
+
+for _p in (str(PROJECT_ROOT), str(SRC_DIR)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+# Base .config directory
+DOT_CONFIG_DIR = PROJECT_ROOT / ".config"
+
+# Target .config/config directory (canonical actions & integrations config root)
+CONFIG_DIR = DOT_CONFIG_DIR / "config"
+ACTIONS_CONFIG_DIR = CONFIG_DIR
+
+# Standard subdirectories inside .config/config
+USER_CONFIG_DIR = CONFIG_DIR / "user"
+INSTA_CONFIG_DIR = CONFIG_DIR / "insta"
+INSTA_CACHE_DIR = INSTA_CONFIG_DIR / ".cache"
+
+# Standard file paths
+SETTINGS_FILE = USER_CONFIG_DIR / "app_settings.json"
+ROOT_SETTINGS_FILE = CONFIG_DIR / "app_settings.json"
+LOCATION_CACHE_FILE = USER_CONFIG_DIR / "device_location_cache.json"
+
+# Broader subsystem paths under src/packages, .config, .cache, and .logs
+PLUGINS_DIR = PACKAGES_DIR / "plugins"
+SDK_DIR = PACKAGES_DIR / "sdk"
+TERMINAL_SDK_ROOT = SDK_DIR / "terminal"
+TERMINAL_SDK_SRC = TERMINAL_SDK_ROOT / "src"
+SKILLS_DIR = PACKAGES_DIR / "skills"
+MODELS_DIR = DOT_CONFIG_DIR / "models"
+MODELS_DIR.mkdir(parents=True, exist_ok=True)
+MEDIAPIPE_MODELS_DIR = MODELS_DIR / "mediapipe"
+FACE_LANDMARKER_MODEL_PATH = MEDIAPIPE_MODELS_DIR / "face_landmarker.task"
+HAND_LANDMARKER_MODEL_PATH = MEDIAPIPE_MODELS_DIR / "hand_landmarker.task"
+SILERO_VAD_MODEL_PATH = MODELS_DIR / "silero_vad.onnx"
+SPEAKER_VERIFIER_MODEL_PATH = MODELS_DIR / "voxceleb_CAM2B_LM.onnx"
+SEMANTIC_EMBEDDER_DIR = MODELS_DIR / "multilingual-e5-small"
+INTENT_CLASSIFIER_MAP_FALLBACK = MODELS_DIR / "intent_classifier.map"
+
+CACHE_DIR = PROJECT_ROOT / ".cache"
+MCP_STORAGE_DIR = CACHE_DIR / ".mcp"
+
+DOT_LOGS_DIR = PROJECT_ROOT / ".logs"
+AYU_DIR = DOT_LOGS_DIR / ".ayu"
+LOGS_DIR = AYU_DIR / "logs"
+STATE_DIR = DOT_LOGS_DIR / ".state"
+LIVE_SESSION_STATE_FILE = STATE_DIR / "live-session.json"
+PIDS_FILE = AYU_DIR / "pids.json"
+STATE_FILE = AYU_DIR / "state.json"
+DELIVERABLES_DIR = AYU_DIR / "deliverables"
+CALL_REPORTS_DIR = DELIVERABLES_DIR / "call_reports"
+STUDY_SESSIONS_DIR = DELIVERABLES_DIR / "study_sessions"
+STUDY_HISTORY_FILE = STUDY_SESSIONS_DIR / "study_history.json"
+COGNITIVE_LOG_FILE = LOGS_DIR / "cognitive.jsonl"
+AMBIENT_SPEECH_LOG_FILE = LOGS_DIR / "ambient_speech.jsonl"
+APP_MAP_EVOLUTION_LOG = LOGS_DIR / "app_map_evolution.log"
+DASH_TS_PID_FILE = PROJECT_ROOT / ".dash_ts.pid"
+
+# Overseer Central Logs (.logs/.overseer)
+OVERSEER_LOGS_DIR = DOT_LOGS_DIR / ".overseer"
+OVERSEER_DASH_DIR = OVERSEER_LOGS_DIR / "dash"
+OVERSEER_DASH_LAST_DIR = OVERSEER_DASH_DIR / "last"
+OVERSEER_DASH_LAST_JSON = OVERSEER_DASH_LAST_DIR / "last_crash_report.json"
+OVERSEER_DASH_LAST_MD = OVERSEER_DASH_LAST_DIR / "last_crash_report.md"
+
+OVERSEER_GLOBE_DIR = OVERSEER_LOGS_DIR / "globe"
+OVERSEER_GLOBE_LAST_DIR = OVERSEER_GLOBE_DIR / "last"
+OVERSEER_GLOBE_LAST_JSON = OVERSEER_GLOBE_LAST_DIR / "last_crash_report.json"
+OVERSEER_GLOBE_LAST_MD = OVERSEER_GLOBE_LAST_DIR / "last_crash_report.md"
+OVERSEER_DUMPS_DIR = OVERSEER_LOGS_DIR / "dumps"
+
+# Ensure core configuration directories exist
+CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+USER_CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+
+# ---------------------------------------------------------------------------
+# AYU Package, GUI & TUI Paths
+# ---------------------------------------------------------------------------
+AYU_PKG_DIR = SRC_DIR / "ayu"
+AYU_GUI_DIR = AYU_PKG_DIR / "gui"
+AYU_TUI_DIR = AYU_PKG_DIR / "tui"
+
+# ---------------------------------------------------------------------------
+# Brain, Cognitive & Memory Paths
+# ---------------------------------------------------------------------------
+BRAIN_DIR = SRC_DIR / "brain"
+COGNITIVE_DIR = BRAIN_DIR / "cognitive"
+COGNITIVE_CONFIG_FILE = COGNITIVE_DIR / "config.json"
+COGNITIVE_DB_PATH = COGNITIVE_DIR / "cognitive.db"
+COGNITIVE_DAEMON_DIR = COGNITIVE_DIR / "daemon"
+APP_MAP_FILE = COGNITIVE_DAEMON_DIR / "app.map"
+APP_MAP_ALT_FILE = COGNITIVE_DIR / "config" / "app.map"
+
+MEMORY_DIR = BRAIN_DIR / "memory"
+ROUTINE_DIR = MEMORY_DIR / "routine"
+DAILY_ROUTINE_FILE = ROUTINE_DIR / "daily_routine.json"
+MEMORY_VAULT_DIR = MEMORY_DIR / "vault"
+MEMORY_DB_PATH = MEMORY_VAULT_DIR / "memory.db"
+MEMORY_MAP_PATH = MEMORY_VAULT_DIR / "memory.map"
+USER_VAULT_FILE = MEMORY_VAULT_DIR / "raw" / "USER.md"
+INSTA_DB_PATH = MEMORY_VAULT_DIR / "social" / "insta.db"
+ROOT_INSTA_DB_PATH = PROJECT_ROOT / "insta.db"
+
+AWARENESS_DIR = BRAIN_DIR / "awareness"
+PROACTIVE_DIR = AWARENESS_DIR / "proactive"
+PROACTIVE_HOOKS_DIR = PROACTIVE_DIR / "hooks"
+PROACTIVE_SENSORY_DIR = PROACTIVE_DIR / "sensory"
+PROACTIVE_COMMUNICATION_DIR = PROACTIVE_DIR / "communication"
+PROACTIVE_MEMORY_DIR = PROACTIVE_DIR / "memory"
+PROACTIVE_SYSTEM_DIR = PROACTIVE_DIR / "system"
+PROACTIVE_ENVIRONMENTAL_DIR = PROACTIVE_DIR / "environmental"
+PROACTIVE_TEMPORAL_DIR = PROACTIVE_DIR / "temporal"
+PROACTIVE_DELIVERY_DIR = PROACTIVE_DIR / "delivery"
+
+PROACTIVE_CONFIG_FILE = CONFIG_DIR / "proactive_policy.json"
+PROACTIVE_RULES_FILE = USER_CONFIG_DIR / "proactive_rules.json"
+PROACTIVE_STATE_FILE = STATE_DIR / "proactive_state.json"
+PROACTIVE_EMOTION_FILE = STATE_DIR / "proactive_emotion.json"
+PROACTIVE_EVENTS_LOG = LOGS_DIR / "proactive_events.jsonl"
+PROACTIVE_REASONING_LOG = LOGS_DIR / "proactive_reasoning.jsonl"
+CORE_SITUATION_FILE = CORE_DIR / "situation.py"
+
+# ---------------------------------------------------------------------------
+# Connections & Instagram Subsystem Paths
+# ---------------------------------------------------------------------------
+CONNECTIONS_DIR = SRC_DIR / "connections"
+INSTAGRAM_DIR = CONNECTIONS_DIR / "instagram"
+INSTAGRAM_MCP_SCRIPT = CONNECTIONS_DIR / "instagram_mcp.py"
+INSTA_SESSION_PATH = INSTA_CACHE_DIR / "ig_session.json"
+INSTA_BROWSER_PROFILE_DIR = INSTA_CACHE_DIR / "ig_browser_profile"
+INSTA_LOG_PATH = INSTA_CACHE_DIR / "ig_debug.log"
+INSTA_STORY_CACHE_PATH = INSTA_CACHE_DIR / "ig_seen_stories.json"
+
+# ---------------------------------------------------------------------------
+# Dashboard & Overseer Paths
+# ---------------------------------------------------------------------------
+DASHBOARD_DIR = SRC_DIR / "dashboard"
+DASHBOARD_TS_DIR = SRC_DIR / "dashboard.ts"
+DASHBOARD_WEB_DIR = DASHBOARD_DIR / "web"
+DASHBOARD_CHAT_DIR = DASHBOARD_DIR / "chat"
+DASHBOARD_OVERSEER_DIR = DASHBOARD_DIR / ".overseer"
+DASHBOARD_COMPILED_DIR = DASHBOARD_DIR / "compiled"
+DASHBOARD_TS_WEB_DIR = DASHBOARD_TS_DIR / "web"
+DASHBOARD_TS_CHAT_DIR = DASHBOARD_TS_DIR / "chat"
+DASHBOARD_TS_OVERSEER_DIR = DASHBOARD_TS_DIR / ".overseer"
+DASHBOARD_TS_COMPILED_DIR = DASHBOARD_TS_DIR / "compiled"
+
+# ---------------------------------------------------------------------------
+# Assets & Globe Paths
+# ---------------------------------------------------------------------------
+GLOBE_DIR = ASSETS_DIR / "globe"
+GLOBE_HOOKS_DIR = GLOBE_DIR / "hooks"
+GLOBE_WEB_DIR = GLOBE_DIR / "web"
+GLOBE_CORE_DIR = GLOBE_DIR / "core"
+GLOBE_SHADERS_DIR = GLOBE_DIR / "shaders"
+GLOBE_COMPILED_DIR = GLOBE_DIR / "compiled"
+GLOBE_CACHE_DIR = GLOBE_DIR / ".caches"
+GLOBE_CATALOGS_DIR = GLOBE_DIR / "catalogs"
+GLOBE_CONFIG_DIR = CONFIG_DIR / "globe"
+GLOBE_SATELLITES_JSON = GLOBE_CATALOGS_DIR / "satellites.json"
+GLOBE_ACTIVE_SATELLITES_JSON = GLOBE_CONFIG_DIR / "active_satellites.json"
+GLOBE_STATE_JSON = GLOBE_CONFIG_DIR / "globe_state.json"
+GLOBE_SAVED_PLACES_JSON = GLOBE_CONFIG_DIR / "saved_places.json"
+GLOBE_RUNNER_SCRIPT = ACTIONS_DIR / "globe.py"
+GLOBE_OVERSEER_DIR = OVERSEER_GLOBE_DIR
+GLOBE_OVERSEER_LAST_DIR = OVERSEER_GLOBE_LAST_DIR
+GLOBE_OVERSEER_HISTORY_DIR = OVERSEER_GLOBE_DIR
+
+# ---------------------------------------------------------------------------
+# Speech, Filters & Face Paths
+# ---------------------------------------------------------------------------
+SPEECH_DIR = SRC_DIR / "speech"
+SPEECH_FILTERS_DIR = SPEECH_DIR / "filters"
+SPEECH_LEGACY_VAD_MODEL_PATH = SPEECH_DIR / "models" / "silero_vad.onnx"
+INTENT_CLASSIFIER_MAP_PATH = SPEECH_FILTERS_DIR / "intent_classifier.map"
+SPEECH_TELEMETRY_DIR = SPEECH_FILTERS_DIR / ".telemetry"
+SPEECH_TELEMETRY_LOG_FILE = SPEECH_TELEMETRY_DIR / "addressee_events.jsonl"
+INTENT_LEARNED_WEIGHTS_FILE = SPEECH_TELEMETRY_DIR / "learned_weights.json"
+SEMANTIC_HEAD_FILE = SPEECH_TELEMETRY_DIR / "semantic_head.json"
+SEMANTIC_MEMORY_FILE = SPEECH_TELEMETRY_DIR / "semantic_memory.npz"
+VOICEPRINTS_DIR = SPEECH_FILTERS_DIR / ".voiceprints"
+FACE_DIR = SRC_DIR / "face"
+
+# ---------------------------------------------------------------------------
+# Helpers, Providers & MGC Paths
+# ---------------------------------------------------------------------------
+HELPERS_DIR = SRC_DIR / "helpers"
+LEARNING_DB_DIR = HELPERS_DIR / "ai" / "learning" / ".db"
+LEARNING_DB_PATH = LEARNING_DB_DIR / "learning.db"
+PROVIDERS_DIR = SRC_DIR / "providers"
+MGC_PKG_DIR = SRC_DIR / "mgc"
+MGC_DIR = DOT_CONFIG_DIR / "mgc"
+
+# ---------------------------------------------------------------------------
+# Tools, MCP & Registry Paths
+# ---------------------------------------------------------------------------
+TOOLS_DIR = SRC_DIR / "tools"
+TOOLS_MCP_DIR = TOOLS_DIR / "mcp"
+MCP_CONFIG_FILE = TOOLS_MCP_DIR / "mcp_config.json"
+MCP_CACHED_DECLARATIONS_FILE = TOOLS_MCP_DIR / "cached_declarations.json"
+WHATSAPP_MCP_DIR = TOOLS_MCP_DIR / "whatsapp-mcp"
+WHATSAPP_BRIDGE_DIR = WHATSAPP_MCP_DIR / "whatsapp-bridge"
+WHATSAPP_CLIENT_EXE = WHATSAPP_BRIDGE_DIR / "whatsapp-client.exe"
+WHATSAPP_MESSAGES_DB = WHATSAPP_BRIDGE_DIR / "store" / "messages.db"
+TOOLS_REGISTRY_DIR = TOOLS_DIR / "registry"
+TOOLS_REGISTRY_PRIVATE_DIR = TOOLS_REGISTRY_DIR / "private"
+
+# ---------------------------------------------------------------------------
+# DRONZER C2 & Mobile Fleet Paths
+# ---------------------------------------------------------------------------
+SERVER_DIR = SRC_DIR / "server"
+DRONZER_SERVER_DIR = SERVER_DIR / "dronzer"
+DRONZER_VAULT_DIR = DRONZER_SERVER_DIR / "src" / "vault"
+DRONZER_ASSETS_DIR = DRONZER_SERVER_DIR / "assets"
+
+DRONZER_DB_PATH = Path(
+    os.environ.get("DRONZER_DB_PATH", DRONZER_VAULT_DIR / "dronzer_c2.db")
+)
+DRONZER_LOOT_DIR = Path(
+    os.environ.get("DRONZER_LOOT_DIR", DRONZER_ASSETS_DIR / "loot")
+)
+DRONZER_SERVER_URL = os.environ.get("DRONZER_SERVER_URL", "https://api.dronzer.me")
+DRONZER_API_KEY = os.environ.get("DRONZER_API_KEY", "")
+
+
+# ---------------------------------------------------------------------------
+# Path Helper Functions
+# ---------------------------------------------------------------------------
+
+def get_project_root() -> Path:
+    """Return the AYU project root directory."""
+    return PROJECT_ROOT
+
+
+def get_config_dir() -> Path:
+    """Return the canonical actions config directory (.config/config)."""
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    return CONFIG_DIR
+
+
+def get_user_config_dir(ensure: bool = True) -> Path:
+    """Return the action user configuration directory (.config/config/user)."""
+    if ensure:
+        USER_CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    return USER_CONFIG_DIR
+
+
+def get_config_path(*subpaths: Union[str, Path], ensure_parent: bool = False) -> Path:
+    """
+    Resolve a relative path inside .config/config.
+    
+    Example:
+        get_config_path("user", "my_settings.json")
+        -> Z:\\A.Y.U.bkp\\.config\\config\\user\\my_settings.json
+    """
+    resolved = CONFIG_DIR.joinpath(*subpaths)
+    if ensure_parent:
+        resolved.parent.mkdir(parents=True, exist_ok=True)
+    return resolved
+
+
+def ensure_config_dirs() -> None:
+    """Ensure all standard config directories exist on disk."""
+    for d in (CONFIG_DIR, USER_CONFIG_DIR, INSTA_CONFIG_DIR, AYU_DIR, LOGS_DIR, STATE_DIR, PROACTIVE_DIR, ROUTINE_DIR):
+        d.mkdir(parents=True, exist_ok=True)
+
+
+# ---------------------------------------------------------------------------
+# Safe JSON Config I/O Helpers
+# ---------------------------------------------------------------------------
+
+def load_json_config(
+    path_or_subpath: Union[str, Path],
+    default: Optional[Any] = None
+) -> Any:
+    """
+    Load JSON from a file located either by relative subpath within .config/config
+    or an absolute Path. Returns `default` if the file doesn't exist or on parse error.
+    """
+    p = path_or_subpath if isinstance(path_or_subpath, Path) and path_or_subpath.is_absolute() \
+        else get_config_path(path_or_subpath)
+
+    if not p.is_file():
+        return default
+
+    try:
+        with open(p, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return default
+
+
+def save_json_config(
+    path_or_subpath: Union[str, Path],
+    data: Any,
+    indent: int = 2
+) -> bool:
+    """
+    Safely serialize and write JSON to a file in .config/config or an absolute Path.
+    Creates any missing parent directories automatically.
+    """
+    p = path_or_subpath if isinstance(path_or_subpath, Path) and path_or_subpath.is_absolute() \
+        else get_config_path(path_or_subpath)
+
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump(data, f, indent=indent, ensure_ascii=False)
+        return True
+    except Exception:
+        return False
+

@@ -1,0 +1,63 @@
+{
+  "mcpServers": {
+    "windows-mcp": {
+      "command": "${PROJECT_ROOT}/src/tools/mcp/windows-mcp/.venv/Scripts/python.exe",
+      "args": [
+        "-m",
+        "windows_mcp",
+        "serve"
+      ],
+      "env": {
+        "PYTHONUNBUFFERED": "1",
+        "WINDOWS_MCP_WATCHDOG": "false",
+        "ANONYMIZED_TELEMETRY": "false"
+      },
+      "prefix": "windows_mcp__",
+      "scope": "all",
+      "pre_warm": true,
+      "description": "Windows OS desktop automation: UI navigation, input simulation, apps, PowerShell, and screenshots."
+    },
+    "whatsapp": {
+      "command": "uv",
+      "args": [
+        "--directory",
+        "${PROJECT_ROOT}/src/tools/mcp/whatsapp-mcp/whatsapp-mcp-server",
+        "run",
+        "python",
+        "main.py"
+      ],
+      "env": {
+        "PYTHONUNBUFFERED": "1"
+      },
+      "prefix": "whatsapp__",
+      "description": "WhatsApp communication: contact search, message reading, chat history, and sending messages."
+    },
+    "rea": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "rea-agents",
+        "--mcp"
+      ],
+      "env": {
+        "PYTHONUNBUFFERED": "1"
+      },
+      "prefix": "rea__",
+      "scope": "dev",
+      "description": "Reverse Engineer Anything (REA): binary inspection, decompilation, JavaScript/Electron analysis, and reverse-engineering toolchains."
+    },
+    "nasa": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@programcomputer/nasa-mcp-server@latest"
+      ],
+      "env": {
+        "NASA_API_KEY": "${NASA_API_KEY}"
+      },
+      "prefix": "nasa__",
+      "scope": "all",
+      "description": "NASA Open APIs: Astronomy Picture of the Day (APOD), Mars Rover photos, Near-Earth Objects (NEOWs), Earth imagery, and space weather."
+    }
+  }
+}

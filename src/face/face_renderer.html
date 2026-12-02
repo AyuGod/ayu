@@ -1,0 +1,785 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>A.Y.U. 3D Model Face Avatar</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      background: transparent !important;
+      overflow: hidden;
+    }
+
+    #viewport {
+      width: 100%;
+      height: 100%;
+      position: absolute;
+      top: 0;
+      left: 0;
+      background: transparent;
+      opacity: 0;
+      transition: opacity 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+
+    #viewport.model-ready {
+      opacity: 1;
+    }
+
+    .holo-glow {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 340px;
+      height: 340px;
+      transform: translate(-50%, -50%);
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(0, 243, 255, 0.08) 0%, rgba(0, 243, 255, 0) 70%);
+      pointer-events: none;
+      z-index: 0;
+    }
+  </style>
+  <script src="./vendor/three.min.js"></script>
+  <script src="./vendor/OrbitControls.js"></script>
+  <script src="./vendor/GLTFLoader.js"></script>
+  <script src="./vendor/mouth_rig_57.js"></script>
+</head>
+
+<body>
+  <div class="holo-glow" id="holoGlow"></div>
+  <div id="viewport"></div>
+
+  <script>
+    // ══════════════════════════════════════════════════════════════
+    //  THREE.JS SCENE SETUP (Transparent WebGL Background)
+    // ══════════════════════════════════════════════════════════════
+    const container = document.getElementById("viewport");
+    const scene = new THREE.Scene();
+
+    const camera = new THREE.PerspectiveCamera(34, window.innerWidth / window.innerHeight, 0.05, 50);
+    camera.position.set(0, 0.43, 0.98);
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: true,
+      powerPreference: "high-performance",
+      preserveDrawingBuffer: true
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setClearColor(0x000000, 0); // 100% transparent background
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.30;
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    container.appendChild(renderer.domElement);
+
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.target.set(0, 0.42, 0.20);
+    controls.enableZoom = false;
+    controls.enablePan = false;
+
+    // ── Lighting ──
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.85);
+    scene.add(ambientLight);
+
+    const keyLight = new THREE.DirectionalLight(0xeaf4ff, 1.5);
+    keyLight.position.set(0.6, 1.3, 1.2);
+    scene.add(keyLight);
+
+    const fillLight = new THREE.DirectionalLight(0x00e5ff, 1.1);
+    fillLight.position.set(-0.9, 0.3, 0.6);
+    scene.add(fillLight);
+
+    const rimLight = new THREE.DirectionalLight(0x79c0ff, 1.8);
+    rimLight.position.set(0, 0.9, -1.1);
+    scene.add(rimLight);
+
+    // ── Model & Kinematics References ──
+    let faceMesh = null;
+    let mouthRig = null;
+    let hoodMesh = null;
+    let eyesMesh = null;
+    let leftEyeMesh = null;
+    let rightEyeMesh = null;
+    let morphTargetMap = {};
+    let isModelLoaded = false;
+
+    // Cervical C4 Neck Pivot Point (Y=0.26, Z=0.12)
+    const neckPivot = new THREE.Vector3(0.0, 0.26, 0.12);
+    const headGroup = new THREE.Group();
+    headGroup.position.copy(neckPivot);
+    scene.add(headGroup);
+
+    // Hood GPU vertex shader deformation uniforms
+    const hoodUniforms = {
+      uNeckPivot: { value: new THREE.Vector3(0.0, 0.26, 0.12) },
+      uHeadQuat: { value: new THREE.Vector4(0, 0, 0, 1) },
+      uBlendMinY: { value: 0.20 },
+      uBlendMaxY: { value: 0.36 }
+    };
+
+    function setupHoodNeckDeformation(mat) {
+      mat.onBeforeCompile = (shader) => {
+        shader.uniforms.uNeckPivot = hoodUniforms.uNeckPivot;
+        shader.uniforms.uHeadQuat = hoodUniforms.uHeadQuat;
+        shader.uniforms.uBlendMinY = hoodUniforms.uBlendMinY;
+        shader.uniforms.uBlendMaxY = hoodUniforms.uBlendMaxY;
+
+        shader.vertexShader = `
+          uniform vec3 uNeckPivot;
+          uniform vec4 uHeadQuat;
+          uniform float uBlendMinY;
+          uniform float uBlendMaxY;
+
+          vec3 rotateByQuat(vec3 v, vec4 q) {
+            return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
+          }
+        ` + shader.vertexShader;
+
+        shader.vertexShader = shader.vertexShader.replace(
+          '#include <begin_vertex>',
+          `
+          #include <begin_vertex>
+          float w = smoothstep(uBlendMinY, uBlendMaxY, transformed.y);
+          if (w > 0.0) {
+            vec4 qBlend = normalize(mix(vec4(0.0, 0.0, 0.0, 1.0), uHeadQuat, w));
+            transformed = uNeckPivot + rotateByQuat(transformed - uNeckPivot, qBlend);
+          }
+          `
+        );
+
+        shader.vertexShader = shader.vertexShader.replace(
+          '#include <beginnormal_vertex>',
+          `
+          #include <beginnormal_vertex>
+          float wNorm = smoothstep(uBlendMinY, uBlendMaxY, position.y);
+          if (wNorm > 0.0) {
+            vec4 qNorm = normalize(mix(vec4(0.0, 0.0, 0.0, 1.0), uHeadQuat, wNorm));
+            objectNormal = rotateByQuat(objectNormal, qNorm);
+          }
+          `
+        );
+      };
+      mat.needsUpdate = true;
+    }
+
+    // ══════════════════════════════════════════════════════════════
+    //  TEXTURE PLACEMENT LOGIC (From Z:\AGI\Luna\assets\jarvis_face)
+    // ══════════════════════════════════════════════════════════════
+    const texLoader = new THREE.TextureLoader();
+
+    function loadTextureWithFallbacks(paths, flipY, encoding, onLoaded) {
+      function tryNext(index) {
+        if (index >= paths.length) return;
+        texLoader.load(paths[index], (tex) => {
+          if (flipY !== undefined) tex.flipY = flipY;
+          if (encoding !== undefined) tex.encoding = encoding;
+          if (onLoaded) onLoaded(tex);
+        }, undefined, () => {
+          tryNext(index + 1);
+        });
+      }
+      tryNext(0);
+    }
+
+    // 1. Robotic Face Texture: flipY = false required for glTF UV mapping (V=0 at top)
+    const roboticFaceTexture = texLoader.load("./textures/face_texture.jpg", undefined, undefined, () => {
+      loadTextureWithFallbacks([
+        "./face_texture.jpg",
+        "./textures/face_texture.jpg",
+        "./robotic_face_texture.jpg",
+        "./textures/robotic_face_texture.jpg"
+      ], false, THREE.sRGBEncoding, (tex) => {
+        if (faceMesh && faceMesh.material) {
+          faceMesh.material.map = tex;
+          faceMesh.material.needsUpdate = true;
+        }
+      });
+    });
+    roboticFaceTexture.flipY = false;
+    roboticFaceTexture.encoding = THREE.sRGBEncoding;
+
+    // 2. Cyber Eyes Textures (Green = idle/listening, Red = speaking)
+    const eyeGreenTex = texLoader.load("./textures/greeneye.png", undefined, undefined, () => {
+      loadTextureWithFallbacks([
+        "./greeneye.png",
+        "./textures/greeneye.png",
+        "./cyber_eye_green.png",
+        "./textures/cyber_eye_green.png"
+      ], true, THREE.sRGBEncoding, (tex) => {
+        eyeUniforms.uEyeGreenTex.value = tex;
+      });
+    });
+    const eyeRedTex = texLoader.load("./textures/redeye.png", undefined, undefined, () => {
+      loadTextureWithFallbacks([
+        "./redeye.png",
+        "./textures/redeye.png",
+        "./cyber_eye_red.png",
+        "./textures/cyber_eye_red.png"
+      ], true, THREE.sRGBEncoding, (tex) => {
+        eyeUniforms.uEyeRedTex.value = tex;
+      });
+    });
+    eyeGreenTex.encoding = THREE.sRGBEncoding;
+    eyeRedTex.encoding = THREE.sRGBEncoding;
+
+    // 3. Robotic Conduits Mask Texture: flipY = false for glTF UV mapping
+    const conduitMaskTex = texLoader.load("./textures/conduits_mask.png", undefined, undefined, () => {
+      loadTextureWithFallbacks([
+        "./conduits_mask.png",
+        "./textures/conduits_mask.png",
+        "./robotic_conduits_mask.png",
+        "./textures/robotic_conduits_mask.png"
+      ], false, undefined, (tex) => {
+        conduitUniforms.uConduitMask.value = tex;
+      });
+    });
+    conduitMaskTex.flipY = false;
+
+    let themeAccentHex = "#00f3ff";
+    let isSpeakingState = false;
+    let curSpeechBlend = 0.0;
+
+    const eyeUniforms = {
+      uEyeGreenTex: { value: eyeGreenTex },
+      uEyeRedTex: { value: eyeRedTex },
+      uSpeechBlend: { value: 0.0 },
+      uEyeMode: { value: 0.0 }, // 0: Auto (Green->Red when speaking)
+      uCustomEyeColor: { value: new THREE.Color(0x00f3ff) }
+    };
+
+    const conduitUniforms = {
+      uConduitMask: { value: conduitMaskTex },
+      uConduitColor: { value: new THREE.Color(0x00f3ff) },
+      uPulseIntensity: { value: 1.0 },
+      uConduitThickness: { value: 0.9 }
+    };
+
+    function setupFaceConduitShader(mat) {
+      mat.onBeforeCompile = (shader) => {
+        shader.uniforms.uConduitMask = conduitUniforms.uConduitMask;
+        shader.uniforms.uConduitColor = conduitUniforms.uConduitColor;
+        shader.uniforms.uPulseIntensity = conduitUniforms.uPulseIntensity;
+        shader.uniforms.uConduitThickness = conduitUniforms.uConduitThickness;
+
+        shader.fragmentShader = `
+          uniform sampler2D uConduitMask;
+          uniform vec3 uConduitColor;
+          uniform float uPulseIntensity;
+          uniform float uConduitThickness;
+        ` + shader.fragmentShader;
+
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <dithering_fragment>',
+          `
+          #include <dithering_fragment>
+          vec4 cMask = texture2D(uConduitMask, vUv);
+          if (cMask.a > 0.01) {
+            float t = (uConduitThickness - 0.18) / 1.82;
+            float wire = cMask.b * max(0.0, 1.0 - t * 0.8) * 2.5;
+            float coreThreshold = max(0.02, 1.0 - t * 0.90);
+            float core = smoothstep(coreThreshold, 1.0, cMask.g) * 2.2;
+            float bloom = pow(cMask.r, max(0.7, 3.2 - t * 1.8)) * (0.25 + 1.2 * t);
+            float glowVal = wire + core + bloom;
+            vec3 pulseGlow = uConduitColor * (glowVal * uPulseIntensity);
+            gl_FragColor.rgb += pulseGlow;
+          }
+          `
+        );
+      };
+      mat.needsUpdate = true;
+    }
+
+    function setupCyberEyeMaterial(mat) {
+      mat.roughness = 0.10;
+      mat.metalness = 0.15;
+      mat.emissive = new THREE.Color(0x002211);
+
+      mat.onBeforeCompile = (shader) => {
+        shader.uniforms.uEyeGreenTex = eyeUniforms.uEyeGreenTex;
+        shader.uniforms.uEyeRedTex = eyeUniforms.uEyeRedTex;
+        shader.uniforms.uSpeechBlend = eyeUniforms.uSpeechBlend;
+        shader.uniforms.uEyeMode = eyeUniforms.uEyeMode;
+        shader.uniforms.uCustomEyeColor = eyeUniforms.uCustomEyeColor;
+
+        shader.fragmentShader = `
+          uniform sampler2D uEyeGreenTex;
+          uniform sampler2D uEyeRedTex;
+          uniform float uSpeechBlend;
+          uniform float uEyeMode;
+          uniform vec3 uCustomEyeColor;
+        ` + shader.fragmentShader;
+
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <map_fragment>',
+          `
+          vec4 colGreen = texture2D(uEyeGreenTex, vUv);
+          vec4 colRed = texture2D(uEyeRedTex, vUv);
+          vec4 finalEyeCol = mix(colGreen, colRed, uSpeechBlend);
+          diffuseColor *= finalEyeCol;
+          `
+        );
+      };
+      mat.needsUpdate = true;
+    }
+
+    function createIndividualEyeMeshes(combinedEyesMesh) {
+      const geom = combinedEyesMesh.geometry;
+      const pos = geom.attributes.position.array;
+      const norm = geom.attributes.normal.array;
+      const uv = geom.attributes.uv.array;
+      const idx = geom.index.array;
+      const mat = combinedEyesMesh.material;
+
+      const c_l = new THREE.Vector3(-0.06383, 0.4505, 0.2160);
+      const c_r = new THREE.Vector3(0.06383, 0.4505, 0.2160);
+
+      const geomL = new THREE.BufferGeometry();
+      const posL = new Float32Array(162 * 3);
+      const normL = new Float32Array(162 * 3);
+      const uvL = new Float32Array(162 * 2);
+      for (let i = 0; i < 162; i++) {
+        posL[i * 3] = pos[i * 3] - c_l.x;
+        posL[i * 3 + 1] = pos[i * 3 + 1] - c_l.y;
+        posL[i * 3 + 2] = pos[i * 3 + 2] - c_l.z;
+        normL[i * 3] = norm[i * 3];
+        normL[i * 3 + 1] = norm[i * 3 + 1];
+        normL[i * 3 + 2] = norm[i * 3 + 2];
+        uvL[i * 2] = uv[i * 2];
+        uvL[i * 2 + 1] = uv[i * 2 + 1];
+      }
+      const idxL = [];
+      for (let i = 0; i < idx.length; i += 3) {
+        if (idx[i] < 162) idxL.push(idx[i], idx[i + 1], idx[i + 2]);
+      }
+      geomL.setAttribute('position', new THREE.BufferAttribute(posL, 3));
+      geomL.setAttribute('normal', new THREE.BufferAttribute(normL, 3));
+      geomL.setAttribute('uv', new THREE.BufferAttribute(uvL, 2));
+      geomL.setIndex(idxL);
+
+      const geomR = new THREE.BufferGeometry();
+      const posR = new Float32Array(162 * 3);
+      const normR = new Float32Array(162 * 3);
+      const uvR = new Float32Array(162 * 2);
+      for (let i = 0; i < 162; i++) {
+        const src = 162 + i;
+        posR[i * 3] = pos[src * 3] - c_r.x;
+        posR[i * 3 + 1] = pos[src * 3 + 1] - c_r.y;
+        posR[i * 3 + 2] = pos[src * 3 + 2] - c_r.z;
+        normR[i * 3] = norm[src * 3];
+        normR[i * 3 + 1] = norm[src * 3 + 1];
+        normR[i * 3 + 2] = norm[src * 3 + 2];
+        uvR[i * 2] = uv[src * 2];
+        uvR[i * 2 + 1] = uv[src * 2 + 1];
+      }
+      const idxR = [];
+      for (let i = 0; i < idx.length; i += 3) {
+        if (idx[i] >= 162) idxR.push(idx[i] - 162, idx[i + 1] - 162, idx[i + 2] - 162);
+      }
+      geomR.setAttribute('position', new THREE.BufferAttribute(posR, 3));
+      geomR.setAttribute('normal', new THREE.BufferAttribute(normR, 3));
+      geomR.setAttribute('uv', new THREE.BufferAttribute(uvR, 2));
+      geomR.setIndex(idxR);
+
+      const matL = mat.clone();
+      const matR = mat.clone();
+      setupCyberEyeMaterial(matL);
+      setupCyberEyeMaterial(matR);
+
+      const eyeL = new THREE.Mesh(geomL, matL);
+      eyeL.name = "Eye_Left";
+      const eyeR = new THREE.Mesh(geomR, matR);
+      eyeR.name = "Eye_Right";
+
+      return { leftEyeMesh: eyeL, rightEyeMesh: eyeR, c_l, c_r };
+    }
+
+    // ── Helper to update morph target weight (57 Blendshapes and glTF Morph Targets) ──
+    function setMorphWeight(targetName, val) {
+      const clamped = Math.max(0.0, Math.min(1.0, Number(val) || 0.0));
+      if (mouthRig && mouthRig.weights[targetName] !== undefined) {
+        mouthRig.setWeight(targetName, clamped);
+      }
+      if (faceMesh && faceMesh.morphTargetInfluences) {
+        const idx = morphTargetMap[targetName];
+        if (idx !== undefined) {
+          faceMesh.morphTargetInfluences[idx] = clamped;
+        }
+      }
+    }
+
+    // ══════════════════════════════════════════════════════════════
+    //  LOAD 3D MODEL (model.glb)
+    // ══════════════════════════════════════════════════════════════
+    const gltfLoader = new THREE.GLTFLoader();
+    gltfLoader.load("./model.glb", (gltf) => {
+      const model = gltf.scene;
+      scene.add(model);
+
+      model.traverse((child) => {
+        if (child.isMesh) {
+          if (child.name.includes("Face") || (child.morphTargetDictionary && Object.keys(child.morphTargetDictionary).length > 0)) {
+            faceMesh = child;
+            morphTargetMap = child.morphTargetDictionary || {};
+
+            child.material.map = roboticFaceTexture;
+            child.material.color.setHex(0xffffff);
+            child.material.depthWrite = true;
+            child.material.roughness = 0.50;
+            child.material.metalness = 0.25;
+            child.material.wireframe = false;
+            child.material.needsUpdate = true;
+            setupFaceConduitShader(child.material);
+            const RigClass = window.FaceBlendshapeRig57 || window.MouthBlendshapeRig57 || window.MouthBlendshapeRig;
+            if (RigClass) {
+              try {
+                mouthRig = new RigClass(child);
+                console.log("[A.Y.U. Face] 57-Shape Blendshape Rig attached to Face_MediaPipe!");
+              } catch (err) {
+                console.error("[A.Y.U. Face] Error initializing FaceBlendshapeRig57:", err);
+              }
+            }
+            console.log("[A.Y.U. Face] Robotic face texture and conduit shader attached to face mesh!", morphTargetMap);
+          } else if (child.name.includes("Eyes") || (child.material && child.material.name === "Eyes_Material")) {
+            eyesMesh = child;
+            setupCyberEyeMaterial(child.material);
+          } else {
+            hoodMesh = child;
+          }
+        }
+      });
+
+      if (eyesMesh) {
+        const eyesExtracted = createIndividualEyeMeshes(eyesMesh);
+        leftEyeMesh = eyesExtracted.leftEyeMesh;
+        rightEyeMesh = eyesExtracted.rightEyeMesh;
+        eyesMesh.visible = false;
+      }
+
+      if (faceMesh) {
+        faceMesh.position.set(-neckPivot.x, -neckPivot.y, -neckPivot.z);
+        headGroup.add(faceMesh);
+      }
+      if (leftEyeMesh) {
+        leftEyeMesh.position.set(-0.06383 - neckPivot.x, 0.4505 - neckPivot.y, 0.2160 - neckPivot.z);
+        headGroup.add(leftEyeMesh);
+      }
+      if (rightEyeMesh) {
+        rightEyeMesh.position.set(0.06383 - neckPivot.x, 0.4505 - neckPivot.y, 0.2160 - neckPivot.z);
+        headGroup.add(rightEyeMesh);
+      }
+
+      if (hoodMesh && hoodMesh.material) {
+        setupHoodNeckDeformation(hoodMesh.material);
+      }
+
+      isModelLoaded = true;
+      window.__isModelReady = true;
+      const vp = document.getElementById("viewport");
+      if (vp) vp.classList.add("model-ready");
+      console.log("[A.Y.U. Face] Model loaded successfully!");
+    }, undefined, (err) => {
+      console.error("[A.Y.U. Face] Error loading model.glb:", err);
+    });
+
+    // ══════════════════════════════════════════════════════════════
+    //  PURE MARK-LVI MODEL LIP-SYNC LOGIC (Zero jarvis_face lipsync)
+    // ══════════════════════════════════════════════════════════════
+    // Asymmetric exponential time constants from Mark-LVI core/avatar.py
+    const TAU_OPEN = 0.022;
+    const TAU_SHUT = 0.012;
+    const TAU_REST = 0.055;
+    const TAU_SHAPE = 0.018;
+    const TAU_WIDE = 0.030;
+    const CLOSE_FRAC = 0.10;
+
+    function expRate(dt, tau) {
+      if (tau <= 0.0) return 1.0;
+      return 1.0 - Math.exp(-dt / tau);
+    }
+
+    // Client-side Mark-LVI state engine for autonomous or direct driving
+    const markLVIState = {
+      mouth: 0.0,
+      v_open: 1.0,
+      v_wide: 0.0,
+      wide: 0.0,
+      drive: 0.0,
+      v_peak: 0.18,
+      liveAmp: 0.0,
+      ampDisp: 0.0,
+      blink: 0.0,
+      blinkAt: 2.5,
+      brow: 0.0,
+      emph: 0.0,
+      sway: 0.0,
+      t: 0.0,
+      speaking: false,
+      speechBlend: 0.0
+    };
+
+    function stepMarkLVILipSync(dt, amp, speaking, v_open, v_wide, v_level) {
+      markLVIState.t += dt;
+      const t = markLVIState.t;
+      if (speaking !== undefined && speaking !== null) {
+        markLVIState.speaking = Boolean(speaking);
+      }
+      const live = markLVIState.speaking;
+
+      // Smooth cyber eye transition (Green -> Red)
+      markLVIState.speechBlend += ((live ? 1.0 : 0.0) - markLVIState.speechBlend) * expRate(dt, 0.15);
+
+      if (v_open !== undefined && v_open !== null) {
+        markLVIState.v_open += (v_open - markLVIState.v_open) * expRate(dt, TAU_SHAPE);
+      }
+      const shape = markLVIState.v_open;
+
+      if (v_level === undefined || v_level === null) {
+        const gated = Math.max(0.0, (amp - 0.14) / (1.0 - 0.14));
+        markLVIState.drive = Math.pow(gated, 0.6) * Math.pow(shape, 0.75);
+      } else {
+        markLVIState.v_peak = Math.max(v_level, markLVIState.v_peak - dt * 0.55);
+        const ref = Math.max(0.18, markLVIState.v_peak);
+        const q = (v_level - CLOSE_FRAC * ref) / (ref * (1.0 - CLOSE_FRAC));
+        markLVIState.drive = Math.pow(Math.max(0.0, Math.min(1.0, q)), 0.85) * Math.pow(shape, 0.75);
+      }
+
+      const target = live ? Math.min(1.0, markLVIState.drive) : 0.0;
+      let tau = TAU_OPEN;
+      if (target <= markLVIState.mouth) {
+        tau = live ? TAU_SHUT : TAU_REST;
+      }
+      markLVIState.mouth += (target - markLVIState.mouth) * expRate(dt, tau);
+      if (markLVIState.mouth < 0.002) markLVIState.mouth = 0.0;
+
+      // Lip width
+      const wideT = (live && v_open !== null && v_open !== undefined) ? (v_wide || 0.0) : 0.0;
+      markLVIState.wide += (Math.max(-1.0, Math.min(1.0, wideT)) - markLVIState.wide) * expRate(dt, TAU_WIDE);
+
+      // Emphasis & nod
+      markLVIState.emph += (markLVIState.mouth - markLVIState.emph) * expRate(dt, markLVIState.mouth > markLVIState.emph ? 0.055 : 0.32);
+
+      // Autonomous blinks
+      if (markLVIState.blink > 0.0) {
+        markLVIState.blink = Math.max(0.0, markLVIState.blink - dt * 8.5);
+      } else if (t >= markLVIState.blinkAt) {
+        markLVIState.blink = 1.0;
+        markLVIState.blinkAt = t + 3.2 + Math.random() * 3.0;
+      }
+
+      // Brow lift: subtle micro-movement uncoupled from speech volume
+      const browTarget = live ? Math.min(0.06, 0.04 * markLVIState.emph) : 0.0;
+      markLVIState.brow += (browTarget - markLVIState.brow) * expRate(dt, 0.15);
+
+      // Scaled conversational mouth shapes to prevent gaping or hyper-stretching
+      const m = markLVIState.mouth * 0.45;
+      const absWide = Math.abs(markLVIState.wide);
+      const aaFactor = Math.max(0.0, 1.0 - 0.75 * absWide);
+      const aa = Math.min(0.38, Math.max(0.0, markLVIState.v_open * aaFactor * m * 0.85));
+      const iVal = markLVIState.wide > 0.0 ? Math.min(0.35, markLVIState.wide * 0.60 * m) : 0.0;
+      const oVal = markLVIState.wide < 0.0 ? Math.min(0.40, -markLVIState.wide * 0.65 * m) : 0.0;
+      const eVal = markLVIState.wide > 0.0 ? Math.min(0.35, markLVIState.wide * 0.50 * m) : 0.0;
+      const uVal = markLVIState.wide < -0.15 ? Math.min(0.40, -markLVIState.wide * 0.70 * m) : 0.0;
+      const puckerVal = markLVIState.wide < -0.15 ? Math.min(0.40, (-markLVIState.wide - 0.15) * 0.60 * (0.2 + 0.8 * m)) : 0.0;
+      const funnelVal = markLVIState.wide < -0.05 ? Math.min(0.40, -markLVIState.wide * 0.45 * m) : 0.0;
+      const smileVal = markLVIState.wide > 0.05 ? Math.min(0.28, markLVIState.wide * 0.35 * m) : 0.0;
+      const lowerDown = m > 0.15 ? Math.min(0.18, (m - 0.15) * 0.40) : 0.0;
+
+      setMorphWeight("jawOpen", m);
+      setMorphWeight("viseme_aa", aa);
+      setMorphWeight("viseme_I", iVal);
+      setMorphWeight("viseme_O", oVal);
+      setMorphWeight("viseme_E", eVal);
+      setMorphWeight("viseme_U", uVal);
+      setMorphWeight("mouthPucker", puckerVal);
+      setMorphWeight("mouthFunnel", funnelVal);
+      setMorphWeight("mouthSmileLeft", smileVal);
+      setMorphWeight("mouthSmileRight", smileVal);
+      setMorphWeight("mouthLowerDownLeft", lowerDown);
+      setMorphWeight("mouthLowerDownRight", lowerDown);
+      setMorphWeight("browLift", Math.min(0.06, markLVIState.brow));
+      setMorphWeight("eyeBlink", markLVIState.blink);
+      setMorphWeight("eyeBlinkLeft", markLVIState.blink);
+      setMorphWeight("eyeBlinkRight", markLVIState.blink);
+      if (mouthRig) mouthRig.update();
+
+      eyeUniforms.uSpeechBlend.value = markLVIState.speechBlend;
+    }
+
+    // ══════════════════════════════════════════════════════════════
+    //  GLOBAL API FOR PYTHON ENGINE & PYSIDE6 WIDGET
+    // ══════════════════════════════════════════════════════════════
+    const CONVERSATIONAL_GAINS = {
+      // Natural conversational aperture (~1.5-2.0 cm max, eliminates gaping)
+      "jawOpen": 0.45,
+      "viseme_aa": 0.38,
+      "viseme_O": 0.40,
+      "viseme_E": 0.35,
+      "viseme_U": 0.40,
+      "mouthOpen": 0.40,
+
+      // Subtle horizontal vowel articulation (no unnatural grimacing)
+      "viseme_I": 0.35,
+      "mouthStretchLeft": 0.25,
+      "mouthStretchRight": 0.25,
+      "mouthSmileLeft": 0.28,
+      "mouthSmileRight": 0.28,
+      "mouthDimpleLeft": 0.20,
+      "mouthDimpleRight": 0.20,
+
+      // Vertical lower/upper lip articulation
+      "mouthLowerDownLeft": 0.16,
+      "mouthLowerDownRight": 0.16,
+      "mouthUpperUpLeft": 0.12,
+      "mouthUpperUpRight": 0.12,
+
+      // Rounded funnel / pucker
+      "mouthFunnel": 0.42,
+      "mouthPucker": 0.42,
+      "mouthRollLower": 0.35,
+      "mouthRollUpper": 0.25,
+
+      // Eye & brow stabilization (clamp and damp to protect eye socket geometry)
+      "cheekSquintLeft": 0.04,
+      "cheekSquintRight": 0.04,
+      "browLift": 0.06,
+      "browInnerUp": 0.06,
+      "browOuterUpLeft": 0.05,
+      "browOuterUpRight": 0.05
+    };
+
+    window.ayuFace = {
+      isReady: function () {
+        return Boolean(window.__isModelReady);
+      },
+
+      // Apply exact weights computed in Python by ModelLipSync
+      applyWeights: function (weightsDict, headPose, isSpeaking, speechBlend) {
+        if (!faceMesh) return;
+        if (weightsDict) {
+          const scaled = {};
+          for (const k in weightsDict) {
+            const raw = Number(weightsDict[k]) || 0.0;
+            const gain = CONVERSATIONAL_GAINS[k] !== undefined ? CONVERSATIONAL_GAINS[k] : 1.0;
+            scaled[k] = Math.max(0.0, Math.min(1.0, raw * gain));
+          }
+          // Force browLift to be safely clamped
+          scaled["browLift"] = Math.min(0.06, (weightsDict["browLift"] || 0.0) * 0.08);
+
+          if (mouthRig && mouthRig.setShapes) {
+            mouthRig.setShapes(scaled);
+          }
+          for (const k in scaled) {
+            setMorphWeight(k, scaled[k]);
+          }
+          if (mouthRig) {
+            mouthRig.update();
+          }
+        }
+        if (headPose && headPose.length >= 2) {
+          headGroup.rotation.y = headPose[0];
+          headGroup.rotation.x = headPose[1];
+          headGroup.rotation.z = headPose[2] || 0.0;
+        }
+        if (speechBlend !== undefined && speechBlend !== null) {
+          eyeUniforms.uSpeechBlend.value = Number(speechBlend);
+        } else if (isSpeaking !== undefined) {
+          eyeUniforms.uSpeechBlend.value = isSpeaking ? 1.0 : 0.0;
+        }
+      },
+
+      // Real-time mouth update (compatible with UIProtocol update_mouth)
+      updateMouth: function (openness, width) {
+        stepMarkLVILipSync(0.02, openness, openness > 0.02, openness, width, openness);
+      },
+
+      // Live audio level synchronization using Mark-LVI closure math
+      syncLiveAudio: function (level) {
+        const lv = Math.max(0.0, Math.min(1.0, Number(level) || 0.0));
+        stepMarkLVILipSync(0.02, lv, lv > 0.02, 1.0, 0.0, lv);
+      },
+
+      // Set mood / accent color
+      setMood: function (colorHex) {
+        themeAccentHex = colorHex || "#00f3ff";
+        conduitUniforms.uConduitColor.value.setStyle(themeAccentHex);
+        eyeUniforms.uCustomEyeColor.value.setStyle(themeAccentHex);
+        fillLight.color.setStyle(themeAccentHex);
+        const glow = document.getElementById("holoGlow");
+        if (glow) {
+          glow.style.background = `radial-gradient(circle, ${themeAccentHex}18 0%, ${themeAccentHex}00 70%)`;
+        }
+      },
+
+      // Look at normalized screen coordinates (-1..+1)
+      lookAt: function (nx, ny) {
+        headGroup.rotation.y = Math.max(-0.5, Math.min(0.5, nx * 0.28));
+        headGroup.rotation.x = Math.max(-0.4, Math.min(0.4, -ny * 0.16));
+      },
+
+      reset: function () {
+        if (mouthRig) mouthRig.reset();
+        for (const name of Object.keys(morphTargetMap)) {
+          if (faceMesh && faceMesh.morphTargetInfluences) {
+            const idx = morphTargetMap[name];
+            if (idx !== undefined) faceMesh.morphTargetInfluences[idx] = 0.0;
+          }
+        }
+        headGroup.rotation.set(0, 0, 0);
+        eyeUniforms.uSpeechBlend.value = 0.0;
+        markLVIState.mouth = 0.0;
+        markLVIState.speaking = false;
+      }
+    };
+
+    // Backward compatibility alias
+    window.jarvisFace = window.ayuFace;
+
+    // ── Render loop ──
+    let lastTime = performance.now();
+    function animate() {
+      requestAnimationFrame(animate);
+      const now = performance.now();
+      const dt = Math.min(0.1, (now - lastTime) / 1000.0);
+      lastTime = now;
+
+      // Update hood quaternion uniform from head group
+      hoodUniforms.uHeadQuat.value.copy(headGroup.quaternion);
+
+      if (mouthRig && mouthRig.isDirty) {
+        mouthRig.update();
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    // ── Mouse tracking ──
+    window.addEventListener("pointermove", (e) => {
+      const nx = (e.clientX / window.innerWidth) * 2 - 1;
+      const ny = -(e.clientY / window.innerHeight) * 2 + 1;
+      window.ayuFace.lookAt(nx, ny);
+    });
+
+    window.addEventListener("resize", () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+
+</html>
