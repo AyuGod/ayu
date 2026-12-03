@@ -45,7 +45,7 @@ jobs:
         run: uv lock --check
 
       - name: Lint Dockerfile (if modified)
-        uses: hadolint/hadolint-action@v3.1.0
+        uses: hadolint/hadolint-action@v3.5.0
         continue-on-error: true
         with:
           dockerfile: Dockerfile
