@@ -215,6 +215,10 @@ def resolve(value: str) -> str:
                     if not _re.search(r"^\s*secret\s*=", text, flags=_re.M):
                         text = text.replace("[gateway]", "[gateway]\nsecret = " + secret, 1)
                     GW_CONFIG.write_text(text, encoding="utf-8")
+                    try:
+                        os.chmod(GW_CONFIG, 0o600)
+                    except OSError:
+                        pass
             except Exception:  # noqa: BLE001
                 pass
             return secret

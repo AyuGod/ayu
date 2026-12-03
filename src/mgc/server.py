@@ -234,6 +234,9 @@ async def send_endpoint(source_id: str, request: Request):
         body = {}
     text = body.get("text", "")
     result = await gw.send_async(source_id, {"text": text, "source": source_id})
+    if isinstance(result, str) and result.startswith("send_error:"):
+        logger.warning("[MGC Server] send failed for '%s': %s", source_id, result)
+        result = "send_error"
     return {"source": source_id, "result": result}
 
 

@@ -13,7 +13,7 @@ import logging
 import os
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from core.config import PROJECT_ROOT
 from providers.base import read_env_var
@@ -24,7 +24,7 @@ logger = logging.getLogger("AYU.Tools.EnvConfig")
 _SECRET_KEY_RE = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD|PASS|AUTH|CREDENTIAL)", re.IGNORECASE)
 
 # Canonical env var mapping for all catalog providers
-_PROVIDER_ENV_SPECS: Dict[str, Dict[str, str]] = {
+_PROVIDER_ENV_SPECS: dict[str, dict[str, str]] = {
     "cloudflare": {
         "key_var": "CLOUDFLARE_API_KEY",
         "model_var": "CLOUDFLARE_AI_GATEWAY_MODEL",
@@ -60,7 +60,7 @@ def _mask_value(key: str, val: str) -> str:
     return val
 
 
-def _resolve_env_path(context: Optional[Dict[str, Any]] = None) -> Path:
+def _resolve_env_path(context: dict[str, Any] | None = None) -> Path:
     ctx = context or {}
     explicit = ctx.get("env_path")
     if explicit:
@@ -73,8 +73,8 @@ def _resolve_env_path(context: Optional[Dict[str, Any]] = None) -> Path:
     return PROJECT_ROOT / ".env"
 
 
-def _read_env_dict(env_path: Path) -> Dict[str, str]:
-    out: Dict[str, str] = {}
+def _read_env_dict(env_path: Path) -> dict[str, str]:
+    out: dict[str, str] = {}
     if not env_path.is_file():
         return out
     for line in env_path.read_text(encoding="utf-8").splitlines():
@@ -86,11 +86,11 @@ def _read_env_dict(env_path: Path) -> Dict[str, str]:
     return out
 
 
-def _upsert_env_file(env_path: Path, updates: Dict[str, Optional[str]]) -> None:
+def _upsert_env_file(env_path: Path, updates: dict[str, str | None]) -> None:
     """Set (or remove when value is None) keys in `.env` while preserving comments/order."""
     lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.is_file() else []
     remaining = dict(updates)
-    new_lines: List[str] = []
+    new_lines: list[str] = []
 
     for line in lines:
         stripped = line.strip()
@@ -109,9 +109,13 @@ def _upsert_env_file(env_path: Path, updates: Dict[str, Optional[str]]) -> None:
 
     env_path.parent.mkdir(parents=True, exist_ok=True)
     env_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+    try:
+        os.chmod(env_path, 0o600)
+    except OSError:
+        pass
 
 
-def _apply_updates(env_path: Path, updates: Dict[str, Optional[str]]) -> None:
+def _apply_updates(env_path: Path, updates: dict[str, str | None]) -> None:
     _upsert_env_file(env_path, updates)
     for key, val in updates.items():
         if val is None:
@@ -120,7 +124,7 @@ def _apply_updates(env_path: Path, updates: Dict[str, Optional[str]]) -> None:
             os.environ[key] = val
 
 
-def _refresh_provider_runtime(provider_name: Optional[str] = None) -> None:
+def _refresh_provider_runtime(provider_name: str | None = None) -> None:
     """Clear cached provider singleton(s) and reset circuit breaker state."""
     import providers.catalog as cat
     from providers.circuit_breaker import get_circuit_breaker
@@ -137,9 +141,9 @@ def _refresh_provider_runtime(provider_name: Optional[str] = None) -> None:
 
 
 async def execute_configure_env(
-    args: Dict[str, Any],
-    context: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    args: dict[str, Any],
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Configure an LLM provider or modify `.env` keys on demand."""
     env_path = _resolve_env_path(context)
     action = str(args.get("action") or "").strip().lower()
@@ -194,7 +198,7 @@ async def execute_configure_env(
         return {"success": True, "removed": key, "output": f"Removed {key} from {env_path.name} and os.environ."}
 
     if action == "set":
-        updates: Dict[str, Optional[str]] = {}
+        updates: dict[str, str | None] = {}
         entries = args.get("entries")
         if isinstance(entries, dict):
             for k, v in entries.items():
@@ -221,7 +225,7 @@ async def execute_configure_env(
             return {"success": False, "error": f"Unknown provider '{provider_raw}'. Valid: {valid}"}
 
         spec = _PROVIDER_ENV_SPECS[provider_raw]
-        updates: Dict[str, Optional[str]] = {}
+        updates: dict[str, str | None] = {}
 
         token = str(args.get("api_key") or args.get("token") or args.get("value") or "").strip()
         if token:
@@ -288,7 +292,7 @@ async def execute_configure_env(
     }
 
 
-_CONFIGURE_ENV_SCHEMA: Dict[str, Any] = {
+_CONFIGURE_ENV_SCHEMA: dict[str, Any] = {
     "name": "configure_env",
     "description": (
         "Configure any LLM provider (cloudflare, gemini, openrouter, groq, openai, deepseek, "

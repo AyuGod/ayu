@@ -13,10 +13,10 @@ import re
 import threading
 import time
 import webbrowser
+from collections.abc import Callable
 from concurrent.futures import Future
-from typing import Any, Callable, Dict, List, Optional, Set
+from typing import Any
 
-from .launcher import launch_instagram_browser_context
 from ..config import (
     BROWSER_PROFILE_DIR,
     _find_config_path,
@@ -37,6 +37,7 @@ from ..database import (
 )
 from ..exceptions import InstagramSessionExpired
 from ..utils import speak_native
+from .launcher import launch_instagram_browser_context
 
 
 class BrowserInstagramWorker(threading.Thread):
@@ -50,8 +51,8 @@ class BrowserInstagramWorker(threading.Thread):
         self.service = service
         self.q: queue.Queue[Any] = queue.Queue()
         self.running: bool = True
-        self._last_processed_msgs: Dict[str, str] = {}
-        self._thread_seen_signatures: Dict[str, Set[str]] = {}
+        self._last_processed_msgs: dict[str, str] = {}
+        self._thread_seen_signatures: dict[str, set[str]] = {}
         self._has_initialized_baseline: bool = False
 
     def execute(self, fn: Callable[..., Any], *args: Any, timeout: float = 45.0) -> Any:
@@ -65,7 +66,11 @@ class BrowserInstagramWorker(threading.Thread):
             cookie_map = {
                 c["name"]: c["value"]
                 for c in cookies
-                if "instagram.com" in c.get("domain", "") and str(c.get("value", "")).strip()
+                if (
+                    (d := str(c.get("domain", "")).lower().lstrip(".")) == "instagram.com"
+                    or d.endswith(".instagram.com")
+                )
+                and str(c.get("value", "")).strip()
             }
             if "sessionid" not in cookie_map or "ds_user_id" not in cookie_map:
                 return False
@@ -314,7 +319,7 @@ class BrowserInstagramWorker(threading.Thread):
 
         ig_log("BrowserInstagramWorker stopped.")
 
-    def check_story_action(self, ctx: Any, username: str) -> Optional[Dict[str, Any]]:
+    def check_story_action(self, ctx: Any, username: str) -> dict[str, Any] | None:
         clean_user = username.lstrip("@").strip().lower()
         url = f"https://www.instagram.com/stories/{clean_user}/"
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
@@ -370,7 +375,7 @@ class BrowserInstagramWorker(threading.Thread):
             ig_log(f"Story check error for @{clean_user}: {exc}")
             return None
 
-    def get_inbox_action(self, ctx: Any, amount: int = 5) -> List[Dict[str, Any]]:
+    def get_inbox_action(self, ctx: Any, amount: int = 5) -> list[dict[str, Any]]:
         if not self.is_browser_logged_in(ctx):
             raise InstagramSessionExpired("Instagram browser profile is not logged in.")
 
@@ -412,7 +417,7 @@ class BrowserInstagramWorker(threading.Thread):
         except Exception:
             pass
 
-        threads: List[Dict[str, Any]] = []
+        threads: list[dict[str, Any]] = []
         # 1. Check legacy <a> tags
         thread_links = page.query_selector_all('a[href*="/direct/t/"]')
         for link in thread_links[:amount]:
@@ -595,9 +600,9 @@ class BrowserInstagramWorker(threading.Thread):
         self,
         ctx: Any,
         thread_id: str,
-        sender_name: Optional[str] = None,
+        sender_name: str | None = None,
         limit: int = 25,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """
         Opens a specific conversation/thread in the browser inbox,
         extracts all visible messages in the thread, determines direction (incoming vs outgoing),
@@ -819,7 +824,7 @@ class BrowserInstagramWorker(threading.Thread):
 
         try:
             raw_msgs = page.evaluate(extract_js) or []
-            msgs: List[Dict[str, Any]] = []
+            msgs: list[dict[str, Any]] = []
             base_ts = time.time() - len(raw_msgs)
             for idx, m in enumerate(raw_msgs[-limit:]):
                 t = str(m.get("text", "")).strip()
@@ -876,7 +881,7 @@ class BrowserInstagramWorker(threading.Thread):
         recipient: str,
         message_text: str,
         open_in_browser: bool = True,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         if not self.is_browser_logged_in(ctx):
             raise InstagramSessionExpired("Instagram browser profile is not logged in.")
 
@@ -1160,8 +1165,8 @@ class BrowserInstagramWorker(threading.Thread):
                 limit=35,
             )
 
-            new_incoming_messages: List[str] = []
-            messages_to_record: List[Dict[str, Any]] = []
+            new_incoming_messages: list[str] = []
+            messages_to_record: list[dict[str, Any]] = []
 
             seen_sigs.add(last_msg)
 

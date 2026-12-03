@@ -10,8 +10,9 @@ from __future__ import annotations
 import random
 import threading
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
+from ..browser.launcher import launch_instagram_browser_context
 from ..config import (
     BROWSER_PROFILE_DIR,
     CACHE_INS_DIR,
@@ -19,7 +20,6 @@ from ..config import (
     load_unified_config,
     save_unified_config,
 )
-from ..browser.launcher import launch_instagram_browser_context
 from ..utils import kill_browser_processes, speak_native
 from .captcha import solve_text_captcha_with_gemini
 from .totp import generate_totp_code
@@ -92,7 +92,7 @@ def _launch_browser_login_impl(headless: bool = False) -> bool:
     if email.startswith("YOUR_"):
         email = ""
 
-    candidate_identifiers: List[Tuple[str, str]] = []
+    candidate_identifiers: list[tuple[str, str]] = []
     if username:
         candidate_identifiers.append(("username", username))
     if phone_number:
@@ -140,7 +140,7 @@ def _launch_browser_login_impl(headless: bool = False) -> bool:
         captcha_spoken = False
         logged_in = False
         detected_username = username
-        whatsapp_first_detected_time: Optional[float] = None
+        whatsapp_first_detected_time: float | None = None
 
         for step in range(300):
             try:
@@ -211,7 +211,7 @@ def _launch_browser_login_impl(headless: bool = False) -> bool:
                     except Exception:
                         pass
 
-                    updates: Dict[str, Any] = {
+                    updates: dict[str, Any] = {
                         "instagram_sessionid": sid,
                         "instagram_user_id": uid,
                         "instagram_password": f"sessionid:{sid}",
@@ -277,7 +277,7 @@ def _launch_browser_login_impl(headless: bool = False) -> bool:
                             pass
                         if not cur_u and active_id_val:
                             _human_type(user_input, active_id_val)
-                            ig_log(f"Auto-typed Instagram {active_id_type}: {active_id_val}")
+                            ig_log(f"Auto-typed Instagram {active_id_type}.")
                             page.wait_for_timeout(random.randint(300, 600))
 
                         # If no password field yet, press Enter/Next to advance to step B
@@ -326,7 +326,7 @@ def _launch_browser_login_impl(headless: bool = False) -> bool:
                         password_typed = True
                         last_retry_time = time.time()
                         ig_log(
-                            f"Auto-typed Instagram {active_id_type} and password for {active_id_val} and submitted login form."
+                            f"Auto-typed Instagram {active_id_type} and credentials, and submitted login form."
                         )
                         page.wait_for_timeout(3500)
                         try:
@@ -354,7 +354,7 @@ def _launch_browser_login_impl(headless: bool = False) -> bool:
                                 next_type, next_val = candidate_identifiers[current_identifier_index]
                                 last_retry_time = time.time()
                                 ig_log(
-                                    f"Login failed with previous credentials. Falling back to {next_type}: {next_val}"
+                                    f"Login failed with previous credentials. Falling back to {next_type}."
                                 )
                                 speak_native(
                                     f"Instagram login rejected previous credentials. Retrying with {next_type}..."

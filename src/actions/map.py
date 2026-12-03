@@ -28,7 +28,7 @@ import time
 import urllib.parse
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 try:
     import httpx
@@ -37,15 +37,16 @@ except ImportError:
     _HAS_HTTPX = False
 
 try:
-    from PIL import Image as PILImage
     import io as _io
+
+    from PIL import Image as PILImage
     _HAS_PIL = True
 except ImportError:
     _HAS_PIL = False
 
 logger = logging.getLogger("AYU.Actions.Map")
 
-_MAPBOX_STYLE_MAP: Dict[str, str] = {
+_MAPBOX_STYLE_MAP: dict[str, str] = {
     "satellite": "mapbox/satellite-v9",
     "satellite_streets": "mapbox/satellite-streets-v12",
     "hybrid": "mapbox/satellite-streets-v12",
@@ -55,7 +56,7 @@ _MAPBOX_STYLE_MAP: Dict[str, str] = {
     "light": "mapbox/light-v11",
 }
 
-_PLACE_TYPE_DEFAULT_ZOOM: Dict[str, float] = {
+_PLACE_TYPE_DEFAULT_ZOOM: dict[str, float] = {
     "address": 18.0,
     "poi": 17.5,
     "neighborhood": 15.0,
@@ -88,7 +89,7 @@ def _get_mapbox_api_key() -> str:
     env_path = _PROJECT_ROOT / ".env"
     if env_path.is_file():
         try:
-            with open(env_path, "r", encoding="utf-8") as f:
+            with open(env_path, encoding="utf-8") as f:
                 for line in f:
                     s = line.strip()
                     if not s or s.startswith("#") or "=" not in s:
@@ -105,20 +106,27 @@ def _get_mapbox_api_key() -> str:
     return ""
 
 
-async def _http_get_json(url: str, timeout: float = 10.0) -> Optional[Any]:
+async def _http_get_json(url: str, timeout: float = 10.0) -> Any | None:
     headers = {"User-Agent": "AYU-AI-Companion/1.0"}
     if _HAS_HTTPX:
         async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
             resp = await client.get(url, headers=headers)
             if resp.status_code == 200:
                 return resp.json()
-            logger.warning("[Map] HTTP %d from %s: %s", resp.status_code, url.split("?")[0], resp.text[:200])
+            _safe_url = urllib.parse.urlsplit(url)
+            logger.warning(
+                "[Map] HTTP %d from %s%s: %s",
+                resp.status_code,
+                _safe_url.netloc,
+                _safe_url.path,
+                resp.text[:200],
+            )
             return None
     else:
         import asyncio
-        import urllib.request
 
         def _fetch():
+            import urllib.request
             req = urllib.request.Request(url, headers=headers)
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 return json.loads(r.read().decode("utf-8"))
@@ -126,7 +134,7 @@ async def _http_get_json(url: str, timeout: float = 10.0) -> Optional[Any]:
         return await asyncio.get_running_loop().run_in_executor(None, _fetch)
 
 
-async def _http_get_bytes(url: str, timeout: float = 15.0) -> Tuple[Optional[bytes], str]:
+async def _http_get_bytes(url: str, timeout: float = 15.0) -> tuple[bytes | None, str]:
     headers = {"User-Agent": "AYU-AI-Companion/1.0"}
     if _HAS_HTTPX:
         async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
@@ -138,9 +146,9 @@ async def _http_get_bytes(url: str, timeout: float = 15.0) -> Tuple[Optional[byt
             return None, ""
     else:
         import asyncio
-        import urllib.request
 
         def _fetch():
+            import urllib.request
             req = urllib.request.Request(url, headers=headers)
             with urllib.request.urlopen(req, timeout=timeout) as r:
                 return r.read(), r.headers.get("Content-Type", "image/png")
@@ -148,7 +156,7 @@ async def _http_get_bytes(url: str, timeout: float = 15.0) -> Tuple[Optional[byt
         return await asyncio.get_running_loop().run_in_executor(None, _fetch)
 
 
-def _infer_zoom(place_types: List[str], bbox: Optional[List[float]]) -> float:
+def _infer_zoom(place_types: list[str], bbox: list[float] | None) -> float:
     """Infers an optimal Mapbox zoom level from geocoded place type or bounding box."""
     for pt in place_types:
         if pt in _PLACE_TYPE_DEFAULT_ZOOM:
@@ -167,8 +175,8 @@ def _infer_zoom(place_types: List[str], bbox: Optional[List[float]]) -> float:
 
 async def geocode_location(
     query: str,
-    api_key: Optional[str] = None,
-) -> Dict[str, Any]:
+    api_key: str | None = None,
+) -> dict[str, Any]:
     """
     Resolves a location name or coordinate pair into exact latitude/longitude
     and metadata using concurrent Mapbox Geocoding + OpenStreetMap Nominatim
@@ -199,15 +207,27 @@ async def geocode_location(
     token = api_key or _get_mapbox_api_key()
     encoded = urllib.parse.quote(clean_query)
 
-    async def _query_mapbox() -> Optional[Dict[str, Any]]:
+    async def _query_mapbox() -> dict[str, Any] | None:
         if not token:
             return None
-        mb_url = (
-            f"https://api.mapbox.com/geocoding/v5/mapbox.places/{encoded}.json"
-            f"?limit=1&access_token={urllib.parse.quote(token)}"
-        )
+        mb_url = f"https://api.mapbox.com/geocoding/v5/mapbox.places/{encoded}.json"
+        if _HAS_HTTPX:
+            async def _fetch_mb() -> Any | None:
+                async with httpx.AsyncClient(timeout=10.0, follow_redirects=True) as client:
+                    resp = await client.get(
+                        mb_url,
+                        headers={"User-Agent": "AYU-AI-Companion/1.0"},
+                        params={"limit": 1, "access_token": token},
+                    )
+                    if resp.status_code == 200:
+                        return resp.json()
+                    logger.warning("[Map] HTTP %d from api.mapbox.com/geocoding: %s", resp.status_code, resp.text[:200])
+                    return None
+        else:
+            async def _fetch_mb() -> Any | None:
+                return await _http_get_json(f"{mb_url}?limit=1&access_token={urllib.parse.quote(token)}")
         try:
-            data = await _http_get_json(mb_url)
+            data = await _fetch_mb()
             features = (data or {}).get("features", [])
             if features:
                 feat = features[0]
@@ -227,7 +247,7 @@ async def geocode_location(
             logger.debug("[Map] Mapbox geocoding notice for '%s': %s", clean_query, exc)
         return None
 
-    async def _query_nominatim() -> Optional[Dict[str, Any]]:
+    async def _query_nominatim() -> dict[str, Any] | None:
         nom_url = f"https://nominatim.openstreetmap.org/search?q={encoded}&format=json&limit=1"
         try:
             nom_data = await _http_get_json(nom_url)
@@ -267,7 +287,7 @@ async def geocode_location(
     # over generic nearby street fallbacks.
     q_tokens = {w for w in re.findall(r"[a-z0-9]+", clean_query.lower()) if len(w) >= 3}
 
-    def _overlap_score(res: Optional[Dict[str, Any]]) -> float:
+    def _overlap_score(res: dict[str, Any] | None) -> float:
         if not res:
             return -1.0
         pname = str(res.get("place_name", "")).lower()
@@ -293,11 +313,11 @@ def _persist_map_asset_and_log(
     image_bytes: bytes,
     mime_type: str,
     tool_name: str,
-    arguments: Dict[str, Any],
+    arguments: dict[str, Any],
     source_url: str,
-    location_meta: Dict[str, Any],
+    location_meta: dict[str, Any],
     duration_ms: float,
-) -> Tuple[Path, Path]:
+) -> tuple[Path, Path]:
     """
     Stores the captured map image, companion .meta.json, and execution log
     into .config/.mcp/{images,logs}/YYYY-MM-DD/ matching MCPStorage conventions.
@@ -390,11 +410,11 @@ def _persist_map_asset_and_log(
 
 
 async def fetch_map_image(
-    location: Optional[str] = None,
-    latitude: Optional[float] = None,
-    longitude: Optional[float] = None,
+    location: str | None = None,
+    latitude: float | None = None,
+    longitude: float | None = None,
     style: str = "satellite_streets",
-    zoom: Optional[float] = None,
+    zoom: float | None = None,
     width: int = 800,
     height: int = 800,
     retina: bool = True,
@@ -402,7 +422,7 @@ async def fetch_map_image(
     pitch: float = 0.0,
     marker: bool = True,
     show_image: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """
     Production Mapbox static imagery fetcher with dynamic geocoding, auto-zoom,
     and persistent archival to .config/.mcp.
@@ -418,8 +438,8 @@ async def fetch_map_image(
 
     # 1. Resolve Coordinates
     place_name = location or ""
-    place_types: List[str] = ["poi"]
-    bbox: Optional[List[float]] = None
+    place_types: list[str] = ["poi"]
+    bbox: list[float] | None = None
     geo_source = "explicit_coordinates"
 
     if latitude is not None and longitude is not None:

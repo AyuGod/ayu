@@ -5,14 +5,13 @@ import datetime as dt
 import hashlib
 import inspect
 import json
+import logging
 import pathlib
 import re
-import sqlite3
 import sys
 import threading
 import time
 import uuid
-import logging
 from typing import Any
 
 import httpx
@@ -424,7 +423,7 @@ def to_envelope(raw, src: Source) -> dict:
             content_sig = f"{s_str}:{th_str}:{t_str}:{tm_str}"
         else:
             content_sig = json.dumps(raw, sort_keys=True, default=str)
-        mid = hashlib.sha1(content_sig.encode()).hexdigest()[:16]
+        mid = hashlib.sha256(content_sig.encode()).hexdigest()[:16]
 
     # Extra platform-specific passthrough fields declared in [envelope] section
     extra = {}
@@ -1115,6 +1114,7 @@ class Gateway:
         adapter = None
         try:
             import inspect
+
             from .adapters import adapter_class
 
             cls = adapter_class(src.type)
