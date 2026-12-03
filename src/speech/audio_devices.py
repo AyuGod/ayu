@@ -560,38 +560,36 @@ def detect_headphone_in_use(
     # Step 2: System Default Endpoint - Windows CoreAudio PropertyStore inspection via Pycaw
     if platform.system() == "Windows":
         try:
-            from pycaw.pycaw import AudioUtilities
-            speakers = AudioUtilities.GetSpeakers()
-            if speakers is not None:
-                friendly = getattr(speakers, "FriendlyName", None) or str(speakers)
-                if friendly and is_headphone_device(friendly):
-                    return True
-
-                props = getattr(speakers, "properties", None) or {}
-                # PKEY_AudioEndpoint_FormFactor: 3 = Headphones, 5 = Headset, 6 = Handset, 1 = Speakers
-                form_factor = props.get("{1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E} 0")
-                if form_factor in (3, 5, 6):
-                    return True
-                # if form_factor == 1:
-                #     # Explicit Windows Speakers endpoint
-                #     return bool(friendly and is_headphone_device(friendly))
-
-                # Correlate USB / Bus descriptor with default capture device
-                desc = props.get("{026E516E-B814-414B-83CD-856D6FEF4822} 2") or friendly
-                bus = props.get("{B3F8FA53-0004-438E-9003-51A46E139BFC} 39", "")
-                if ("USB" in str(bus) or "BTHENUM" in str(bus)) and desc:
-                    # Check if current input matches this USB device
-                    target_in = cleaned_in
-                    if not target_in:
-                        try:
-                            import sounddevice as sd
-                            def_in_idx = sd.default.device[0]
-                            if def_in_idx is not None and def_in_idx >= 0:
-                                target_in = sd.query_devices(def_in_idx).get("name", "")
-                        except Exception:
-                            target_in = None
-                    if target_in and is_paired_headset(desc, target_in):
+            from core.com_guard import com_initialized
+            with com_initialized():
+                from pycaw.pycaw import AudioUtilities
+                speakers = AudioUtilities.GetSpeakers()
+                if speakers is not None:
+                    friendly = getattr(speakers, "FriendlyName", None) or str(speakers)
+                    if friendly and is_headphone_device(friendly):
                         return True
+
+                    props = getattr(speakers, "properties", None) or {}
+                    # PKEY_AudioEndpoint_FormFactor: 3 = Headphones, 5 = Headset, 6 = Handset, 1 = Speakers
+                    form_factor = props.get("{1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E} 0")
+                    if form_factor in (3, 5, 6):
+                        return True
+
+                    # Correlate USB / Bus descriptor with default capture device
+                    desc = props.get("{026E516E-B814-414B-83CD-856D6FEF4822} 2") or friendly
+                    bus = props.get("{B3F8FA53-0004-438E-9003-51A46E139BFC} 39", "")
+                    if ("USB" in str(bus) or "BTHENUM" in str(bus)) and desc:
+                        target_in = cleaned_in
+                        if not target_in:
+                            try:
+                                import sounddevice as sd
+                                def_in_idx = sd.default.device[0]
+                                if def_in_idx is not None and def_in_idx >= 0:
+                                    target_in = sd.query_devices(def_in_idx).get("name", "")
+                            except Exception:
+                                target_in = None
+                        if target_in and is_paired_headset(desc, target_in):
+                            return True
         except Exception:
             pass
 
