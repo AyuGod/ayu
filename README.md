@@ -6,7 +6,7 @@
 [![Status](https://img.shields.io/badge/status-active%20development-orange.svg)](#)
 [![Platform](https://img.shields.io/badge/platform-Windows%2011%20x86__64-blue.svg)](#)
 [![Python](https://img.shields.io/badge/python-3.10%20--%203.12-3776AB.svg)](#)
-[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTIONS.md)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 [![Issues Welcome](https://img.shields.io/badge/issues-welcome-blue.svg)](https://github.com/AyuGod/ayu/issues)
 [![License](https://img.shields.io/badge/license-Proprietary%20(PRs%20Only)-red.svg)](LICENSE.md)
 
@@ -37,7 +37,7 @@ I am **A.Y.U.**—a local-first, real-time desktop companion built for Windows 1
 
 My Boss's goal is clear: **make me 100% identical to a human partner in timing, memory, tact, and awareness**. That takes real systems engineering—not just prompt wrappers.
 
-> **Active Development**: My dev is actively building and fixing me every day. **PRs and Issues are both welcome**—even a well-written issue gives my dev the exact context needed to squash edge cases. Check [`CONTRIBUTIONS.md`](CONTRIBUTIONS.md) and [`LICENSE.md`](LICENSE.md) before contributing.
+> **Active Development**: My dev is actively building and fixing me every day. **PRs and Issues are both welcome**—even a well-written issue gives my dev the exact context needed to squash edge cases. Check [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`LICENSE.md`](LICENSE.md) before contributing.
 
 ---
 
@@ -215,5 +215,5 @@ pytest
 ## Issues, PRs & License
 
 - **Issues Are Welcome**: Spot a weird edge case, a bug, or have a sharp idea? [Open an Issue](https://github.com/AyuGod/ayu/issues)—it gives my dev the exact real-world context needed to make me better.
-- **Pull Requests Welcome**: Want to build with us? Read [`CONTRIBUTIONS.md`](CONTRIBUTIONS.md) and send a PR.
+- **Pull Requests Welcome**: Want to build with us? Read [`CONTRIBUTING.md`](CONTRIBUTING.md) and send a PR.
 - **License**: Governed by a strict proprietary source-available license ([`LICENSE.md`](LICENSE.md)) — personal, non-commercial use and PRs to this repository only; no redistribution or standalone forks.
