@@ -136,7 +136,8 @@ class WorkspaceFileGuard:
 
         if stamp is None and last_writer is None:
             return (
-                f"{path_str} has not been read yet by task '{tid}'. Read it first before editing."
+                f"{path_str} has not been read yet by task '{tid}'. "
+                f'Action required: call read_file(path="{path_str}") with NO start_line/end_line before editing.'
                 if require_prior_read and Path(path_str).is_file()
                 else None
             )
@@ -151,12 +152,14 @@ class WorkspaceFileGuard:
                 if stamp is None:
                     return (
                         f"{path_str} was written by another task ({w_tid!r}) at {_fmt_ts(w_ts)} "
-                        "and has not been read by this task. Read it first to avoid overwriting changes."
+                        "and has not been read by this task. "
+                        f'Action required: call read_file(path="{path_str}") with NO start_line/end_line before editing.'
                     )
                 if w_ts > stamp[1]:
                     return (
                         f"{path_str} was updated by another task ({w_tid!r}) at {_fmt_ts(w_ts)} "
-                        f"after your last read at {_fmt_ts(stamp[1])}. Re-read before editing."
+                        f"after your last read at {_fmt_ts(stamp[1])}. "
+                        f'Action required: call read_file(path="{path_str}") with NO start_line/end_line to refresh before editing.'
                     )
 
         if stamp is not None:
@@ -164,12 +167,12 @@ class WorkspaceFileGuard:
             if abs(curr_mtime - read_mtime) > 1e-6:
                 return (
                     f"{path_str} changed on disk after your last read (external modification). "
-                    "Re-read the file before writing."
+                    f'Action required: call read_file(path="{path_str}") with NO start_line/end_line before writing.'
                 )
             if was_partial:
                 return (
                     f"{path_str} was previously read only partially (line slice). "
-                    "Read the target section/file cleanly before editing."
+                    f'Action required: call read_file(path="{path_str}") with NO start_line/end_line to read the full file before calling edit_file or write_file.'
                 )
         return None
 

@@ -30,17 +30,15 @@ logger = logging.getLogger("Luna.InstagramMCP")
 
 
 from core.config import (
+    INSTA_BROWSER_PROFILE_DIR as BROWSER_PROFILE_DIR,
     INSTA_CACHE_DIR,
     INSTA_CONFIG_DIR,
-)
-from core.config import (
+    INSTA_DB_PATH,
     INSTA_LOG_PATH as LOG_PATH,
-)
-from core.config import (
+    INSTA_SESSION_PATH as SESSION_PATH,
     INSTA_STORY_CACHE_PATH as STORY_CACHE_PATH,
-)
-from core.config import (
     PROJECT_ROOT as BASE_DIR,
+    ROOT_INSTA_DB_PATH,
 )
 
 INSTA_CACHE_DIR.mkdir(parents=True, exist_ok=True)
@@ -67,24 +65,13 @@ DEFAULT_UNIFIED_CONFIG: dict[str, Any] = {
     "instagram_sessionid": "",
     "instagram_user_id": "",
     "instagram_browser_authenticated": False,
-    "allowed_users": [
-        "_.unkwn_desire._",
-        "_abhishek1610_",
-        "aps_aman0001",
-        "invisibleinreallife",
-    ],
+    "allowed_users": [],
     "poll_interval_seconds": 60,
     "notify_overlay": True,
     "speak_alert": True,
     "manual_check_pending": False,
     "browser_ig": "camoufox",
-    "aliases": {
-        "sister": "invisibleinreallife",
-        "my sister": "invisibleinreallife",
-        "abhishek": "_abhishek1610_",
-        "aman": "aps_aman0001",
-        "girlfriend": "_.unkwn_desire._",
-    },
+    "aliases": {},
 }
 
 _config_lock = threading.RLock()
@@ -218,7 +205,7 @@ def _resolve_instagram_alias(receiver: str) -> str:
     Resolves natural language aliases (e.g. 'sister', 'my sister') to Instagram usernames/handles
     from the unified `insta.json` configuration.
     Guarantees:
-      - Valid usernames (e.g. 'invisibleinreallife') are NEVER reversed to aliases.
+      - Valid usernames (e.g. 'jane_doe') are NEVER reversed to aliases.
       - Matches exact aliases and conversational phrases (e.g. 'my sister', "sister's").
     """
     if not receiver:

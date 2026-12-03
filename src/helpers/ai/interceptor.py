@@ -143,8 +143,10 @@ def dynamic_classify_agent_goal(
     engineering_markers = (
         "unit test", "test suite", "refactor", "build", "deploy", "implement",
         "api", "endpoint", "database", "migration", "docker", "compose",
-        "fix bug", "modify", "create new", "debug", "multi-turn", "git",
-        "pull request", "pipeline", "backend", "frontend", "architecture"
+        "fix bug", "fix", "patch", "modify", "create new", "debug", "multi-turn", "git",
+        "pull request", "pipeline", "backend", "frontend", "architecture",
+        "importerror", "syntaxerror", "attributeerror", "nameerror", "typeerror",
+        "traceback", "cannot import", "exception",
     )
     eng_score = sum(1 for m in engineering_markers if m in goal_lower)
 

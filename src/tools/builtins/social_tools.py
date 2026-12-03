@@ -73,7 +73,7 @@ _INSTAGRAM_SCHEMA: dict[str, Any] = {
         "manage recipient aliases (set_alias, remove_alias, list_aliases), "
         "control the background message polling daemon (start_daemon, stop_daemon), "
         "and authenticate via browser automation (login). "
-        "INSTAGRAM RECIPIENT ALIASES (FOR INSTAGRAM ONLY): Always resolve recipient names using configured aliases in config/insta.json (e.g. 'sister' -> 'invisibleinreallife', 'girlfriend' -> '_.unkwn_desire._', 'abhishek' -> '_abhishek1610_', 'aman' -> 'aps_aman0001')."
+        "INSTAGRAM RECIPIENT ALIASES (FOR INSTAGRAM ONLY): Always resolve recipient names using configured aliases in insta.json (e.g. 'sister' -> 'jane_doe')."
     ),
     "parameters": {
         "type": "object",

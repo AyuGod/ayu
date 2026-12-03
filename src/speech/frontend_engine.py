@@ -14,32 +14,6 @@ Core features:
     - System health monitoring.
     - Explicit lifecycle and resource cleanup.
 
-Python:
-    3.11+
-
-Required packages:
-    google-genai
-    numpy
-    sounddevice
-
-Optional packages:
-    python-dotenv
-    Pillow
-    opencv-python
-    psutil
-
-UI integration:
-    Public UI control methods may be called from another thread.
-
-    If your UI toolkit requires main-thread updates, pass a dispatcher:
-
-        engine = LiveSessionEngine(
-            ui=my_ui,
-            ui_dispatch=lambda callback: toolkit_schedule(callback),
-        )
-
-    The dispatcher must schedule the supplied zero-argument callback on the
-    UI thread. Without a dispatcher, UI callbacks run on the engine thread.
 
 Tool integration:
     Async dispatchers must remain nonblocking.
@@ -550,6 +524,8 @@ def format_operational_environment_limits(
         "- When asked to check, inspect, find, read, or examine any file, code, or system state (e.g. 'check echo.py', 'find memory.map'), immediately invoke the appropriate tool (locate_file, read_file, search_files). Never claim or pretend in natural language that you are scanning or checking without invoking a tool call.",
         "- Tool scope is the local host and configured adapters.",
         "- Conversation context is limited to this session and explicit memory.",
+        "- Code-level errors (ImportError, SyntaxError, AttributeError, NameError, TypeError, tracebacks): do NOT attempt to patch source files yourself. Immediately call spawn_dev_agent(goal=...) with the full error/traceback and tell the user you are investigating and fixing it in the background.",
+        "- OS: Windows | Shell: PowerShell (do NOT use bash syntax like 'VAR=val cmd' or cmd flags like '/s /q'; use '$env:VAR=\"val\"; cmd' and PowerShell cmdlets).",
     ]
     constraints.extend(
         platform_support.describe_for_model(platform_support.detect())
@@ -1199,6 +1175,7 @@ class LiveSessionEngine:
             self._addressee_pipeline = None
 
         self._tool_call_history: list[tuple[str, str, float]] = []
+        self._tool_failure_streaks: dict[tuple[str, str], dict[str, Any]] = {}
         self._tool_tasks: dict[str, asyncio.Task[Any]] = {}
         self._tool_semaphore = asyncio.Semaphore(4)
         self._tool_response_cache: OrderedDict[str, Any] = OrderedDict()
@@ -2411,6 +2388,41 @@ class LiveSessionEngine:
                 },
             )
 
+        streaks = getattr(self, "_tool_failure_streaks", None)
+        if streaks is None:
+            streaks = {}
+            self._tool_failure_streaks = streaks
+        target_key = str(args.get("path") or args.get("file_path") or "").strip().lower()
+        active_streak = streaks.get((name, target_key))
+        if active_streak and active_streak.get("count", 0) >= 2:
+            if active_streak.get("requires_full_read") and target_key:
+                block_status = "prerequisite_required"
+                block_msg = (
+                    f"Blocked: '{name}' failed {active_streak['count']} consecutive times on '{target_key}'. "
+                    f'Call read_file(path="{target_key}") with NO start_line/end_line first, '
+                    "or delegate to spawn_dev_agent and inform the user."
+                )
+            else:
+                block_status = "consecutive_failure_limit"
+                block_msg = (
+                    f"Blocked: '{name}' failed {active_streak['count']} consecutive times "
+                    f"({active_streak.get('last_error', 'execution failed')}). "
+                    "Stop retrying and either delegate to spawn_dev_agent or explain the failure to the user."
+                )
+            self._ui("write_log", f"ERR: Tool '{name}' loop-blocked: {block_status}")
+            return types.FunctionResponse(
+                id=call_id,
+                name=name,
+                response={
+                    "result": {
+                        "success": False,
+                        "loop_blocked": True,
+                        "status": block_status,
+                        "output": block_msg,
+                    }
+                },
+            )
+
         start_tool_time = time.monotonic()
         self._tool_call_history.append((name, serialized, now))
         self._last_interaction_time = now
@@ -2481,8 +2493,28 @@ class LiveSessionEngine:
         elapsed = time.monotonic() - start_tool_time
         if isinstance(safe_result, dict) and safe_result.get("success") is False:
             err = safe_result.get("error", "Execution failed")
+            err_text = str(err or safe_result.get("output") or "Execution failed")
+            prev_streak = streaks.get((name, target_key), {"count": 0})
+            streaks[(name, target_key)] = {
+                "count": prev_streak["count"] + 1,
+                "last_error": err_text[:240],
+                "requires_full_read": (
+                    "read_file" in err_text.lower()
+                    or "partially" in err_text.lower()
+                    or "stale" in err_text.lower()
+                ),
+            }
             self._ui("write_log", f"ERR: Tool '{name}' failed ({elapsed:.2f}s): {err}")
         else:
+            streaks.pop((name, target_key), None)
+            if (
+                name == "read_file"
+                and target_key
+                and args.get("start_line") is None
+                and args.get("end_line") is None
+            ):
+                streaks.pop(("edit_file", target_key), None)
+                streaks.pop(("write_file", target_key), None)
             res_str = str(safe_result).strip()
             if len(res_str) > 400:
                 res_preview = res_str[:397] + "..."

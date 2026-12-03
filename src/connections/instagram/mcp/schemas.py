@@ -34,7 +34,7 @@ MCP_TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "recipient": {
                     "type": "string",
-                    "description": "Instagram handle (e.g. 'invisibleinreallife'), alias (e.g. 'sister'), or numeric thread ID",
+                    "description": "Instagram handle (e.g. 'jane_doe'), alias (e.g. 'sister'), or numeric thread ID",
                 },
                 "limit": {
                     "type": "integer",
@@ -140,7 +140,7 @@ TOOL_SPEC: dict[str, Any] = {
         "monitor and notify when allowed users post stories (watch_story, unwatch_story, watched_stories, check_stories), "
         "query stored message/story history in insta.db (search_messages, db_stories), "
         "and authenticate account via browser automation (login). Automatically logs in using saved credentials in config/insta.json, CAPTCHA solver, and 2FA whenever session is expired or unauthenticated. "
-        "INSTAGRAM RECIPIENT ALIASES (FOR INSTAGRAM ONLY): For all Instagram DMs and actions, always resolve recipient names using the user's configured Instagram aliases in config/insta.json (e.g. 'sister' -> 'invisibleinreallife', 'girlfriend' -> '_.unkwn_desire._', 'abhishek' -> '_abhishek1610_', 'aman' -> 'aps_aman0001')."
+        "INSTAGRAM RECIPIENT ALIASES (FOR INSTAGRAM ONLY): For all Instagram DMs and actions, always resolve recipient names using the user's configured Instagram aliases in insta.json (e.g. 'sister' -> 'jane_doe')."
     ),
     "parameters": {
         "type": "OBJECT",
@@ -156,7 +156,7 @@ TOOL_SPEC: dict[str, Any] = {
             "recipient": {
                 "type": "STRING",
                 "description": (
-                    "Instagram handle (e.g. 'invisibleinreallife'), configured Instagram alias (e.g. 'sister', 'girlfriend', 'abhishek', 'aman'), or numeric thread ID."
+                    "Instagram handle (e.g. 'jane_doe'), configured Instagram alias (e.g. 'sister', 'mom'), or numeric thread ID."
                 ),
             },
             "message": {
