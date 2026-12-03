@@ -33,6 +33,8 @@ Reverted and net-zero commits are automatically excluded.
   - Files (12 added, 15 modified): `scripts/check_tool_discovery.py`, `src/tools/builtins/__init__.py`, `src/tools/builtins/clarify_tool.py`, `src/tools/builtins/env_config_tool.py`, `src/tools/builtins/exec_tools.py`, +22 more
 
 ### Fixed
+- **security:** upgrade vulnerable deps and remediate CodeQL alerts (`51c8740`)
+  - Files (12 modified, 37 deleted): `pyproject.toml`, `requirements.txt`, `run_dash.bat`, `run_dash.py`, `src/actions/map.py`, +44 more
 - fix Windows COM/comtypes startup race between CallWatcher and audio_devices (`911e4b3`)
   - Files (2 added, 2 modified): `src/actions/call_assistant.py`, `src/core/com_guard.py`, `src/speech/audio_devices.py`, `tests/test_com_guard_concurrency.py`
 
