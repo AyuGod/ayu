@@ -6,6 +6,8 @@ Reverted and net-zero commits are automatically excluded.
 ## [2026-12-03]
 
 ### Added
+- **cognitive:** add multilingual informative detector and repo readiness cleanup (`db4cec4`)
+  - Files (3 added, 312 modified): `.github/ISSUE_TEMPLATE/bug_report.yml`, `README.md`, `assets/globe/hooks/globe_supervisor.py`, `assets/globe/hooks/overseer_hook.py`, `scripts/audit_win32_safety.py`, +310 more
 - Add pyrefly check step to CI workflow (`ac9c29c`)
   - Files (1 modified): `.github/workflows/ci.yml`
 - Add dependabot, OSV-Scanner, repo-guards, setup_help template, and Ubuntu lint job (`d98f0a2`)
