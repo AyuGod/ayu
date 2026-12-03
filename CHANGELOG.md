@@ -6,6 +6,8 @@ Reverted and net-zero commits are automatically excluded.
 ## [2026-12-03]
 
 ### Added
+- Add pyrefly check step to CI workflow (`b7543d2`)
+  - Files (1 modified): `.github/workflows/ci.yml`
 - Add dependabot, OSV-Scanner, repo-guards, setup_help template, and Ubuntu lint job (`d106c2b`)
   - Files (4 added, 1 modified): `.github/ISSUE_TEMPLATE/setup_help.yml`, `.github/dependabot.yml`, `.github/workflows/ci.yml`, `.github/workflows/osv-scanner.yml`, `.github/workflows/repo-guards.yml`
 - **ci:** add automated git changelog generator with revert cancellation (`9f47c41`)
