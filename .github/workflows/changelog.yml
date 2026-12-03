@@ -1,0 +1,41 @@
+name: Auto Changelog
+
+on:
+  push:
+    branches: [master]
+    paths-ignore:
+      - "CHANGELOG.md"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-changelog:
+    runs-on: ubuntu-latest
+    if: "!contains(github.event.head_commit.message, '[skip ci]')"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Generate CHANGELOG.md
+        run: python scripts/generate_changelog.py --limit 100
+
+      - name: Commit and push updated CHANGELOG.md
+        run: |
+          if [ -n "$(git status --porcelain CHANGELOG.md)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add CHANGELOG.md
+            git commit -m "docs(changelog): auto-update CHANGELOG.md [skip ci]"
+            git push
+          else
+            echo "CHANGELOG.md is already up to date."
+          fi
