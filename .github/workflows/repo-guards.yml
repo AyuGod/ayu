@@ -1,0 +1,51 @@
+name: Repository Guards
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  guards:
+    name: Hygiene & Lockfile Guards
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check for forbidden secrets or runtime artifacts
+        run: |
+          bad=$(git ls-files | grep -E '(^|/)\.env($|\.[^e])|\.db($|-shm$|-wal$)|\.sqlite3?$' || true)
+          if [ -n "$bad" ]; then
+            echo "Forbidden tracked files detected:"
+            echo "$bad"
+            exit 1
+          fi
+
+      - name: Check for oversized tracked blobs (>25 MB)
+        run: |
+          oversized=$(git ls-files -z | xargs -0 -I{} stat -c '%s %n' "{}" | awk '$1 > 26214400 {print $0}')
+          if [ -n "$oversized" ]; then
+            echo "Files exceeding 25 MB detected:"
+            echo "$oversized"
+            exit 1
+          fi
+
+      - name: Set up uv and verify uv.lock is in sync
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "latest"
+
+      - name: Verify uv.lock matches pyproject.toml
+        run: uv lock --check
+
+      - name: Lint Dockerfile (if modified)
+        uses: hadolint/hadolint-action@v3.1.0
+        continue-on-error: true
+        with:
+          dockerfile: Dockerfile
