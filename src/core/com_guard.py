@@ -43,3 +43,4 @@ def com_initialized() -> Iterator[None]:
                     comtypes_mod.CoUninitialize()
                 except Exception:
                     pass
+

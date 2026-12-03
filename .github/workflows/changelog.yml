@@ -39,3 +39,4 @@ jobs:
           else
             echo "CHANGELOG.md is already up to date."
           fi
+
