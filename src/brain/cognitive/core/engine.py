@@ -1107,6 +1107,7 @@ class CognitiveEngineV3:
         if outcome.kind in ("DUPLICATE", "SUPPRESSED_REDUNDANT", "ARCHIVED_ONLY") and not is_crit:
             if outcome.kind == "ARCHIVED_ONLY" and clean_text and source.upper() != "SCREEN":
                 from brain.cognitive.core.config import get_cognitive_config
+                saved_contact = self.ayu_engine.book.contact_for(ident)
                 inf_verdict = self.informative_detector.evaluate(
                     clean_text,
                     vec=v_event,
@@ -1114,6 +1115,8 @@ class CognitiveEngineV3:
                     sender_trust=source_trust,
                     is_dm=is_dm_or_mention,
                     allow_llm=bool(get_cognitive_config().informative_llm_enabled),
+                    sender=saved_contact or sender,
+                    platform=source,
                 )
                 if inf_verdict.is_informative:
                     stakes = max(stakes, min(0.84, inf_verdict.urgency * 0.85))

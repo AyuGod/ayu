@@ -110,6 +110,7 @@ STUDY_HISTORY_FILE = STUDY_SESSIONS_DIR / "study_history.json"
 COGNITIVE_LOG_FILE = LOGS_DIR / "cognitive.jsonl"
 AMBIENT_SPEECH_LOG_FILE = LOGS_DIR / "ambient_speech.jsonl"
 APP_MAP_EVOLUTION_LOG = LOGS_DIR / "app_map_evolution.log"
+INFORMATIVE_DETECTOR_LOG = LOGS_DIR / "informative_detector.jsonl"
 DASH_TS_PID_FILE = PROJECT_ROOT / ".dash_ts.pid"
 
 # Overseer Central Logs (.logs/.overseer)

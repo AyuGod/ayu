@@ -102,7 +102,26 @@ class CompanionPhrasing:
             else ""
         )
 
-        if eff_tier >= ModalityTier.URGENT_VOICE_INTERRUPT:
+        has_informative_voice = any(e.event_type == "INFORMATIVE_MESSAGE_VOICE" for e in events)
+        if has_informative_voice:
+            inf_items = []
+            for e in events:
+                if e.event_type == "INFORMATIVE_MESSAGE_VOICE" and isinstance(e.metadata, dict):
+                    s_name = str(e.metadata.get("spoken_sender") or "someone")
+                    summ = str(e.metadata.get("summary") or e.message)
+                    note = str(e.metadata.get("companion_note") or "")
+                    item = f"{s_name}: {summ}" + (f" (companion advice: {note})" if note else "")
+                    inf_items.append(item)
+                else:
+                    inf_items.append(f"{e.title} — {e.message}")
+            inf_bullets = "; ".join(inf_items)
+            spoken_prompt = (
+                f"[Proactive Companion Message Alert for {user_name} (tone={tone})]: {inf_bullets}. "
+                f"Speak naturally from your own side to {user_name} in 1-2 conversational sentences like a loyal human companion "
+                f"(e.g., '{user_name}, Farhan is asking about taking the keys as he is going to college — you should quickly take them'). "
+                "Include all helpful context, add a brief caring suggestion from your side, and do NOT mention the messaging app/platform unless relevant."
+            )
+        elif eff_tier >= ModalityTier.URGENT_VOICE_INTERRUPT:
             spoken_prompt = (
                 f"[Calm Direct Companion Notice for {user_name} (tone={tone}){commit_hint}]: {bullets}. "
                 "Alert the user calmly, crisply, and clearly in 1 sentence without robotic tags."
