@@ -18,5 +18,5 @@
 - [ ] Confirmed no `.env`, API keys, tokens, `*.db`, or local logs are included in the diff.
 
 ## License & Contribution Agreement
-- [ ] I have read [`CONTRIBUTIONS.md`](CONTRIBUTIONS.md) and agree that this contribution is governed by [`LICENSE.md`](LICENSE.md).
+- [ ] I have read [`CONTRIBUTING.md`](CONTRIBUTING.md) and agree that this contribution is governed by [`LICENSE.md`](LICENSE.md).
 
