@@ -1,5 +1,5 @@
 """
-src/dashboard/chat/__init__.py
+src/dashboard.ts/chat/__init__.py
 Chat Panel Subsystem for A.Y.U. Neural Dashboard.
 """
 

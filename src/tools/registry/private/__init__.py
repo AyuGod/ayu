@@ -13,16 +13,17 @@ from __future__ import annotations
 import importlib
 import inspect
 import logging
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set
 
 from core.config import TOOLS_REGISTRY_PRIVATE_DIR as _PRIVATE_DIR
 
 logger = logging.getLogger("AYU.Tools.Registry.Private")
 
 # Registry caches
-_PRIVATE_TOOL_DEFINITIONS: List[Dict[str, Any]] = []
-_PRIVATE_TOOL_HANDLERS: Dict[str, Callable[..., Any]] = {}
+_PRIVATE_TOOL_DEFINITIONS: list[dict[str, Any]] = []
+_PRIVATE_TOOL_HANDLERS: dict[str, Callable[..., Any]] = {}
 _INITIALIZED: bool = False
 
 
@@ -33,8 +34,8 @@ def _discover_private_tools(force_reload: bool = False) -> None:
     if _INITIALIZED and not force_reload:
         return
 
-    definitions: List[Dict[str, Any]] = []
-    handlers: Dict[str, Callable[..., Any]] = {}
+    definitions: list[dict[str, Any]] = []
+    handlers: dict[str, Callable[..., Any]] = {}
 
     for file_path in _PRIVATE_DIR.glob("*.py"):
         if file_path.name.startswith("__"):
@@ -47,7 +48,7 @@ def _discover_private_tools(force_reload: bool = False) -> None:
                 importlib.reload(mod)
 
             # Discover tool definitions
-            defs: List[Dict[str, Any]] = []
+            defs: list[dict[str, Any]] = []
             if hasattr(mod, "TOOL_DEFINITIONS") and isinstance(mod.TOOL_DEFINITIONS, list):
                 defs = mod.TOOL_DEFINITIONS
             else:
@@ -57,7 +58,7 @@ def _discover_private_tools(force_reload: bool = False) -> None:
                         break
 
             # Discover executor callable
-            handler: Optional[Callable[..., Any]] = None
+            handler: Callable[..., Any] | None = None
             if hasattr(mod, "execute_tool") and callable(mod.execute_tool):
                 handler = mod.execute_tool
             else:
@@ -77,11 +78,11 @@ def _discover_private_tools(force_reload: bool = False) -> None:
 
                         def _make_wrapper(fn: Callable[..., Any], bound_name: str) -> Callable[..., Any]:
                             if inspect.iscoroutinefunction(fn):
-                                async def _async_wrap(args: Dict[str, Any], context: Optional[Dict[str, Any]] = None) -> Any:
+                                async def _async_wrap(args: dict[str, Any], context: dict[str, Any] | None = None) -> Any:
                                     return await fn(bound_name, args, context=context)
                                 return _async_wrap
 
-                            def _sync_wrap(args: Dict[str, Any], context: Optional[Dict[str, Any]] = None) -> Any:
+                            def _sync_wrap(args: dict[str, Any], context: dict[str, Any] | None = None) -> Any:
                                 return fn(bound_name, args, context=context)
                             return _sync_wrap
 
@@ -103,7 +104,7 @@ def _discover_private_tools(force_reload: bool = False) -> None:
     _INITIALIZED = True
 
 
-def get_private_tool_definitions() -> List[Dict[str, Any]]:
+def get_private_tool_definitions() -> list[dict[str, Any]]:
     """Returns all dynamically discovered private tool definitions."""
     _discover_private_tools()
     return list(_PRIVATE_TOOL_DEFINITIONS)
@@ -117,9 +118,9 @@ def is_private_tool(tool_name: str) -> bool:
 
 async def dispatch_private_tool(
     tool_name: str,
-    args: Dict[str, Any],
-    context: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    args: dict[str, Any],
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Dynamically dispatches execution to the corresponding private module handler."""
     _discover_private_tools()
     handler = _PRIVATE_TOOL_HANDLERS.get(tool_name)

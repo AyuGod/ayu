@@ -17,10 +17,11 @@ import json
 import logging
 import os
 import re
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any
 
 import numpy as np
 
@@ -59,7 +60,7 @@ _PHATIC_ONLY_WORDS: frozenset[str] = frozenset({
     "thanks", "thank", "you", "thx", "ty", "sorry", "srry", "bye", "gn", "gm",
     "good", "morning", "night", "nice", "great", "cool", "done", "noted",
     "accha", "acha", "theek", "thik", "hai", "haan", "ha", "ji", "bhai",
-    "bro", "sir", "maam", "mam", "ji", "re", "yaar", "yar", "me", "mein", "ko",
+    "bro", "sir", "maam", "mam", "re", "yaar", "yar", "me", "mein", "ko",
     "ki", "ka", "ke", "se", "to", "for", "and", "or", "the", "a", "an", "is",
 })
 
@@ -75,7 +76,7 @@ _PROMISE_PRONOUN_RE = re.compile(
     r"\b(?:karta|karti|dekhta|dekhti|bhejta|bhejti)\s+h(?:u|oon|un)\b)"
 )
 
-_POSITIVE_PROTOTYPES: Tuple[str, ...] = (
+_POSITIVE_PROTOTYPES: tuple[str, ...] = (
     "I will send or complete this work for you tomorrow or later",
     "Please send the document, report, or details by this evening",
     "Main kal ya shaam tak kaam karke bhej dunga",
@@ -84,7 +85,7 @@ _POSITIVE_PROTOTYPES: Tuple[str, ...] = (
     "Already sent the file and finished the pending task",
 )
 
-_NEGATIVE_PROTOTYPES: Tuple[str, ...] = (
+_NEGATIVE_PROTOTYPES: tuple[str, ...] = (
     "Ok please thanks sorry hi hello good night",
     "Dimag kharab mat karo raat me stop irritating me",
     "Casual banter joke laughing nothing important to do",
@@ -103,7 +104,7 @@ class ClassificationVerdict:
     used_llm: bool = False
 
 
-def _default_gemini_commitment_verifier(system_prompt: str, user_prompt: str) -> Optional[Dict[str, Any]]:
+def _default_gemini_commitment_verifier(system_prompt: str, user_prompt: str) -> dict[str, Any] | None:
     """Query Gemini Flash Lite (`gemini-3.5-flash-lite`) if an API key is configured; returns None offline."""
     api_key = ""
     for mod_name in ("src.speech.gemini", "speech.gemini"):
@@ -165,18 +166,18 @@ class DualCommitmentClassifier:
     def __init__(
         self,
         *,
-        embedder: Optional[Any] = None,
-        llm_verifier: Optional[Callable[[str, str], Optional[Dict[str, Any]]]] = None,
-        cache_path: Optional[Path] = None,
+        embedder: Any | None = None,
+        llm_verifier: Callable[[str, str], dict[str, Any] | None] | None = None,
+        cache_path: Path | None = None,
         use_default_llm: bool = True,
     ) -> None:
         self.embedder = embedder
         self.llm_verifier = llm_verifier or (_default_gemini_commitment_verifier if use_default_llm else None)
         self.cache_path = Path(cache_path) if cache_path else None
-        self._pos_vecs: Optional[np.ndarray] = None
-        self._neg_vecs: Optional[np.ndarray] = None
-        self._cache: Dict[str, Dict[str, Any]] = {}
-        self._executor: Optional[ThreadPoolExecutor] = None
+        self._pos_vecs: np.ndarray | None = None
+        self._neg_vecs: np.ndarray | None = None
+        self._cache: dict[str, dict[str, Any]] = {}
+        self._executor: ThreadPoolExecutor | None = None
         self._load_cache()
 
     def _load_cache(self) -> None:
@@ -220,7 +221,7 @@ class DualCommitmentClassifier:
             logger.debug("[CommitmentClassifier] Prototype embed failed: %s", exc)
             return False
 
-    def semantic_margin(self, text: str, vec: Optional[np.ndarray] = None) -> Optional[float]:
+    def semantic_margin(self, text: str, vec: np.ndarray | None = None) -> float | None:
         """Compute cosine similarity margin between positive and negative commitment prototypes."""
         emb = self.embedder
         if not self._ensure_prototypes() or self._pos_vecs is None or self._neg_vecs is None:
@@ -247,9 +248,9 @@ class DualCommitmentClassifier:
         text: str,
         *,
         direction: str = "outgoing",
-        lexical_hits: Optional[Dict[str, bool]] = None,
+        lexical_hits: dict[str, bool] | None = None,
         deadline_src: str = "DEFAULT",
-        vec: Optional[np.ndarray] = None,
+        vec: np.ndarray | None = None,
     ) -> ClassificationVerdict:
         """Fast Step-0 + Stage-1 structural & ONNX prototype screen (< 2ms)."""
         clean = norm(text)
@@ -380,7 +381,7 @@ class DualCommitmentClassifier:
         *,
         is_done_lexical: bool = False,
         is_defer_lexical: bool = False,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Thread-scoped reply relation check against an open commitment:
         Returns {"relation": "COMPLETED"|"DEFERRED_RESCHEDULE"|"ACKNOWLEDGED_STILL_OPEN"|"UNRELATED_TOPIC", "due_hint": str}.
@@ -397,7 +398,7 @@ class DualCommitmentClassifier:
         # Cheap word overlap + optional ONNX cosine similarity between commitment and reply
         c_tokens = {tok for tok in re.findall(r"[a-z0-9']+", norm(commitment_title)) if tok not in _PHATIC_ONLY_WORDS and len(tok) >= 3}
         overlap = len(c_tokens & set(meaningful))
-        sim: Optional[float] = None
+        sim: float | None = None
         emb = self.embedder
         if emb is not None and self._has_semantic_embedder():
             try:

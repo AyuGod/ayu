@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import abc
 import json
-import pathlib
 import logging
+import pathlib
 import threading
 import time
 from collections.abc import Callable
-from typing import cast, Any
+from typing import Any, cast
 
 import httpx
 

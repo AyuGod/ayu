@@ -6,7 +6,8 @@ Luna tool action dispatcher for Instagram actions and auto-discovery manifest.
 
 from __future__ import annotations
 
-from typing import Any, Callable, Dict, Optional
+from collections.abc import Callable
+from typing import Any
 
 from ..config import _resolve_instagram_alias, ig_log
 from ..database import get_insta_db
@@ -15,9 +16,9 @@ from .schemas import TOOL_SPEC
 
 
 def instagram_action(
-    parameters: Optional[Dict[str, Any]] = None,
+    parameters: dict[str, Any] | None = None,
     player: Any = None,
-    speak: Optional[Callable[[str], Any]] = None,
+    speak: Callable[[str], Any] | None = None,
     response: Any = None,
     session_memory: Any = None,
 ) -> str:
@@ -370,7 +371,7 @@ def instagram_action(
 instagram_mcp = instagram_action
 
 # Tool declaration for Luna action discovery
-TOOL: Dict[str, Any] = {
+TOOL: dict[str, Any] = {
     **TOOL_SPEC,
     "handler": instagram_action,
 }

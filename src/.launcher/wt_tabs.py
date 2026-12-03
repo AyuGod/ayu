@@ -12,15 +12,14 @@ import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
 
 from core.daemon_manager import (
     LOGS_DIR,
     PROJECT_ROOT,
     VENV_PYTHON,
     DaemonSpec,
-    DaemonStatus,
     ProcessManager,
     get_daemon_specs,
     resolve_cognitive_timezone,
@@ -41,12 +40,12 @@ TAB_META = {
 class WindowLauncher:
     """Orchestrates daemons across Windows Terminal tabs and windows with idempotency."""
 
-    def __init__(self, manager: Optional[ProcessManager] = None):
+    def __init__(self, manager: ProcessManager | None = None):
         self.manager = manager or ProcessManager()
         self.specs = get_daemon_specs()
         self.wt_path = self._detect_wt()
 
-    def _detect_wt(self) -> Optional[str]:
+    def _detect_wt(self) -> str | None:
         """Locate Windows Terminal (wt.exe)."""
         wt = shutil.which("wt")
         if wt:
@@ -67,7 +66,7 @@ class WindowLauncher:
         use_wt: bool = True,
         use_tabs: bool = True,
         window_name: str = "AYU",
-    ) -> Tuple[bool, str]:
+    ) -> tuple[bool, str]:
         """
         Idempotently launches a daemon according to its configured window mode.
         Returns (success: bool, message: str).
@@ -95,7 +94,7 @@ class WindowLauncher:
                 return self._launch_tab(spec, window_name=window_name)
             return self._launch_separate_window(spec, use_wt=use_wt)
 
-    def _launch_tab(self, spec: DaemonSpec, window_name: str = "AYU") -> Tuple[bool, str]:
+    def _launch_tab(self, spec: DaemonSpec, window_name: str = "AYU") -> tuple[bool, str]:
         """
         Launch daemon in a dedicated tab inside the main Windows Terminal window.
         """
@@ -141,7 +140,7 @@ class WindowLauncher:
             logger.warning("Tab launch failed for %s (%s), falling back to separate window", spec.name, e)
             return self._launch_separate_window(spec, use_wt=True)
 
-    def _launch_in_process(self, spec: DaemonSpec) -> Tuple[bool, str]:
+    def _launch_in_process(self, spec: DaemonSpec) -> tuple[bool, str]:
         """
         Launch daemon in the same terminal window as AYU (as a supervised background child).
         Logs output to .ayu/logs/<name>.log.
@@ -173,7 +172,7 @@ class WindowLauncher:
             self.manager.record_crash(spec.name, reason=str(e))
             return False, err_msg
 
-    def _launch_separate_window(self, spec: DaemonSpec, use_wt: bool = True) -> Tuple[bool, str]:
+    def _launch_separate_window(self, spec: DaemonSpec, use_wt: bool = True) -> tuple[bool, str]:
         """
         Launch daemon in a dedicated Windows Terminal window (or cmd.exe start fallback).
         """
@@ -244,7 +243,7 @@ class WindowLauncher:
         use_tabs: bool = True,
         window_name: str = "AYU",
         clean_zombies: bool = True,
-    ) -> Dict[str, Tuple[bool, str]]:
+    ) -> dict[str, tuple[bool, str]]:
         """
         Orchestrates all daemons according to specifications:
         - In tab mode (default): opens whatsapp-mcp, run_mgc, live-mic-tester as tabs in window AYU.
@@ -341,7 +340,7 @@ class WindowLauncher:
     @staticmethod
     def _format_cmd_string(
         command: Sequence[str],
-        env_vars: Optional[Dict[str, str]] = None,
+        env_vars: dict[str, str] | None = None,
     ) -> str:
         tokens = [f'"{tok}"' if " " in str(tok) else str(tok) for tok in command]
         cmd_str = " ".join(tokens)
@@ -357,8 +356,8 @@ class WindowLauncher:
         title: str,
         color: str,
         command: Sequence[str],
-        env_vars: Optional[Dict[str, str]] = None,
-    ) -> List[str]:
+        env_vars: dict[str, str] | None = None,
+    ) -> list[str]:
         cmd_str = self._format_cmd_string(command, env_vars=env_vars)
         return [
             "-d",
@@ -380,7 +379,7 @@ class WindowLauncher:
         window_name: str = "AYU-DTS",
         clean_zombies: bool = True,
         force_restart: bool = True,
-    ) -> Tuple[bool, Dict[str, str]]:
+    ) -> tuple[bool, dict[str, str]]:
         """
         Launch `run_dts.py` as the main terminal (Tab 0) alongside the 3 service tabs
         (`whatsapp-mcp`, `run_mgc`, `instagram-mcp`) simultaneously in one Windows Terminal window.
@@ -394,7 +393,7 @@ class WindowLauncher:
           continues running directly in the current terminal.
         - When `wt.exe` is unavailable: falls back to launching separate console windows.
         """
-        statuses: Dict[str, str] = {}
+        statuses: dict[str, str] = {}
 
         if force_restart:
             for name in services:
@@ -409,7 +408,7 @@ class WindowLauncher:
                 kill_orphaned=force_restart,
             )
 
-        pending_tabs: List[Tuple[str, DaemonSpec, Dict[str, str]]] = []
+        pending_tabs: list[tuple[str, DaemonSpec, dict[str, str]]] = []
         for name in services:
             spec = self.specs.get(name)
             if not spec:
@@ -433,7 +432,7 @@ class WindowLauncher:
             if not in_wt:
                 main_title, main_color = TAB_META["run_dts"]
                 main_cmd = [str(VENV_PYTHON), str(main_script), "--in-wt", *extra_args]
-                wt_args: List[str] = [
+                wt_args: list[str] = [
                     self.wt_path,
                     "-w",
                     window_name,

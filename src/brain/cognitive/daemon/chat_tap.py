@@ -23,7 +23,7 @@ import queue
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set
+from typing import Any
 
 from brain.cognitive.core.config import get_cognitive_config
 
@@ -42,7 +42,7 @@ class ICognitiveTap(abc.ABC):
         content: str,
         timestamp: float,
         channel_id: str,
-        metadata: Optional[Dict[str, Any]] = None,
+        metadata: dict[str, Any] | None = None,
     ) -> None:
         """Processes an incoming external message through cognitive attention and memory."""
         pass
@@ -56,13 +56,13 @@ class ICognitiveTap(abc.ABC):
         content: str,
         timestamp: float,
         channel_id: str,
-        metadata: Optional[Dict[str, Any]] = None,
-    ) -> List[str]:
+        metadata: dict[str, Any] | None = None,
+    ) -> list[str]:
         """Intercepts outgoing messages by the operator to auto-resolve matching open situations."""
         pass
 
     @abc.abstractmethod
-    def get_prompt_context(self, query: str, active_entities: Optional[Set[str]] = None) -> Optional[str]:
+    def get_prompt_context(self, query: str, active_entities: set[str] | None = None) -> str | None:
         """Retrieves associative cognitive context (episodic, semantic, graph) for LLM prompts."""
         pass
 
@@ -74,9 +74,9 @@ class ICognitiveTap(abc.ABC):
     def get_contact_history(
         self,
         channel_id: str,
-        platform: Optional[str] = None,
+        platform: str | None = None,
         limit: int = 20,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """Provides access to historical chat turns from messages.db when processing."""
         return []
 
@@ -95,7 +95,7 @@ class NullCognitiveTap(ICognitiveTap):
         content: str,
         timestamp: float,
         channel_id: str,
-        metadata: Optional[Dict[str, Any]] = None,
+        metadata: dict[str, Any] | None = None,
     ) -> None:
         pass
 
@@ -107,11 +107,11 @@ class NullCognitiveTap(ICognitiveTap):
         content: str,
         timestamp: float,
         channel_id: str,
-        metadata: Optional[Dict[str, Any]] = None,
-    ) -> List[str]:
+        metadata: dict[str, Any] | None = None,
+    ) -> list[str]:
         return []
 
-    def get_prompt_context(self, query: str, active_entities: Optional[Set[str]] = None) -> Optional[str]:
+    def get_prompt_context(self, query: str, active_entities: set[str] | None = None) -> str | None:
         return None
 
     def is_active(self) -> bool:
@@ -124,14 +124,15 @@ class ActiveCognitiveTap(ICognitiveTap):
     Runs a dedicated background daemon worker thread consuming the ingress queue.
     """
 
-    def __init__(self, db_path: Optional[str] = None):
+    def __init__(self, db_path: str | None = None):
         cfg = get_cognitive_config()
         self._db_path = db_path or str(cfg.db_path or ":memory:")
-        self._engine: Optional[Any] = None
-        self._adapter: Optional[Any] = None
+        self._engine: Any | None = None
+        self._adapter: Any | None = None
         self._queue: queue.Queue = queue.Queue(maxsize=500)
         self._running = False
-        self._worker_thread: Optional[threading.Thread] = None
+        self._worker_thread: threading.Thread | None = None
+        self._burst_buffers: dict[tuple[str, str, str], dict[str, Any]] = {}
 
         self._init_engine()
         self._start_worker()
@@ -161,20 +162,72 @@ class ActiveCognitiveTap(ICognitiveTap):
         self._worker_thread.start()
 
     def _worker_loop(self) -> None:
-        """Dedicated background ingestion loop."""
+        """Dedicated background ingestion loop with per-sender burst coalescing."""
         while self._running:
             try:
                 item = self._queue.get(timeout=0.5)
                 if item is None:
+                    self._flush_due_bursts(force_all=True)
                     break
-                self._digest_incoming_item(item)
+                self._enqueue_burst_item(item)
                 self._queue.task_done()
+                self._flush_due_bursts(force_all=False)
             except queue.Empty:
+                self._flush_due_bursts(force_all=False)
                 continue
             except Exception as e:
                 logger.debug("[ActiveCognitiveTap] Ingress worker loop exception: %s", e)
 
-    def _digest_incoming_item(self, item: Dict[str, Any]) -> None:
+    def _enqueue_burst_item(self, item: dict[str, Any]) -> None:
+        cfg = get_cognitive_config()
+        plat = str(item.get("platform", "chat")).lower().strip()
+        channel_id = str(item.get("channel_id") or "")
+        sender = str(item.get("sender") or "unknown")
+        key = (plat, channel_id, sender)
+        now_wall = time.monotonic()
+
+        if cfg.burst_debounce_sec <= 0.0:
+            self._digest_incoming_item(item, burst_count=1)
+            return
+
+        buf = self._burst_buffers.get(key)
+        if buf is None:
+            buf = {"first_wall": now_wall, "last_wall": now_wall, "items": [item]}
+            self._burst_buffers[key] = buf
+        else:
+            buf["last_wall"] = now_wall
+            buf["items"].append(item)
+
+        if len(buf["items"]) >= max(1, int(cfg.burst_max_messages)):
+            self._burst_buffers.pop(key, None)
+            self._flush_burst_group(buf["items"])
+
+    def _flush_due_bursts(self, *, force_all: bool = False) -> None:
+        if not self._burst_buffers:
+            return
+        cfg = get_cognitive_config()
+        now_wall = time.monotonic()
+        due_keys = [
+            key
+            for key, buf in self._burst_buffers.items()
+            if force_all
+            or (now_wall - buf["last_wall"]) >= cfg.burst_debounce_sec
+            or (now_wall - buf["first_wall"]) >= cfg.burst_max_wait_sec
+        ]
+        for key in due_keys:
+            buf = self._burst_buffers.pop(key, None)
+            if buf and buf.get("items"):
+                self._flush_burst_group(buf["items"])
+
+    def _flush_burst_group(self, items: list[dict[str, Any]]) -> None:
+        if len(items) == 1:
+            self._digest_incoming_item(items[0], burst_count=1)
+            return
+        merged = dict(items[-1])
+        merged["content"] = "\n".join(str(it.get("content") or "").strip() for it in items if str(it.get("content") or "").strip())
+        self._digest_incoming_item(merged, burst_count=len(items))
+
+    def _digest_incoming_item(self, item: dict[str, Any], *, burst_count: int = 1) -> None:
         """Feeds an incoming event into the cognitive engine pipeline."""
         if not self._engine:
             return
@@ -195,6 +248,7 @@ class ActiveCognitiveTap(ICognitiveTap):
                     "channel_id": channel_id,
                     "preview": (item.get("content") or "")[:60],
                     "trust": trust,
+                    "burst_count": burst_count,
                 })
             except Exception:
                 pass
@@ -209,6 +263,7 @@ class ActiveCognitiveTap(ICognitiveTap):
                 source_trust=trust,
                 thread_id=channel_id,
                 channel_id=channel_id,
+                burst_count=burst_count,
             )
         except Exception as e:
             logger.debug("[ActiveCognitiveTap] Error digesting message in cognitive engine: %s", e)
@@ -221,7 +276,7 @@ class ActiveCognitiveTap(ICognitiveTap):
         content: str,
         timestamp: float,
         channel_id: str,
-        metadata: Optional[Dict[str, Any]] = None,
+        metadata: dict[str, Any] | None = None,
     ) -> None:
         """Non-blocking queue enqueue (<0.05ms) for incoming turns."""
         if not self._running:
@@ -249,8 +304,8 @@ class ActiveCognitiveTap(ICognitiveTap):
         content: str,
         timestamp: float,
         channel_id: str,
-        metadata: Optional[Dict[str, Any]] = None,
-    ) -> List[str]:
+        metadata: dict[str, Any] | None = None,
+    ) -> list[str]:
         """
         Synchronously intercepts outgoing operator messages to auto-resolve matching situations.
         """
@@ -285,7 +340,7 @@ class ActiveCognitiveTap(ICognitiveTap):
             logger.debug("[ActiveCognitiveTap] Error in outgoing action resolution: %s", e)
             return []
 
-    def get_prompt_context(self, query: str, active_entities: Optional[Set[str]] = None) -> Optional[str]:
+    def get_prompt_context(self, query: str, active_entities: set[str] | None = None) -> str | None:
         """Retrieves rich associative memory context for prompt formulation."""
         if not self._engine or not hasattr(self._engine, "retriever"):
             return None
@@ -307,9 +362,9 @@ class ActiveCognitiveTap(ICognitiveTap):
     def get_contact_history(
         self,
         channel_id: str,
-        platform: Optional[str] = None,
+        platform: str | None = None,
         limit: int = 20,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """Provides access to historical chat turns from messages.db when cognitive needs past turns."""
         try:
             from mgc.messages_db import get_messages_db
@@ -336,12 +391,12 @@ class ActiveCognitiveTap(ICognitiveTap):
 # Semantic daemon alias
 ChatIngressDaemon = ActiveCognitiveTap
 
-_TAP_INSTANCE: Optional[ICognitiveTap] = None
+_TAP_INSTANCE: ICognitiveTap | None = None
 _TAP_LOCK = threading.Lock()
 
 
 def get_cognitive_tap(
-    db_path: Optional[str] = None,
+    db_path: str | None = None,
     force_refresh: bool = False,
 ) -> ICognitiveTap:
     """

@@ -8,7 +8,7 @@ Decoupled, modular, and non-blocking.
 import importlib
 from typing import Any, Dict, Tuple
 
-_LAZY_EXPORTS: Dict[str, Tuple[str, str]] = {
+_LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     "CognitiveAdapter": ("brain.cognitive.adapter", "CognitiveAdapter"),
     "ToolAuthorization": ("brain.cognitive.adapter", "ToolAuthorization"),
     "CognitiveConfig": ("brain.cognitive.core.config", "CognitiveConfig"),
@@ -77,8 +77,8 @@ _LAZY_EXPORTS: Dict[str, Tuple[str, str]] = {
     "Proposal": ("brain.cognitive.arbitration.workspace", "Proposal"),
     "TimingArbiter": ("brain.cognitive.arbitration.timing", "TimingArbiter"),
     "TimingDecision": ("brain.cognitive.arbitration.timing", "TimingDecision"),
-    "ActionGate": ("brain.cognitive.execution.action_gate", "ActionGate"),
-    "AutonomyLevel": ("brain.cognitive.execution.action_gate", "AutonomyLevel"),
+    "ActionGate": ("brain.cognitive.security.action_gate", "ActionGate"),
+    "AutonomyLevel": ("brain.cognitive.security.action_gate", "AutonomyLevel"),
     "ValueOfComputationRouter": ("brain.cognitive.execution.tier_router", "ValueOfComputationRouter"),
     "ConformalActionGate": ("brain.cognitive.execution.tier_router", "ConformalActionGate"),
     "DeliberationSelfCheck": ("brain.cognitive.execution.self_check", "DeliberationSelfCheck"),

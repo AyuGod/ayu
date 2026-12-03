@@ -15,7 +15,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set
+from typing import Any
 
 try:
     from core.user_paths import get_user_data_dir  # type: ignore[import-not-found,import-untyped]
@@ -30,21 +30,23 @@ logger = logging.getLogger("Luna.InstagramMCP")
 
 
 from core.config import (
-    INSTA_BROWSER_PROFILE_DIR as BROWSER_PROFILE_DIR,
     INSTA_CACHE_DIR,
     INSTA_CONFIG_DIR,
-    INSTA_DB_PATH,
+)
+from core.config import (
     INSTA_LOG_PATH as LOG_PATH,
-    INSTA_SESSION_PATH as SESSION_PATH,
+)
+from core.config import (
     INSTA_STORY_CACHE_PATH as STORY_CACHE_PATH,
+)
+from core.config import (
     PROJECT_ROOT as BASE_DIR,
-    ROOT_INSTA_DB_PATH,
 )
 
 INSTA_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 CACHE_INS_DIR: Path = INSTA_CACHE_DIR
 
-UNIFIED_CONFIG_CANDIDATES: List[Path] = [
+UNIFIED_CONFIG_CANDIDATES: list[Path] = [
     INSTA_CONFIG_DIR / "insta.json",
     INSTA_CACHE_DIR / "insta.json",
     BASE_DIR / ".config" / "config" / "insta.json",
@@ -55,7 +57,7 @@ UNIFIED_CONFIG_CANDIDATES: List[Path] = [
     Path(os.getenv("LOCALAPPDATA", "")) / "AYU" / "config" / "insta.json",
 ]
 
-DEFAULT_UNIFIED_CONFIG: Dict[str, Any] = {
+DEFAULT_UNIFIED_CONFIG: dict[str, Any] = {
     "instagram_username": "",
     "instagram_phone_number": "",
     "instagram_email": "",
@@ -121,17 +123,17 @@ def ig_log(msg: str) -> None:
         pass
 
 
-def load_unified_config() -> Dict[str, Any]:
+def load_unified_config() -> dict[str, Any]:
     """
     Loads the unified configuration from `insta.json`.
     Merges across candidate paths if needed and guarantees default keys exist.
     """
     with _config_lock:
-        merged: Dict[str, Any] = json.loads(json.dumps(DEFAULT_UNIFIED_CONFIG))
+        merged: dict[str, Any] = json.loads(json.dumps(DEFAULT_UNIFIED_CONFIG))
         active_path = _find_config_path()
         if active_path.exists():
             try:
-                with open(active_path, "r", encoding="utf-8") as f:
+                with open(active_path, encoding="utf-8") as f:
                     raw = json.load(f)
                 if isinstance(raw, dict):
                     merged.update(raw)
@@ -149,7 +151,7 @@ def load_unified_config() -> Dict[str, Any]:
             or merged.get("handles")
             or []
         )
-        normalized_users: List[str] = []
+        normalized_users: list[str] = []
         if isinstance(raw_users, list):
             for u in raw_users:
                 clean = str(u).lstrip("@").strip().lower()
@@ -163,7 +165,7 @@ def load_unified_config() -> Dict[str, Any]:
         return merged
 
 
-def save_unified_config(updates: Dict[str, Any]) -> Path:
+def save_unified_config(updates: dict[str, Any]) -> Path:
     """
     Atomically updates and persists keys into the canonical `insta.json` file.
     """
@@ -199,12 +201,12 @@ def save_unified_config(updates: Dict[str, Any]) -> Path:
         return target_path
 
 
-def _load_watched_story_users() -> List[str]:
+def _load_watched_story_users() -> list[str]:
     cfg = load_unified_config()
     return list(cfg.get("allowed_users", []))
 
 
-def _save_watched_story_users(users: List[str]) -> None:
+def _save_watched_story_users(users: list[str]) -> None:
     clean = sorted(
         list({str(u).lstrip("@").strip().lower() for u in users if str(u).strip()})
     )
@@ -227,12 +229,12 @@ def _resolve_instagram_alias(receiver: str) -> str:
         return clean
 
     cfg = load_unified_config()
-    allowed_users: List[str] = [
+    allowed_users: list[str] = [
         str(u).lstrip("@").strip().lower()
         for u in cfg.get("allowed_users", [])
         if str(u).strip()
     ]
-    aliases: Dict[str, str] = {}
+    aliases: dict[str, str] = {}
     raw_aliases = cfg.get("aliases", {})
     if isinstance(raw_aliases, dict):
         for k, v in raw_aliases.items():
@@ -272,10 +274,10 @@ def _resolve_instagram_alias(receiver: str) -> str:
     return str(receiver).lstrip("@").strip()
 
 
-def _load_seen_stories() -> Dict[str, List[str]]:
+def _load_seen_stories() -> dict[str, list[str]]:
     try:
         if STORY_CACHE_PATH.exists():
-            with open(STORY_CACHE_PATH, "r", encoding="utf-8") as f:
+            with open(STORY_CACHE_PATH, encoding="utf-8") as f:
                 data = json.load(f)
             if isinstance(data, dict):
                 return data
@@ -284,7 +286,7 @@ def _load_seen_stories() -> Dict[str, List[str]]:
     return {}
 
 
-def _save_seen_stories(cache: Dict[str, List[str]]) -> None:
+def _save_seen_stories(cache: dict[str, list[str]]) -> None:
     try:
         STORY_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
         with open(STORY_CACHE_PATH, "w", encoding="utf-8") as f:

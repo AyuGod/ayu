@@ -23,8 +23,9 @@ import threading
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 from zoneinfo import ZoneInfo
+
 
 def _resolve_default_log_path() -> Path:
     env_path = os.environ.get("AYU_COGNITIVE_LOG_PATH", "").strip()
@@ -38,12 +39,12 @@ def _resolve_default_log_path() -> Path:
 class CognitiveWatcher:
     """Thread-safe, append-only JSONL logger with immediate flushing for live tailing."""
 
-    def __init__(self, log_path: Optional[str | Path] = None):
+    def __init__(self, log_path: str | Path | None = None):
         self.path = Path(log_path) if log_path else _resolve_default_log_path()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
 
-    def log(self, event_type: str, data: Dict[str, Any], level: str = "INFO") -> None:
+    def log(self, event_type: str, data: dict[str, Any], level: str = "INFO") -> None:
         """Appends a structured JSON object to cognitive.jsonl with timestamp and flush."""
         now_ts = time.time()
         try:
@@ -72,14 +73,14 @@ class CognitiveWatcher:
                 # Never crash the host engine on logger I/O failures
                 sys.stderr.write(f"[CognitiveWatcher] Write failed: {e}\n")
 
-    def tail(self, n: int = 20) -> List[Dict[str, Any]]:
+    def tail(self, n: int = 20) -> list[dict[str, Any]]:
         """Reads the last N events from cognitive.jsonl."""
         if not self.path.exists():
             return []
-        lines: List[str] = []
+        lines: list[str] = []
         with self._lock:
             try:
-                with open(self.path, "r", encoding="utf-8", errors="ignore") as fh:
+                with open(self.path, encoding="utf-8", errors="ignore") as fh:
                     lines = fh.readlines()
             except Exception:
                 return []
@@ -110,7 +111,7 @@ class CognitiveWatcher:
                 if self.path.exists():
                     current_size = self.path.stat().st_size
                     if current_size > last_pos:
-                        with open(self.path, "r", encoding="utf-8", errors="ignore") as fh:
+                        with open(self.path, encoding="utf-8", errors="ignore") as fh:
                             fh.seek(last_pos)
                             for line in fh:
                                 line = line.strip()
@@ -133,11 +134,11 @@ class CognitiveWatcher:
 
 
 # Singleton instance
-_GLOBAL_WATCHER: Optional[CognitiveWatcher] = None
+_GLOBAL_WATCHER: CognitiveWatcher | None = None
 _WATCHER_LOCK = threading.Lock()
 
 
-def get_cognitive_watcher(log_path: Optional[str | Path] = None) -> CognitiveWatcher:
+def get_cognitive_watcher(log_path: str | Path | None = None) -> CognitiveWatcher:
     """Returns singleton instance of CognitiveWatcher."""
     global _GLOBAL_WATCHER
     with _WATCHER_LOCK:

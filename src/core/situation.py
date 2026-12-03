@@ -8,9 +8,9 @@ and `ProactiveCoordinator` for `AyuCognitiveBridge`, `LiveSessionEngine`, and `D
 
 from __future__ import annotations
 
-from pathlib import Path
 import threading
-from typing import Any, Optional
+from pathlib import Path
+from typing import Any
 
 from brain.awareness.proactive import (
     ProactiveAdapter,
@@ -20,16 +20,16 @@ from brain.awareness.proactive import (
 )
 
 _SITUATION_LOCK = threading.RLock()
-_PROACTIVE_ADAPTER: Optional[ProactiveAdapter] = None
+_PROACTIVE_ADAPTER: ProactiveAdapter | None = None
 
 
 def get_proactive_adapter(
     *,
-    cognitive_adapter: Optional[Any] = None,
+    cognitive_adapter: Any | None = None,
     allow_network_env: bool = True,
-    persist_telemetry: Optional[bool] = None,
-    state_file: Optional[Path] = None,
-    events_log: Optional[Path] = None,
+    persist_telemetry: bool | None = None,
+    state_file: Path | None = None,
+    events_log: Path | None = None,
 ) -> ProactiveAdapter:
     """Return the process-wide plug-and-play `ProactiveAdapter` singleton."""
     global _PROACTIVE_ADAPTER
@@ -55,7 +55,7 @@ def get_situation_engine() -> SituationEngine:
 
 def get_proactive_coordinator(
     *,
-    cognitive_adapter: Optional[Any] = None,
+    cognitive_adapter: Any | None = None,
     allow_network_env: bool = True,
 ) -> ProactiveCoordinator:
     """Return the live `ProactiveCoordinator` owned by the `ProactiveAdapter`."""

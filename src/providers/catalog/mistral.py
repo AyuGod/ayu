@@ -6,8 +6,6 @@ Provides direct access to Mistral AI models (mistral-large-latest, codestral-lat
 
 from __future__ import annotations
 
-from typing import List, Optional
-
 from providers.base import OpenAICompatibleProvider
 
 
@@ -17,8 +15,8 @@ class MistralProvider(OpenAICompatibleProvider):
     def __init__(
         self,
         base_url: str = "https://api.mistral.ai/v1",
-        default_models: Optional[List[str]] = None,
-        escalation_models: Optional[List[str]] = None,
+        default_models: list[str] | None = None,
+        escalation_models: list[str] | None = None,
     ) -> None:
         models = default_models or [
             "mistral-large-latest",

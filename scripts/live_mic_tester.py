@@ -24,13 +24,14 @@ Key Capabilities:
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime
 import logging
 import os
-from pathlib import Path
 import sys
 import threading
-from typing import Any, Callable, Dict, Optional, Sequence, Tuple
+from collections.abc import Callable, Sequence
+from datetime import datetime
+from pathlib import Path
+from typing import Any
 
 # Ensure project root is on sys.path so src.core.config can be imported
 _ROOT = Path(__file__).resolve().parent.parent
@@ -39,7 +40,7 @@ if str(_ROOT) not in sys.path:
 
 from PySide6 import QtCore, QtGui
 from PySide6.QtCore import QObject, Qt, QThread, QTimer, Signal
-from PySide6.QtGui import QColor, QPainter, QLinearGradient, QPen
+from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -60,6 +61,7 @@ from PySide6.QtWidgets import (
 )
 
 try:
+    from speech import audio_devices
     from speech.frontend_engine import (
         DEFAULT_ASSISTANT_VOICE,
         LIVE_MODEL,
@@ -70,7 +72,6 @@ try:
         fetch_active_tool_declarations,
         resolve_gemini_api_key,
     )
-    from speech import audio_devices
 except ImportError:
     from src.speech.frontend_engine import (
         DEFAULT_ASSISTANT_VOICE,
@@ -101,7 +102,7 @@ except ImportError:
 class Face3DPlaceholder(QFrame):
     """Fallback visualizer used when 3D WebEngine or face dependencies are unavailable."""
 
-    def __init__(self, parent: Optional[QWidget] = None) -> None:
+    def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setMinimumSize(280, 260)
         self.setObjectName("CardFrame")
@@ -131,7 +132,7 @@ class Face3DPlaceholder(QFrame):
         self._width = width
         self.update()
 
-    def push_visemes(self, frames: Sequence[Tuple[float, float, float]], hop: float, at: float) -> None:
+    def push_visemes(self, frames: Sequence[tuple[float, float, float]], hop: float, at: float) -> None:
         if frames:
             self._audio_level = frames[0][0]
             self._openness = frames[0][1]
@@ -238,7 +239,7 @@ class QtSessionUIAdapter(QObject):
     def update_mouth(self, openness: float, width: float) -> None:
         self.mouth_updated.emit(float(openness), float(width))
 
-    def push_visemes(self, frames: Sequence[Tuple[float, float, float]], hop: float, at: float) -> None:
+    def push_visemes(self, frames: Sequence[tuple[float, float, float]], hop: float, at: float) -> None:
         self.visemes_pushed.emit(list(frames), float(hop), float(at))
 
     def feed_text(self, text: str) -> None:
@@ -274,8 +275,8 @@ class EngineWorkerThread(QThread):
         adapter: QtSessionUIAdapter,
         voice: str = DEFAULT_ASSISTANT_VOICE,
         model: str = LIVE_MODEL,
-        input_device: Optional[str] = None,
-        output_device: Optional[str] = None,
+        input_device: str | None = None,
+        output_device: str | None = None,
         assume_headphones: bool = False,
         ptt_enabled: bool = False,
     ) -> None:
@@ -288,8 +289,8 @@ class EngineWorkerThread(QThread):
         self.assume_headphones = assume_headphones
         self.ptt_enabled = ptt_enabled
 
-        self.engine: Optional[LiveSessionEngine] = None
-        self._loop: Optional[asyncio.AbstractEventLoop] = None
+        self.engine: LiveSessionEngine | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
 
     def run(self) -> None:
         """Entry point executing the asyncio event loop."""
@@ -390,7 +391,7 @@ class EngineWorkerThread(QThread):
             self.engine._active_voice = new_voice
             self.engine.handle_voice_configuration_change()
 
-    def set_audio_device(self, direction: str, device_name: Optional[str]) -> None:
+    def set_audio_device(self, direction: str, device_name: str | None) -> None:
         """Updates active audio hardware device and re-initializes endpoints."""
         if direction == "input":
             self.input_device = device_name
@@ -421,7 +422,7 @@ class EngineWorkerThread(QThread):
         if self.engine is not None:
             self.engine._vision_cam_active = active
 
-    def get_telemetry_metrics(self) -> Dict[str, Any]:
+    def get_telemetry_metrics(self) -> dict[str, Any]:
         """Collects engine health, buffer metrics, and tuning parameters."""
         if self.engine is None:
             return {}
@@ -447,7 +448,7 @@ class EngineWorkerThread(QThread):
 class AudioVUMeter(QFrame):
     """Hardware graphical audio level VU meter with smooth decibel gradient decay."""
 
-    def __init__(self, parent: Optional[QWidget] = None) -> None:
+    def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setMinimumHeight(24)
         self.setFixedHeight(24)
@@ -499,7 +500,7 @@ class AudioVUMeter(QFrame):
 class VisemeApertureWidget(QFrame):
     """Visualizes real-time mouth openness and horizontal phonetic spread."""
 
-    def __init__(self, parent: Optional[QWidget] = None) -> None:
+    def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setFixedSize(140, 70)
         self.setStyleSheet("background-color: #0b111e; border: 1px solid #1e293b; border-radius: 8px;")
@@ -538,7 +539,7 @@ class LiveMicTesterWindow(QMainWindow):
         self.setMinimumSize(980, 680)
 
         self.adapter = QtSessionUIAdapter()
-        self.worker_thread: Optional[EngineWorkerThread] = None
+        self.worker_thread: EngineWorkerThread | None = None
         self.face_widget: Any = None
 
         self._active_tools_count: int = 0

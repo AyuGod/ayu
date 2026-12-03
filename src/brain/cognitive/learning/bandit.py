@@ -26,8 +26,9 @@ import logging
 import math
 import sqlite3
 import threading
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any
 
 import numpy as np
 
@@ -64,13 +65,13 @@ class BanditDecision:
     confidence_bound: float
     ucb_score: float
     propensity: float                          # P(arm | context) for Doubly Robust OPE
-    all_scores: Dict[str, float] = field(default_factory=dict)
-    all_propensities: Dict[str, float] = field(default_factory=dict)
+    all_scores: dict[str, float] = field(default_factory=dict)
+    all_propensities: dict[str, float] = field(default_factory=dict)
     is_exploratory: bool = False
     context_dim: int = 0
     timestamp: float = 0.0
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "arm": self.arm,
             "expected_reward": round(self.expected_reward, 4),
@@ -104,7 +105,7 @@ class LinUCBArmModel:
         self.n_updates = 0
         self._dirty_inv = False
 
-    def predict(self, x: np.ndarray, alpha: float) -> Tuple[float, float, float]:
+    def predict(self, x: np.ndarray, alpha: float) -> tuple[float, float, float]:
         """
         Computes expected reward, confidence width, and UCB score for context vector x.
         Returns: (expected_mean, confidence_width, ucb_score)
@@ -163,7 +164,7 @@ class ContextualLinUCBBandit:
 
     def __init__(
         self,
-        arms: Optional[Sequence[str]] = None,
+        arms: Sequence[str] | None = None,
         context_dim: int = 8,
         alpha_ucb: float = 0.50,
         epsilon_explore: float = 0.05,
@@ -176,7 +177,7 @@ class ContextualLinUCBBandit:
         self._lock = threading.RLock()
 
         arm_names = list(arms) if arms else DEFAULT_DELAY_ARMS
-        self.arms: Dict[str, LinUCBArmModel] = {
+        self.arms: dict[str, LinUCBArmModel] = {
             name: LinUCBArmModel(name, dimension=self.context_dim, lambda_ridge=self.lambda_ridge)
             for name in arm_names
         }
@@ -201,8 +202,8 @@ class ContextualLinUCBBandit:
         self,
         context: Sequence[float],
         is_critical: bool = False,
-        eligible_arms: Optional[Sequence[str]] = None,
-        exploration_override: Optional[bool] = None,
+        eligible_arms: Sequence[str] | None = None,
+        exploration_override: bool | None = None,
     ) -> BanditDecision:
         """
         Selects the optimal arm using LinUCB, returning selection and propensity.
@@ -235,9 +236,9 @@ class ContextualLinUCBBandit:
                 )
 
             # Score each eligible arm
-            scores: Dict[str, float] = {}
-            means: Dict[str, float] = {}
-            widths: Dict[str, float] = {}
+            scores: dict[str, float] = {}
+            means: dict[str, float] = {}
+            widths: dict[str, float] = {}
 
             for arm_name in candidates:
                 arm_model = self.arms[arm_name]
@@ -254,7 +255,7 @@ class ContextualLinUCBBandit:
             # pi(other) = eps / |A|
             K = len(candidates)
             eps = self.epsilon_explore if exploration_override is None else (0.1 if exploration_override else 0.0)
-            propensities: Dict[str, float] = {}
+            propensities: dict[str, float] = {}
             for a in candidates:
                 if a == best_arm:
                     propensities[a] = (1.0 - eps) + (eps / K)
@@ -372,10 +373,10 @@ class ThompsonActionBandit:
         self.prior_alpha = prior_alpha
         self.prior_beta = prior_beta
         # State: dict of (intent, action) -> [alpha, beta]
-        self.posteriors: Dict[Tuple[str, str], List[float]] = {}
+        self.posteriors: dict[tuple[str, str], list[float]] = {}
         self._lock = threading.RLock()
 
-    def _get_counts(self, intent: str, action: str) -> List[float]:
+    def _get_counts(self, intent: str, action: str) -> list[float]:
         key = (intent.lower().strip(), action.lower().strip())
         if key not in self.posteriors:
             self.posteriors[key] = [self.prior_alpha, self.prior_beta]
@@ -415,14 +416,14 @@ class ThompsonActionBandit:
             counts[0] += success
             counts[1] += failure
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         with self._lock:
             return {
                 f"{k[0]}::{k[1]}": {"alpha": round(v[0], 2), "beta": round(v[1], 2), "mean": round(v[0]/(v[0]+v[1]), 3)}
                 for k, v in self.posteriors.items()
             }
 
-    def load_from_dict(self, data: Dict[str, Any]):
+    def load_from_dict(self, data: dict[str, Any]):
         with self._lock:
             for compound_key, counts in data.items():
                 if "::" in compound_key:

@@ -20,7 +20,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any
 
 from brain.cognitive.core.config import get_cognitive_config
 
@@ -50,10 +50,10 @@ class UnmappedAppPayload:
     company: str = ""
     detected_category: str = "GENERAL"
     detected_confidence: float = 0.0
-    available_categories: List[str] = field(default_factory=list)
+    available_categories: list[str] = field(default_factory=list)
     timestamp: float = field(default_factory=time.time)
 
-    def to_json_dict(self) -> Dict[str, Any]:
+    def to_json_dict(self) -> dict[str, Any]:
         return {
             "event": "UNMAPPED_APP_DETECTED",
             "process_name": self.process_name,
@@ -76,13 +76,13 @@ class LLMMapDecision:
     target_field: str = "keyword_category_map"
     key: str = ""
     value: str = ""
-    suggested_concepts: List[str] = field(default_factory=list)
-    suggested_extensions: List[str] = field(default_factory=list)
+    suggested_concepts: list[str] = field(default_factory=list)
+    suggested_extensions: list[str] = field(default_factory=list)
     reasoning: str = ""
     provider: str = "gemini"
 
 
-def is_outside_map(profile_dict: Dict[str, Any], app_map: Dict[str, Any]) -> bool:
+def is_outside_map(profile_dict: dict[str, Any], app_map: dict[str, Any]) -> bool:
     """
     Evaluates whether a profiled application or window is outside the current app.map.
     Criteria:
@@ -120,7 +120,7 @@ def is_outside_map(profile_dict: Dict[str, Any], app_map: Dict[str, Any]) -> boo
     return False
 
 
-def build_unmapped_payload(profile_dict: Dict[str, Any], app_map: Dict[str, Any]) -> UnmappedAppPayload:
+def build_unmapped_payload(profile_dict: dict[str, Any], app_map: dict[str, Any]) -> UnmappedAppPayload:
     """Constructs a compact JSON payload from an unmapped application profile."""
     categories = list(app_map.get("categories", {}).keys())
     return UnmappedAppPayload(
@@ -147,9 +147,9 @@ CANDIDATE_MODELS = [
 
 def query_gemini_for_map_decision(
     payload: UnmappedAppPayload,
-    api_key: Optional[str] = None,
-    model_name: Optional[str] = None,
-) -> Optional[LLMMapDecision]:
+    api_key: str | None = None,
+    model_name: str | None = None,
+) -> LLMMapDecision | None:
     """
     Queries Gemini using the official google-genai SDK to classify the unknown
     application and decide exact mutations for app.map.
@@ -274,8 +274,8 @@ _DEFAULT_APP_MAP_PATH: Path = Path(__file__).resolve().parent / "app.map"
 
 def apply_decision_to_app_map(
     decision: LLMMapDecision,
-    app_map_path: Optional[Path] = None,
-) -> Tuple[bool, List[str]]:
+    app_map_path: Path | None = None,
+) -> tuple[bool, list[str]]:
     """
     Safely mutates `app.map` on disk using the LLM's structured decision.
     Adds key to keyword_category_map and appends unique concepts/extensions.
@@ -287,7 +287,7 @@ def apply_decision_to_app_map(
         logger.error("[MapEvolution] Target app.map not found at %s", target_path)
         return False, []
 
-    changes: List[str] = []
+    changes: list[str] = []
 
     try:
         raw_text = target_path.read_text(encoding="utf-8")
@@ -316,7 +316,7 @@ def apply_decision_to_app_map(
         # 2. Append concepts under category
         cat_data = map_data.get("categories", {}).get(decision.category)
         if cat_data is not None:
-            existing_concepts: List[str] = cat_data.setdefault("concepts", [])
+            existing_concepts: list[str] = cat_data.setdefault("concepts", [])
             concept_set = {c.lower() for c in existing_concepts}
             added_concepts = []
             for sc in decision.suggested_concepts:
@@ -336,7 +336,7 @@ def apply_decision_to_app_map(
                 (k for k in fe.keys() if k.lower() == decision.category.lower()),
                 decision.category.lower(),
             )
-            existing_exts: List[str] = fe.setdefault(cat_key, [])
+            existing_exts: list[str] = fe.setdefault(cat_key, [])
             ext_set = {e.lower() for e in existing_exts}
             added_exts = []
             for ext in decision.suggested_extensions:
@@ -372,9 +372,9 @@ def apply_decision_to_app_map(
 def log_map_evolution_event(
     payload: UnmappedAppPayload,
     decision: LLMMapDecision,
-    changes_made: List[str],
-    log_file: Optional[Path] = None,
-    jsonl_file: Optional[Path] = None,
+    changes_made: list[str],
+    log_file: Path | None = None,
+    jsonl_file: Path | None = None,
 ) -> None:
     """
     Writes a persistent human-readable audit record and machine-readable JSONL entry.
@@ -455,16 +455,16 @@ class MapEvolutionWorker:
 
     def __init__(
         self,
-        app_map_path: Optional[Path] = None,
+        app_map_path: Path | None = None,
         poll_interval_s: float = 1.0,
     ):
         self.app_map_path: Path = app_map_path if app_map_path is not None else _DEFAULT_APP_MAP_PATH
         self.poll_interval = poll_interval_s
         self._queue: queue.Queue[UnmappedAppPayload] = queue.Queue(maxsize=100)
-        self._seen_processes: Set[str] = set()
+        self._seen_processes: set[str] = set()
         self._lock = threading.Lock()
         self._running = False
-        self._thread: Optional[threading.Thread] = None
+        self._thread: threading.Thread | None = None
 
     def start(self) -> None:
         """Starts the background evolution worker thread."""
@@ -489,7 +489,7 @@ class MapEvolutionWorker:
         self._thread = None
         logger.info("[MapEvolution] Worker stopped.")
 
-    def submit_unmapped_app(self, profile_dict: Dict[str, Any], app_map: Dict[str, Any]) -> bool:
+    def submit_unmapped_app(self, profile_dict: dict[str, Any], app_map: dict[str, Any]) -> bool:
         """
         Thread-safe ingestion endpoint. Checks if the app is outside the map and
         submits it to the queue if not already evaluated in this session.
@@ -516,7 +516,7 @@ class MapEvolutionWorker:
             logger.warning("[MapEvolution] Queue full; dropped unmapped app: %s", proc)
             return False
 
-    def process_sync(self, payload: UnmappedAppPayload) -> Tuple[bool, Optional[LLMMapDecision], List[str]]:
+    def process_sync(self, payload: UnmappedAppPayload) -> tuple[bool, LLMMapDecision | None, list[str]]:
         """
         Synchronous execution pipeline for testing or immediate evaluation.
         """
@@ -547,7 +547,7 @@ class MapEvolutionWorker:
 
 
 # Global singleton worker instance
-_WORKER_INSTANCE: Optional[MapEvolutionWorker] = None
+_WORKER_INSTANCE: MapEvolutionWorker | None = None
 _WORKER_LOCK = threading.Lock()
 
 

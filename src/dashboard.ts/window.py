@@ -36,10 +36,17 @@ logging.basicConfig(level=logging.INFO, format="[%(levelname)s] %(message)s")
 
 from core.config import (
     DASHBOARD_CHAT_DIR as CHAT_DIR,
+)
+from core.config import (
     DASHBOARD_COMPILED_DIR as COMPILED_DIR,
+)
+from core.config import (
     DASHBOARD_OVERSEER_DIR as OVERSEER_DIR,
+)
+from core.config import (
     DASHBOARD_WEB_DIR as WEB_DIR,
 )
+
 COMPILED_WEB_DIR = COMPILED_DIR / "web"
 COMPILED_CHAT_DIR = COMPILED_DIR / "chat"
 COMPILED_OVERSEER_DIR = COMPILED_DIR / ".overseer"
@@ -48,11 +55,11 @@ if str(OVERSEER_DIR) not in sys.path:
     sys.path.insert(0, str(OVERSEER_DIR))
 
 try:
-    from crash_analyzer import CrashAnalyzer  # type: ignore[import-not-found]
     from __init__ import attach_overseer  # type: ignore[import-not-found]
+    from crash_analyzer import CrashAnalyzer  # type: ignore[import-not-found]
 except Exception:
     try:
-        from .overseer import attach_overseer, CrashAnalyzer  # type: ignore[import-not-found]
+        from .overseer import CrashAnalyzer, attach_overseer  # type: ignore[import-not-found]
     except Exception:
         class CrashAnalyzer:  # type: ignore[no-redef]
             @staticmethod
@@ -416,7 +423,7 @@ class EmbeddedServer:
     def start(self) -> bool:
         try:
             self.server = ThreadingHTTPServer(("127.0.0.1", self.port), DashHttpRequestHandler)
-            setattr(self.server, "worker", self.worker)
+            self.server.worker = self.worker
             self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
             self.thread.start()
             logger.info(f"Embedded Dash HTTP server listening on http://127.0.0.1:{self.port}")
@@ -457,7 +464,7 @@ def _apply_dark_titlebar(title: str) -> None:
 class DashJsApi:
     """JS-to-Python API exposed to DashTS for fullscreen shortcut."""
 
-    def __init__(self, dash_window: "DashWindow") -> None:
+    def __init__(self, dash_window: DashWindow) -> None:
         self._dash = dash_window
 
     def toggle_fullscreen(self) -> None:

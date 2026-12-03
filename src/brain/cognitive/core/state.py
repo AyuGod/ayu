@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import asdict, dataclass, field
-from typing import Any, Dict
+from typing import Any
 
 
 @dataclass
@@ -41,7 +41,7 @@ class CognitiveStateSnapshot:
     active_proposals_count: int = 0
     open_situations_count: int = 0
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
 

@@ -12,27 +12,26 @@ Capabilities:
 
 from __future__ import annotations
 
-import sys
-import os
 import json
-import time
-import subprocess
 import logging
-import traceback
+import subprocess
+import sys
 import threading
+import time
+import traceback
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 logger = logging.getLogger("AYU.Overseer.CrashAnalyzer")
 
 from core.config import (
-    DASHBOARD_OVERSEER_DIR as OVERSEER_DIR,
     OVERSEER_DASH_DIR,
     OVERSEER_DASH_LAST_DIR,
     OVERSEER_DASH_LAST_JSON,
     OVERSEER_DASH_LAST_MD,
     OVERSEER_DUMPS_DIR,
 )
+
 DUMPS_DIR = OVERSEER_DUMPS_DIR
 
 # Primary Overseer crash reports directory in .logs/.overseer/dash
@@ -42,7 +41,7 @@ LAST_REPORT_JSON = OVERSEER_DASH_LAST_JSON
 LAST_REPORT_MD = OVERSEER_DASH_LAST_MD
 
 # Map Windows NTSTATUS / HRESULT exception codes to human-readable explanations
-EXCEPTION_CODES_MAP: Dict[int, Tuple[str, str, str]] = {
+EXCEPTION_CODES_MAP: dict[int, tuple[str, str, str]] = {
     0xC0000005: (
         "STATUS_ACCESS_VIOLATION",
         "The thread attempted to read or write to a virtual memory address for which it lacks authorization.",
@@ -62,6 +61,11 @@ EXCEPTION_CODES_MAP: Dict[int, Tuple[str, str, str]] = {
         "STATUS_STACK_BUFFER_OVERRUN",
         "The system detected an overrun of a stack-based buffer (Security Check / FastFail).",
         "Chromium CHECK / DCHECK assertion failed inside Qt6WebEngineCore.dll."
+    ),
+    0x80010108: (
+        "RPC_E_DISCONNECTED",
+        "The COM/RPC object invoked has disconnected from its clients.",
+        "Typically caused by calling a COM interface (e.g. pycaw/CoreAudio or WebView2) on a thread without CoInitialize() or after CoUninitialize()/teardown."
     ),
     0x80000003: (
         "STATUS_BREAKPOINT",
@@ -242,11 +246,13 @@ class WindowsCrashTrap:
 
                 # 3. Generate native RCA crash report directly from live memory data
                 try:
+                    fault_tid = int(kernel32.GetCurrentThreadId())
                     CrashAnalyzer.generate_native_crash_report(
                         exc_code_hex=exc_code_hex,
                         fault_module=fault_module,
                         fault_offset=fault_offset,
                         dmp_path=str(dmp_path) if dmp_path.exists() else "",
+                        crashing_thread_id=fault_tid,
                     )
                 except Exception as e:
                     logger.debug(f"[Overseer] RCA generation notice: {e}")
@@ -267,18 +273,18 @@ class WindowsCrashTrap:
 class CrashAnalyzer:
     """Coordinates WebGL2, QtWebEngine, and Windows crash diagnostics."""
 
-    _last_telemetry: Dict[str, Any] = {}
-    _recent_gl_errors: List[Dict[str, Any]] = []
-    _backend_breadcrumbs: List[Dict[str, Any]] = []
+    _last_telemetry: dict[str, Any] = {}
+    _recent_gl_errors: list[dict[str, Any]] = []
+    _backend_breadcrumbs: list[dict[str, Any]] = []
     _max_backend_breadcrumbs: int = 120
 
     @classmethod
-    def record_telemetry(cls, telemetry: Dict[str, Any]) -> None:
+    def record_telemetry(cls, telemetry: dict[str, Any]) -> None:
         """Stores rolling WebGL 2 telemetry from the browser sentinel."""
         cls._last_telemetry = telemetry
 
     @classmethod
-    def record_gl_error(cls, error_data: Dict[str, Any]) -> None:
+    def record_gl_error(cls, error_data: dict[str, Any]) -> None:
         """Stores WebGL error or shader linking failure."""
         cls._recent_gl_errors.append(error_data)
         if len(cls._recent_gl_errors) > 20:
@@ -309,7 +315,7 @@ class CrashAnalyzer:
             cls._backend_breadcrumbs.pop(0)
 
     @classmethod
-    def get_combined_breadcrumbs(cls) -> List[Dict[str, Any]]:
+    def get_combined_breadcrumbs(cls) -> list[dict[str, Any]]:
         """Merges frontend sentinel breadcrumbs and backend breadcrumbs into a unified chronological list."""
         frontend_bc = cls._last_telemetry.get("breadcrumbs", []) or []
         normalized_frontend = []
@@ -337,21 +343,28 @@ class CrashAnalyzer:
         return combined[-60:]
 
     @classmethod
-    def dump_python_thread_stacks(cls) -> List[Dict[str, Any]]:
+    def dump_python_thread_stacks(cls, crashing_thread_id: int | None = None) -> list[dict[str, Any]]:
         """Walks all active Python threads via sys._current_frames() to capture exact execution stacks."""
         stacks = []
         try:
-            current_threads = {t.ident: t.name for t in threading.enumerate()}
+            threads_by_ident = {t.ident: t for t in threading.enumerate()}
             frames = sys._current_frames()
             current_ident = threading.get_ident()
             for tid, frame in frames.items():
-                tname = current_threads.get(tid, f"Thread-{tid}")
+                t_obj = threads_by_ident.get(tid)
+                tname = t_obj.name if t_obj is not None else f"Thread-{tid}"
+                native_tid = getattr(t_obj, "native_id", None) if t_obj is not None else None
+                if crashing_thread_id is not None:
+                    is_crashing = native_tid == crashing_thread_id
+                else:
+                    is_crashing = tid == current_ident and not tname.startswith("Dummy-")
                 formatted_stack = traceback.format_stack(frame)
                 short_stack = formatted_stack[-12:] if len(formatted_stack) > 12 else formatted_stack
                 stacks.append({
                     "thread_id": tid,
+                    "native_thread_id": native_tid,
                     "thread_name": tname,
-                    "is_current": tid == current_ident,
+                    "is_current": is_crashing,
                     "stack_depth": len(formatted_stack),
                     "frames": [f.strip() for f in short_stack],
                 })
@@ -365,17 +378,17 @@ class CrashAnalyzer:
         exc_code_hex: str,
         fault_module: str,
         fault_offset: str,
-        breadcrumbs: List[Dict[str, Any]],
-        telemetry: Dict[str, Any],
-        thread_stacks: List[Dict[str, Any]],
+        breadcrumbs: list[dict[str, Any]],
+        telemetry: dict[str, Any],
+        thread_stacks: list[dict[str, Any]],
         win_event_msg: str = "",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Intelligently correlates the faulting DLL, offset, user breadcrumb trail,
         Python thread frames, and WebGL state to deduce the exact root cause.
         """
         now = time.time()
-        last_ui_action: Optional[Dict[str, Any]] = None
+        last_ui_action: dict[str, Any] | None = None
         trigger_summary = "No user interaction recorded in buffer immediately before crash."
 
         # Scan breadcrumbs in reverse to locate user triggers within 10 seconds
@@ -454,7 +467,7 @@ class CrashAnalyzer:
                 ),
                 "targeted_remedy": (
                     "1. Always run via .venv\\Scripts\\python.exe rather than python.exe from AppData\\Local\\Microsoft\\WindowsApps.\n"
-                    "2. Use run_dash.py which enforces virtual environment redirection."
+                    "2. Use run_dts.py (or `ayu start`) which enforces virtual environment redirection."
                 )
             }
 
@@ -512,7 +525,7 @@ class CrashAnalyzer:
         status: int,
         exit_code: int,
         page_url: str = ""
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Analyzes QtWebEngine renderProcessTerminated event."""
         status_names = {
             0: "NormalTerminationStatus (Clean Shutdown)",
@@ -581,7 +594,8 @@ class CrashAnalyzer:
         fault_module: str,
         fault_offset: str,
         dmp_path: str = "",
-    ) -> Dict[str, Any]:
+        crashing_thread_id: int | None = None,
+    ) -> dict[str, Any]:
         """Constructs an RCA report directly from live CPU SEH registers and memory pointers."""
         exc_int = 0
         try:
@@ -599,7 +613,7 @@ class CrashAnalyzer:
         )
 
         breadcrumbs = cls.get_combined_breadcrumbs()
-        thread_stacks = cls.dump_python_thread_stacks()
+        thread_stacks = cls.dump_python_thread_stacks(crashing_thread_id=crashing_thread_id)
         origin = cls.deduce_crash_origin(
             exc_code_hex=exc_code_hex,
             fault_module=fault_module,
@@ -629,7 +643,7 @@ class CrashAnalyzer:
         return report
 
     @classmethod
-    def query_recent_windows_event_log(cls, within_seconds: int = 180) -> Optional[Dict[str, str]]:
+    def query_recent_windows_event_log(cls, within_seconds: int = 180) -> dict[str, str] | None:
         """Scans Windows Application Log for recent EventID 1000 (Application Error) within the last N seconds."""
         if sys.platform != "win32":
             return None
@@ -652,7 +666,7 @@ class CrashAnalyzer:
             if not raw or "NO_RECENT_EVENT" in raw:
                 return None
 
-            parsed: Dict[str, str] = {}
+            parsed: dict[str, str] = {}
             for line in raw.splitlines():
                 if ":" in line:
                     k, v = line.split(":", 1)
@@ -665,7 +679,7 @@ class CrashAnalyzer:
             return None
 
     @classmethod
-    def generate_report_from_windows_event_log(cls, within_seconds: int = 180) -> Optional[Dict[str, Any]]:
+    def generate_report_from_windows_event_log(cls, within_seconds: int = 180) -> dict[str, Any] | None:
         """Constructs an RCA report directly from a recent Windows Application Error."""
         win_event = cls.query_recent_windows_event_log(within_seconds=within_seconds)
         if not win_event:
@@ -728,7 +742,7 @@ class CrashAnalyzer:
         return report
 
     @classmethod
-    def write_report(cls, report: Dict[str, Any]) -> None:
+    def write_report(cls, report: dict[str, Any]) -> None:
         """
         Writes last crash reports and history archives exclusively to .logs/.overseer/dash:
           - Latest: .logs/.overseer/dash/last/last_crash_report.{json,md}
@@ -760,7 +774,7 @@ class CrashAnalyzer:
         logger.critical(f"\n{'='*70}\n[OVERSEER ROOT CAUSE ANALYSIS GENERATED]\n{LAST_REPORT_MD}\n{'='*70}\n")
 
     @staticmethod
-    def _format_markdown_report(report: Dict[str, Any]) -> str:
+    def _format_markdown_report(report: dict[str, Any]) -> str:
         exc_name = report.get("exception_name", "N/A")
         exc_hex = report.get("exit_code_hex") or report.get("exception_code_hex", "N/A")
         fault_mod = report.get("faulting_module") or report.get("windows_event_log", {}).get("Faulting module name", "Unknown")

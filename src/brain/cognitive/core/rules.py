@@ -18,7 +18,6 @@ import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Optional, Set
 
 from brain.cognitive.core.config import get_cognitive_config
 
@@ -28,7 +27,7 @@ logger = logging.getLogger("AYU.Cognitive.Rules")
 @dataclass
 class RuleEvaluationResult:
     is_blocked: bool = False
-    forced_action: Optional[str] = None     # e.g., "suppress" | "voice_interrupt" | "hud_notice"
+    forced_action: str | None = None     # e.g., "suppress" | "voice_interrupt" | "hud_notice"
     bypass_accumulator: bool = False
     hard_veto_voice: bool = False
     matched_rule: str = ""
@@ -47,9 +46,9 @@ class ExplicitUserRules:
         self.quiet_hours_enabled: bool = False
         self.quiet_hours_start: int = 22     # 10 PM
         self.quiet_hours_end: int = 7        # 7 AM
-        self.vip_contacts: Set[str] = set()
-        self.muted_topics: Set[str] = set()
-        self.critical_keywords: Set[str] = set(get_cognitive_config().critical_keywords)
+        self.vip_contacts: set[str] = set()
+        self.muted_topics: set[str] = set()
+        self.critical_keywords: set[str] = set(get_cognitive_config().critical_keywords)
 
     def set_dnd(self, enabled: bool):
         with self._lock:
@@ -78,7 +77,7 @@ class ExplicitUserRules:
             self.quiet_hours_end = end_hour
             self.quiet_hours_enabled = enabled
 
-    def is_in_quiet_hours(self, hour: Optional[int] = None) -> bool:
+    def is_in_quiet_hours(self, hour: int | None = None) -> bool:
         """Evaluates whether given hour falls within quiet hours."""
         if not self.quiet_hours_enabled:
             return False
@@ -96,7 +95,7 @@ class ExplicitUserRules:
         sender: str,
         text: str,
         is_screen_sharing: bool = False,
-        now: Optional[float] = None,
+        now: float | None = None,
     ) -> RuleEvaluationResult:
         """
         Evaluates explicit rule constraints against candidate event.

@@ -8,9 +8,8 @@ a baseline acoustic model to the environment in real time.
 """
 from __future__ import annotations
 
-import collections
 import time
-from typing import Deque, Tuple
+
 import numpy as np
 
 # Logarithmically spaced speech frequency band boundaries in Hz

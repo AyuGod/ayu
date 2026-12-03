@@ -16,7 +16,7 @@ import logging
 import sqlite3
 import time
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any
 
 logger = logging.getLogger("AYU.Cognitive.Sensory.Coverage")
 
@@ -54,16 +54,16 @@ class CoverageMonitor:
     def __init__(
         self,
         default_timeout_s: float = 120.0,
-        conn: Optional[sqlite3.Connection] = None,
+        conn: sqlite3.Connection | None = None,
     ):
         self.default_timeout_s = default_timeout_s
         self.conn = conn
-        self.timeout: Dict[str, float] = {}
-        self.last_hb: Dict[str, float] = {}
-        self.redacted: Dict[str, bool] = {}
-        self.blocked: Set[str] = set()
-        self.unsupported: Set[str] = set()
-        self.gaps: Dict[str, List[Tuple[float, float]]] = {}
+        self.timeout: dict[str, float] = {}
+        self.last_hb: dict[str, float] = {}
+        self.redacted: dict[str, bool] = {}
+        self.blocked: set[str] = set()
+        self.unsupported: set[str] = set()
+        self.gaps: dict[str, list[tuple[float, float]]] = {}
 
         if self.conn:
             self._load_from_db()
@@ -94,7 +94,7 @@ class CoverageMonitor:
     def register(
         self,
         channel: str,
-        timeout_s: Optional[float] = None,
+        timeout_s: float | None = None,
         platform_supported: bool = True,
     ) -> None:
         if timeout_s is not None:
@@ -108,7 +108,7 @@ class CoverageMonitor:
     def heartbeat(
         self,
         channel: str,
-        now: Optional[float] = None,
+        now: float | None = None,
         listener_connected: bool = True,
         body_redacted: bool = False,
     ) -> None:
@@ -154,7 +154,7 @@ class CoverageMonitor:
             except Exception as e:
                 logger.debug("[CoverageMonitor] Persist heartbeat note: %s", e)
 
-    def status(self, channel: str, now: Optional[float] = None) -> str:
+    def status(self, channel: str, now: float | None = None) -> str:
         curr = now if now is not None else time.time()
         if channel in self.unsupported:
             return UNSUPPORTED
@@ -166,28 +166,28 @@ class CoverageMonitor:
             return OFFLINE
         return DEGRADED if self.redacted.get(channel) else ONLINE
 
-    def monitored(self, channel: str, now: Optional[float] = None) -> bool:
+    def monitored(self, channel: str, now: float | None = None) -> bool:
         """Absence and SLA timers run only while this returns True."""
         return self.status(channel, now) == ONLINE
 
-    def is_channel_monitored(self, channel: str, now: Optional[float] = None) -> bool:
+    def is_channel_monitored(self, channel: str, now: float | None = None) -> bool:
         """Alias for monitored()."""
         return self.monitored(channel, now)
 
-    def mark_degraded(self, channel: str, now: Optional[float] = None, detail: str = "") -> None:
+    def mark_degraded(self, channel: str, now: float | None = None, detail: str = "") -> None:
         """Marks channel as degraded (e.g. notifications received with redacted text)."""
         curr = now if now is not None else time.time()
         self.redacted[channel] = True
         self.heartbeat(channel=channel, now=curr, body_redacted=True)
 
-    def gaps_since(self, channel: str, t0: float) -> List[Tuple[float, float]]:
+    def gaps_since(self, channel: str, t0: float) -> list[tuple[float, float]]:
         return [g for g in self.gaps.get(channel, []) if g[1] >= t0]
 
-    def record_heartbeat(self, channel_id: str, now: Optional[float] = None, detail: str = "") -> None:
+    def record_heartbeat(self, channel_id: str, now: float | None = None, detail: str = "") -> None:
         curr = now if now is not None else time.time()
         self.heartbeat(channel=channel_id, now=curr)
 
-    def get_status(self, channel_id: str, now: Optional[float] = None) -> ChannelStatus:
+    def get_status(self, channel_id: str, now: float | None = None) -> ChannelStatus:
         st_str = self.status(channel_id, now)
         try:
             return ChannelStatus(st_str)
@@ -195,13 +195,13 @@ class CoverageMonitor:
             return ChannelStatus.ONLINE
 
     @property
-    def status_map(self) -> Dict[str, str]:
+    def status_map(self) -> dict[str, str]:
         all_channels = set(self.timeout.keys()) | set(self.last_hb.keys()) | set(self.blocked) | set(self.unsupported)
         return {ch: self.status(ch) for ch in all_channels}
 
-    def get_coverage_report(self, now: Optional[float] = None) -> Dict[str, Any]:
+    def get_coverage_report(self, now: float | None = None) -> dict[str, Any]:
         curr = now if now is not None else time.time()
-        report: Dict[str, Any] = {}
+        report: dict[str, Any] = {}
         statuses = self.status_map if now is None else {}
         all_channels = set(self.timeout.keys()) | set(self.last_hb.keys()) | set(self.blocked) | set(self.unsupported)
         for ch in all_channels:

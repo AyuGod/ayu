@@ -20,15 +20,14 @@ from __future__ import annotations
 
 import json
 import logging
-import math
 import os
-import sys
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any
 
 import cv2
 import cv2.data  # type: ignore[import-untyped]
@@ -42,15 +41,15 @@ except ImportError:
     _MEDIAPIPE_AVAILABLE = False
 
 from core.config import (
-    AYU_DIR,
-    DOT_CONFIG_DIR,
     FACE_LANDMARKER_MODEL_PATH as FACE_MODEL_PATH,
+)
+from core.config import (
     HAND_LANDMARKER_MODEL_PATH as HAND_MODEL_PATH,
-    MEDIAPIPE_MODELS_DIR as MODELS_DIR,
-    PROJECT_ROOT,
-    PROJECT_ROOT as _PROJECT_ROOT,
-    SRC_DIR as _SRC_DIR,
+)
+from core.config import (
     STUDY_HISTORY_FILE as HISTORY_FILE,
+)
+from core.config import (
     STUDY_SESSIONS_DIR as STUDY_DIR,
 )
 
@@ -98,27 +97,27 @@ class StudyGuardStats:
     absence_alerts: int = 0
     focus_score: float = 100.0
     is_completed: bool = False
-    events: List[Dict[str, Any]] = field(default_factory=list)
+    events: list[dict[str, Any]] = field(default_factory=list)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
 
 class StudyGuardManager:
     """Singleton supervisor for real-time study & deep work sessions."""
 
-    _instance: Optional[StudyGuardManager] = None
+    _instance: StudyGuardManager | None = None
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self.is_active = False
         self.is_paused = False
         self._stop_event = threading.Event()
-        self._worker_thread: Optional[threading.Thread] = None
+        self._worker_thread: threading.Thread | None = None
 
-        self.current_stats: Optional[StudyGuardStats] = None
-        self._speak_cb: Optional[Callable[[str], None]] = None
-        self._hud_update_cb: Optional[Callable[[str, int], None]] = None
+        self.current_stats: StudyGuardStats | None = None
+        self._speak_cb: Callable[[str], None] | None = None
+        self._hud_update_cb: Callable[[str, int], None] | None = None
 
         # Thresholds
         self.EAR_SLEEP_THRESHOLD = 0.20  # EAR below this = eye closed
@@ -134,8 +133,8 @@ class StudyGuardManager:
         self.auto_paused_due_to_absence = False
         self._last_hud_sec = -1
         self._last_alert_time = 0.0
-        self._last_alert_times: Dict[str, float] = {}
-        self._cap: Optional[cv2.VideoCapture] = None
+        self._last_alert_times: dict[str, float] = {}
+        self._cap: cv2.VideoCapture | None = None
 
     @classmethod
     def get_instance(cls) -> StudyGuardManager:
@@ -144,7 +143,7 @@ class StudyGuardManager:
         return cls._instance
 
     @staticmethod
-    def check_camera_available() -> Tuple[bool, int, str]:
+    def check_camera_available() -> tuple[bool, int, str]:
         """Probes for a functional video capture device across indices 0 and 1 without hanging."""
         try:
             if hasattr(cv2, "utils") and hasattr(cv2.utils, "logging"):
@@ -177,7 +176,7 @@ class StudyGuardManager:
     # =========================================================================
 
     @staticmethod
-    def _calculate_ear(landmarks: Any, eye_indices: List[int], w: int, h: int) -> float:
+    def _calculate_ear(landmarks: Any, eye_indices: list[int], w: int, h: int) -> float:
         """Computes Eye Aspect Ratio (EAR) for given facial landmarks."""
         try:
             pts = []
@@ -208,9 +207,9 @@ class StudyGuardManager:
         subject: str = "Deep Focus Sprint",
         play_lofi: bool = False,
         timer_only: bool = False,
-        speak_cb: Optional[Callable[[str], None]] = None,
-        hud_update_cb: Optional[Callable[[str, int], None]] = None,
-    ) -> Dict[str, Any]:
+        speak_cb: Callable[[str], None] | None = None,
+        hud_update_cb: Callable[[str, int], None] | None = None,
+    ) -> dict[str, Any]:
         """Launches the study session monitor (Webcam Vision or Pure Pomodoro Timer)."""
         with self._lock:
             if self.is_active:
@@ -285,7 +284,7 @@ class StudyGuardManager:
                 "message": start_msg,
             }
 
-    def pause_session(self) -> Dict[str, Any]:
+    def pause_session(self) -> dict[str, Any]:
         with self._lock:
             if not self.is_active:
                 return {"success": False, "message": "No active study session to pause."}
@@ -293,7 +292,7 @@ class StudyGuardManager:
             self._dispatch_voice_alert("Study session paused, sir.")
             return {"success": True, "message": "Study session paused."}
 
-    def resume_session(self) -> Dict[str, Any]:
+    def resume_session(self) -> dict[str, Any]:
         with self._lock:
             if not self.is_active:
                 return {"success": False, "message": "No active study session to resume."}
@@ -301,7 +300,7 @@ class StudyGuardManager:
             self._dispatch_voice_alert("Resuming study session, sir. Let's stay focused.")
             return {"success": True, "message": "Study session resumed."}
 
-    def stop_session(self) -> Dict[str, Any]:
+    def stop_session(self) -> dict[str, Any]:
         """Terminates session, computes final score, saves history and renders HTML report."""
         with self._lock:
             if not self.is_active or not self.current_stats:
@@ -344,7 +343,7 @@ class StudyGuardManager:
                 "card_path": card_path,
             }
 
-    def get_status(self) -> Dict[str, Any]:
+    def get_status(self) -> dict[str, Any]:
         with self._lock:
             if not self.is_active or not self.current_stats:
                 return {"is_active": False, "message": "No study session in progress."}
@@ -792,7 +791,7 @@ class StudyGuardManager:
             history = []
             if HISTORY_FILE.exists() and HISTORY_FILE.stat().st_size > 0:
                 try:
-                    with open(HISTORY_FILE, "r", encoding="utf-8") as f:
+                    with open(HISTORY_FILE, encoding="utf-8") as f:
                         history = json.load(f)
                 except Exception:
                     history = []
@@ -899,9 +898,9 @@ def start_study_session(
     subject: str = "Deep Focus Sprint",
     play_lofi: bool = False,
     timer_only: bool = False,
-    speak_cb: Optional[Callable[[str], None]] = None,
-    hud_update_cb: Optional[Callable[[str, int], None]] = None,
-) -> Dict[str, Any]:
+    speak_cb: Callable[[str], None] | None = None,
+    hud_update_cb: Callable[[str, int], None] | None = None,
+) -> dict[str, Any]:
     """Starts a new study session."""
     return get_study_guard_manager().start_session(
         duration_minutes=duration_minutes,
@@ -913,36 +912,36 @@ def start_study_session(
     )
 
 
-def stop_study_session() -> Dict[str, Any]:
+def stop_study_session() -> dict[str, Any]:
     """Stops the active study session and generates report."""
     return get_study_guard_manager().stop_session()
 
 
-def pause_study_session() -> Dict[str, Any]:
+def pause_study_session() -> dict[str, Any]:
     """Pauses the active study session."""
     return get_study_guard_manager().pause_session()
 
 
-def resume_study_session() -> Dict[str, Any]:
+def resume_study_session() -> dict[str, Any]:
     """Resumes the paused study session."""
     return get_study_guard_manager().resume_session()
 
 
-def get_study_status() -> Dict[str, Any]:
+def get_study_status() -> dict[str, Any]:
     """Returns current active session stats and status."""
     return get_study_guard_manager().get_status()
 
 
-def check_camera() -> Tuple[bool, int, str]:
+def check_camera() -> tuple[bool, int, str]:
     """Checks if a functional webcam is available."""
     return StudyGuardManager.check_camera_available()
 
 
-def get_study_history() -> List[Dict[str, Any]]:
+def get_study_history() -> list[dict[str, Any]]:
     """Loads all completed study session records."""
     if HISTORY_FILE.exists():
         try:
-            with open(HISTORY_FILE, "r", encoding="utf-8") as f:
+            with open(HISTORY_FILE, encoding="utf-8") as f:
                 return json.load(f)
         except Exception:
             return []

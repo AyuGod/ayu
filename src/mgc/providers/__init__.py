@@ -20,7 +20,7 @@ from .gemini_provider import GeminiProvider
 from .openai_provider import OpenAIProvider
 from .openrouter_provider import OpenRouterProvider
 
-PROVIDERS: dict[str, Type[BaseAIProvider]] = {
+PROVIDERS: dict[str, type[BaseAIProvider]] = {
     "anthropic": AnthropicProvider,
     "openai": OpenAIProvider,
     "gemini": GeminiProvider,
@@ -129,8 +129,8 @@ def get_provider(
     prov_name, key = detect_provider(explicit_provider=name, api_key=api_key)
     if not prov_name or prov_name not in PROVIDERS:
         raise ValueError(
-            f"Unable to determine AI provider. Set MGC_API_KEY or one of "
-            f"[OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY]."
+            "Unable to determine AI provider. Set MGC_API_KEY or one of "
+            "[OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY]."
         )
     if not key:
         raise ValueError(f"No API key available for AI provider '{prov_name}'.")

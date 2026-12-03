@@ -21,7 +21,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any
 
 from core.config import AYU_DIR, PROJECT_ROOT
 from tools.registry.runtime_utils import load_tools_config_section
@@ -39,7 +39,7 @@ _LEDGERS_DIRNAME = "ledgers"
 _PROJECTS_DIRNAME = "projects"
 _REFS_PREFIX = "refs/ayu/checkpoints"
 
-DEFAULT_CHECKPOINT_EXCLUDES: Tuple[str, ...] = (
+DEFAULT_CHECKPOINT_EXCLUDES: tuple[str, ...] = (
     ".git/", ".venv/", "venv/", "__pycache__/", "node_modules/", ".pytest_cache/",
     ".logs/", ".cache/", ".config/models/", ".env", ".env.*",
     "*.pyc", "*.pyo", "*.pyd", "*.exe", "*.dll", "*.so", "*.dylib",
@@ -75,7 +75,7 @@ def _project_hash(abs_dir: str) -> str:
     return hashlib.sha256(key.encode("utf-8", errors="replace")).hexdigest()[:16]
 
 
-def _isolated_git_env() -> Dict[str, str]:
+def _isolated_git_env() -> dict[str, str]:
     env = {
         k: v
         for k, v in os.environ.items()
@@ -87,7 +87,7 @@ def _isolated_git_env() -> Dict[str, str]:
     return env
 
 
-def _git_env(store: Path, work_dir: str, *, index_file: Optional[Path] = None) -> Dict[str, str]:
+def _git_env(store: Path, work_dir: str, *, index_file: Path | None = None) -> dict[str, str]:
     env = _isolated_git_env()
     env["GIT_DIR"] = str(store)
     env["GIT_WORK_TREE"] = work_dir
@@ -97,14 +97,14 @@ def _git_env(store: Path, work_dir: str, *, index_file: Optional[Path] = None) -
 
 
 def _run_git(
-    args: List[str],
+    args: list[str],
     store: Path,
     work_dir: str,
     *,
-    index_file: Optional[Path] = None,
+    index_file: Path | None = None,
     timeout: int = _GIT_TIMEOUT,
-    allowed_rc: Optional[Set[int]] = None,
-) -> Tuple[bool, str, str]:
+    allowed_rc: set[int] | None = None,
+) -> tuple[bool, str, str]:
     try:
         res = subprocess.run(
             ["git", *args],
@@ -128,7 +128,7 @@ def _run_git(
     return ok, stdout, stderr
 
 
-def _sha256_file(path: Path) -> Optional[str]:
+def _sha256_file(path: Path) -> str | None:
     try:
         if not path.is_file() or path.is_symlink():
             return None
@@ -147,7 +147,7 @@ class WorkspaceCheckpointStore:
     def __init__(
         self,
         *,
-        base_dir: Optional[Path] = None,
+        base_dir: Path | None = None,
         enabled: bool = True,
         max_snapshots: int = 20,
         max_file_size_mb: int = 10,
@@ -158,8 +158,8 @@ class WorkspaceCheckpointStore:
         self.max_snapshots = max(1, int(max_snapshots))
         self.max_file_size_mb = max(0, int(max_file_size_mb))
         self.skip_temp_dirs = skip_temp_dirs
-        self._git_ok: Optional[bool] = None
-        self._turn_done_dirs: Set[str] = set()
+        self._git_ok: bool | None = None
+        self._turn_done_dirs: set[str] = set()
 
     @property
     def store_path(self) -> Path:
@@ -176,7 +176,7 @@ class WorkspaceCheckpointStore:
     def _store_ready(self) -> bool:
         return (self.store_path / "HEAD").is_file()
 
-    def _ensure_store(self) -> Optional[str]:
+    def _ensure_store(self) -> str | None:
         if self._store_ready():
             return None
         if not self._has_git():
@@ -204,13 +204,13 @@ class WorkspaceCheckpointStore:
         (store / "info" / "exclude").write_text("\n".join(DEFAULT_CHECKPOINT_EXCLUDES) + "\n", encoding="utf-8")
         return None
 
-    def _refs_for(self, working_dir: str) -> Tuple[str, Path, Path, str]:
+    def _refs_for(self, working_dir: str) -> tuple[str, Path, Path, str]:
         abs_dir = str(_normalize_dir(working_dir))
         dh = _project_hash(abs_dir)
         store = self.store_path
         return abs_dir, store / _INDEXES_DIRNAME / f"{dh}.index", store / _LEDGERS_DIRNAME / f"{dh}.json", f"{_REFS_PREFIX}/{dh}"
 
-    def _load_ledger(self, ledger_path: Path) -> Dict[str, Any]:
+    def _load_ledger(self, ledger_path: Path) -> dict[str, Any]:
         try:
             if ledger_path.is_file():
                 return json.loads(ledger_path.read_text(encoding="utf-8"))
@@ -218,7 +218,7 @@ class WorkspaceCheckpointStore:
             pass
         return {}
 
-    def _save_ledger(self, ledger_path: Path, data: Dict[str, Any]) -> None:
+    def _save_ledger(self, ledger_path: Path, data: dict[str, Any]) -> None:
         try:
             ledger_path.parent.mkdir(parents=True, exist_ok=True)
             tmp = ledger_path.with_suffix(".tmp")
@@ -249,7 +249,7 @@ class WorkspaceCheckpointStore:
         self,
         file_path: str,
         *,
-        working_dir: Optional[str] = None,
+        working_dir: str | None = None,
         allow_temp: bool = False,
     ) -> None:
         if not self.enabled:
@@ -279,7 +279,7 @@ class WorkspaceCheckpointStore:
         reason: str = "auto",
         force: bool = False,
         allow_temp: bool = False,
-    ) -> Optional[str]:
+    ) -> str | None:
         """Capture a snapshot for *working_dir* once per turn (or always if ``force=True``). Returns commit hash or None."""
         if not self.enabled or not self._has_git():
             return None
@@ -336,7 +336,7 @@ class WorkspaceCheckpointStore:
 
         return new_sha
 
-    def list_checkpoints(self, working_dir: str) -> List[Dict[str, Any]]:
+    def list_checkpoints(self, working_dir: str) -> list[dict[str, Any]]:
         if not self._store_ready():
             return []
         abs_str, _, _, ref = self._refs_for(working_dir)
@@ -348,12 +348,12 @@ class WorkspaceCheckpointStore:
         )
         if not ok or not log_out:
             return []
-        out: List[Dict[str, Any]] = []
+        out: list[dict[str, Any]] = []
         for line in log_out.splitlines():
             parts = line.split("|", 3)
             if len(parts) != 4:
                 continue
-            item: Dict[str, Any] = {
+            item: dict[str, Any] = {
                 "hash": parts[0],
                 "short_hash": parts[1],
                 "timestamp": parts[2],
@@ -377,12 +377,12 @@ class WorkspaceCheckpointStore:
     def restore_checkpoint(
         self,
         working_dir: str,
-        commit_hash: Optional[str] = None,
+        commit_hash: str | None = None,
         *,
         safe: bool = True,
-        file_path: Optional[str] = None,
+        file_path: str | None = None,
         allow_temp: bool = False,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Restore *working_dir* to *commit_hash* (or newest checkpoint if omitted).
 
         When ``safe=True`` (default), skips files the human operator manually edited after
@@ -406,8 +406,8 @@ class WorkspaceCheckpointStore:
         if not ok_type:
             return {"success": False, "error": f"Checkpoint '{target_hash}' not found: {err}", "output": f"Checkpoint '{target_hash}' not found."}
 
-        skipped_human: List[str] = []
-        checkout_targets: List[str] = [file_path] if file_path else ["."]
+        skipped_human: list[str] = []
+        checkout_targets: list[str] = [file_path] if file_path else ["."]
 
         if safe and not file_path:
             _run_git(["add", "-A"], self.store_path, abs_str, index_file=idx_file)
@@ -419,7 +419,7 @@ class WorkspaceCheckpointStore:
             )
             ledger = self._load_ledger(ledger_path)
             if ok_names and ledger:
-                approved_rel: List[str] = []
+                approved_rel: list[str] = []
                 for rel in filter(None, names_z.split("\x00")):
                     ap = Path(abs_str) / rel
                     key = os.path.normcase(str(ap.resolve()))
@@ -490,13 +490,13 @@ class WorkspaceCheckpointStore:
         }
 
 
-_CHECKPOINT_STORE: Optional[WorkspaceCheckpointStore] = None
+_CHECKPOINT_STORE: WorkspaceCheckpointStore | None = None
 
 
 def get_checkpoint_store() -> WorkspaceCheckpointStore:
     global _CHECKPOINT_STORE
     if _CHECKPOINT_STORE is None:
-        cfg_kwargs: Dict[str, Any] = {}
+        cfg_kwargs: dict[str, Any] = {}
         cp = load_tools_config_section("checkpoints")
         if isinstance(cp, dict):
             if "enabled" in cp:
@@ -510,9 +510,9 @@ def get_checkpoint_store() -> WorkspaceCheckpointStore:
 
 
 def execute_workspace_checkpoint(
-    args: Dict[str, Any],
-    context: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    args: dict[str, Any],
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Tool entrypoint for ``workspace_checkpoint`` (``snapshot`` | ``list`` | ``restore``)."""
     ctx = context or {}
     ws = str(args.get("directory") or ctx.get("workspace_root") or PROJECT_ROOT)

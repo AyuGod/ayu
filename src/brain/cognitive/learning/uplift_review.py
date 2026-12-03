@@ -9,7 +9,7 @@ Prevents shadow-mode label starvation and solves selection bias without intrusiv
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List
+from typing import Any
 
 
 @dataclass
@@ -21,15 +21,15 @@ class UpliftReviewCard:
     sender: str
     source: str
     timestamp: float
-    reasons: List[str] = field(default_factory=list)
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    reasons: list[str] = field(default_factory=list)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 def select_daily_uplift_review_cards(
-    suppressed_candidates: List[Dict[str, Any]],
+    suppressed_candidates: list[dict[str, Any]],
     theta_eff: float,
     max_cards: int = 5,
-) -> List[UpliftReviewCard]:
+) -> list[UpliftReviewCard]:
     """
     Selects near-miss borderline suppressed candidates for the 2-Minute Daily Review.
     Eligible range: 0.85 * theta_eff <= salience < theta_eff.

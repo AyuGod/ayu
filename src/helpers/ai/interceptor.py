@@ -10,7 +10,7 @@ import logging
 import os
 import re
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any
 
 from helpers.ai.context import get_runtime_context
 
@@ -111,10 +111,10 @@ def sanitize_powershell_command(command: str, workspace_root: str) -> str:
 
 def dynamic_classify_agent_goal(
     goal: str,
-    workspace_root: Optional[str] = None,
-    context: Optional[Dict[str, Any]] = None,
-    last_target: Optional[str] = None,
-) -> Dict[str, Any]:
+    workspace_root: str | None = None,
+    context: dict[str, Any] | None = None,
+    last_target: str | None = None,
+) -> dict[str, Any]:
     """
     Dynamically determines if a spawn_dev_agent goal is merely a single-turn search/lookup
     that should be executed directly in voice, versus a true multi-step coding task.
@@ -179,9 +179,9 @@ def dynamic_classify_agent_goal(
 
 def pre_flight_intercept(
     name: str,
-    args: Optional[Dict[str, Any]] = None,
-    context: Optional[Dict[str, Any]] = None,
-) -> Tuple[str, Dict[str, Any]]:
+    args: dict[str, Any] | None = None,
+    context: dict[str, Any] | None = None,
+) -> tuple[str, dict[str, Any]]:
     """
     Intercepts any tool execution request and enriches parameters with runtime intelligence.
     

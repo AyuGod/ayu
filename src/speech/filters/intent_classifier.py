@@ -21,7 +21,17 @@ import logging
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any
+
+from core.config import (
+    INTENT_CLASSIFIER_MAP_FALLBACK as _FALLBACK_MAP_PATH,
+)
+from core.config import (
+    INTENT_CLASSIFIER_MAP_PATH as _CANONICAL_MAP_PATH,
+)
+from core.config import (
+    INTENT_LEARNED_WEIGHTS_FILE as _WEIGHTS_FILE,
+)
 
 from .dynamic_model import (
     DynamicAddresseeModel,
@@ -30,18 +40,12 @@ from .dynamic_model import (
 )
 from .semantic_intent import SemanticAddresseeEngine
 
-from core.config import (
-    INTENT_CLASSIFIER_MAP_FALLBACK as _FALLBACK_MAP_PATH,
-    INTENT_CLASSIFIER_MAP_PATH as _CANONICAL_MAP_PATH,
-    INTENT_LEARNED_WEIGHTS_FILE as _WEIGHTS_FILE,
-)
-
 logger = logging.getLogger("AYU.Speech.Filters.IntentClassifier")
 
 
 # ── Built-in Seed Defaults (Fallback when .map is absent) ─────────────────────
 
-_SEED_IMPERATIVES: Set[str] = {
+_SEED_IMPERATIVES: set[str] = {
     "find", "locate", "search", "check", "open", "launch", "run", "start",
     "stop", "kill", "close", "show", "tell", "read", "write", "edit",
     "modify", "create", "delete", "remove", "update", "switch", "enable",
@@ -54,7 +58,7 @@ _SEED_IMPERATIVES: Set[str] = {
     "देखो", "बताओ", "खोलो", "चलाओ", "ढूँढो", "ढूंढो", "बंद", "समझाओ", "चेक",
 }
 
-_SEED_INTERROGATIVES: List[str] = [
+_SEED_INTERROGATIVES: list[str] = [
     "can you", "could you", "would you", "will you", "where is", "where are",
     "what is", "what are", "who is", "who was", "how do", "how to", "why did",
     "is there", "are there", "what happened", "kahan hai", "kya hai", "kaise",
@@ -74,13 +78,13 @@ _SEED_INTERROGATIVES: List[str] = [
     "किधर है", "कौन है", "कौन सी", "कर सकते हो", "कर सकती हो", "क्या",
 ]
 
-_SEED_PEER_VOCATIVES: List[str] = [
+_SEED_PEER_VOCATIVES: list[str] = [
     "bhai", "bro", "yaar", "mummy", "mom", "papa", "dad", "dude", "buddy",
     "bhabhi", "dost", "sun", "arre", "arey", "oye",
     "भाई", "यार", "मम्मी", "पापा", "भाभी", "दोस्त", "अरे", "ओये", "चाचू", "अबे", "बेटा",
 ]
 
-_SEED_PEER_IDIOMS: List[str] = [
+_SEED_PEER_IDIOMS: list[str] = [
     "tune dekha", "tune kiya", "tune bola", "did you see", "did you go",
     "did you eat", "did you hear", "call pe hu", "on a call", "kal milte",
     "chai peene", "khana khaya", "pizza", "water", "paani", "movie dekha",
@@ -89,7 +93,7 @@ _SEED_PEER_IDIOMS: List[str] = [
     "पानी ले आ", "पानी ले आना", "पत्ते खेल",
 ]
 
-_THIRD_PERSON_NARRATIVE_CUES: Tuple[str, ...] = (
+_THIRD_PERSON_NARRATIVE_CUES: tuple[str, ...] = (
     "उसने", "उसको", "उन्होंने", "वो बोला", "वो बोली", "किसको बोल",
     "मेरे भाई को", "bhai ko", "papa ko", "mummy ko", "dost ko",
     "phone kar dena", "call him", "call her", "tell him", "tell her",
@@ -97,7 +101,7 @@ _THIRD_PERSON_NARRATIVE_CUES: Tuple[str, ...] = (
 )
 
 
-def _load_or_create_map(map_path: Optional[Path] = None) -> Dict[str, Any]:
+def _load_or_create_map(map_path: Path | None = None) -> dict[str, Any]:
     """Loads intent_classifier.map or initializes with seed defaults."""
     if map_path is not None:
         target = Path(map_path)
@@ -110,7 +114,7 @@ def _load_or_create_map(map_path: Optional[Path] = None) -> Dict[str, Any]:
 
     if target.is_file():
         try:
-            with open(target, "r", encoding="utf-8") as f:
+            with open(target, encoding="utf-8") as f:
                 data = json.load(f)
             if isinstance(data, dict):
                 return data
@@ -151,14 +155,14 @@ class IntentClassificationResult:
 
 def _extract_features(
     text_lower: str,
-    words: List[str],
+    words: list[str],
     has_active_task_lease: bool,
-    imperatives: Optional[Set[str]] = None,
-    interrogatives: Optional[Tuple[str, ...]] = None,
-    peer_vocatives: Optional[Tuple[str, ...]] = None,
-    peer_idioms: Optional[Tuple[str, ...]] = None,
-    learned_keywords: Optional[Dict[str, Any]] = None,
-) -> Dict[str, float]:
+    imperatives: set[str] | None = None,
+    interrogatives: tuple[str, ...] | None = None,
+    peer_vocatives: tuple[str, ...] | None = None,
+    peer_idioms: tuple[str, ...] | None = None,
+    learned_keywords: dict[str, Any] | None = None,
+) -> dict[str, float]:
     """
     Extracts raw signal features from transcript text using the active lexicon matrices.
     """
@@ -168,7 +172,7 @@ def _extract_features(
     idiom_tuple = peer_idioms if peer_idioms is not None else tuple(_SEED_PEER_IDIOMS)
     learned = learned_keywords or {}
 
-    features: Dict[str, float] = {}
+    features: dict[str, float] = {}
     word_count = len(words)
     word_set = set(words)
 
@@ -262,9 +266,9 @@ def _extract_features(
 
 
 def _compute_intent_components(
-    features: Dict[str, float],
-    weights: Dict[str, float],
-) -> Tuple[float, float, float]:
+    features: dict[str, float],
+    weights: dict[str, float],
+) -> tuple[float, float, float]:
     """
     Computes (raw_score, actionability, peer_penalty) from extracted features and weights.
     """
@@ -314,7 +318,7 @@ def _compute_intent_components(
     return final_score, actionability, peer_penalty
 
 
-def _compute_raw_score(features: Dict[str, float], weights: Dict[str, float]) -> float:
+def _compute_raw_score(features: dict[str, float], weights: dict[str, float]) -> float:
     """
     Shared scoring formula used by both inference (classify_intent) and
     training (AdaptiveIntentClassifier._compute_loss).
@@ -342,11 +346,11 @@ class ContentIntentClassifier:
     def __init__(
         self,
         high_confidence_threshold: float = 0.75,
-        weights: Optional[Dict[str, float]] = None,
-        map_path: Optional[Path] = None,
+        weights: dict[str, float] | None = None,
+        map_path: Path | None = None,
         semantic_mode: bool = True,
-        semantic_head_path: Optional[Path] = None,
-        semantic_memory_path: Optional[Path] = None,
+        semantic_head_path: Path | None = None,
+        semantic_memory_path: Path | None = None,
     ):
         self.high_threshold = high_confidence_threshold
         self.weights = dict(self.DEFAULT_WEIGHTS)
@@ -356,7 +360,7 @@ class ContentIntentClassifier:
         self.map_path = Path(map_path) if map_path else _CANONICAL_MAP_PATH
         self.semantic_mode = bool(semantic_mode)
         self.dynamic_model = DynamicAddresseeModel()
-        self.semantic_engine: Optional[SemanticAddresseeEngine] = (
+        self.semantic_engine: SemanticAddresseeEngine | None = (
             SemanticAddresseeEngine(
                 head_path=semantic_head_path,
                 memory_path=semantic_memory_path,
@@ -369,11 +373,11 @@ class ContentIntentClassifier:
     def reload_lexicon(self) -> None:
         """Loads or reloads the active lexicon from intent_classifier.map."""
         self.lexicon_map = _load_or_create_map(self.map_path)
-        self.assistant_imperatives: Set[str] = set(self.lexicon_map.get("assistant_imperatives", []))
-        self.assistant_interrogatives: Tuple[str, ...] = tuple(self.lexicon_map.get("assistant_interrogatives", []))
-        self.peer_social_vocatives: Tuple[str, ...] = tuple(self.lexicon_map.get("peer_social_vocatives", []))
-        self.peer_social_idioms: Tuple[str, ...] = tuple(self.lexicon_map.get("peer_social_idioms", []))
-        self.learned_keywords: Dict[str, Any] = dict(self.lexicon_map.get("learned_keywords", {}))
+        self.assistant_imperatives: set[str] = set(self.lexicon_map.get("assistant_imperatives", []))
+        self.assistant_interrogatives: tuple[str, ...] = tuple(self.lexicon_map.get("assistant_interrogatives", []))
+        self.peer_social_vocatives: tuple[str, ...] = tuple(self.lexicon_map.get("peer_social_vocatives", []))
+        self.peer_social_idioms: tuple[str, ...] = tuple(self.lexicon_map.get("peer_social_idioms", []))
+        self.learned_keywords: dict[str, Any] = dict(self.lexicon_map.get("learned_keywords", {}))
         logger.debug(
             "Loaded lexicon map: %d imperatives, %d interrogatives, %d vocatives, %d idioms, %d learned",
             len(self.assistant_imperatives), len(self.assistant_interrogatives),
@@ -381,7 +385,7 @@ class ContentIntentClassifier:
             len(self.learned_keywords),
         )
 
-    def get_chunk_weights(self, transcript: str) -> List[Dict[str, Any]]:
+    def get_chunk_weights(self, transcript: str) -> list[dict[str, Any]]:
         """
         Decomposes transcript into unigram/bigram chunks and returns the exact
         weight contribution of each detected chunk.
@@ -391,7 +395,7 @@ class ContentIntentClassifier:
             return []
 
         words = re.findall(r"\b[a-zA-Z0-9_\-\.]+\b", clean_text)
-        chunks: List[Dict[str, Any]] = []
+        chunks: list[dict[str, Any]] = []
 
         # Check unigrams
         for idx, word in enumerate(words):
@@ -424,7 +428,7 @@ class ContentIntentClassifier:
     def classify_intent(
         self,
         transcript: str,
-        recent_turns: Optional[List[Dict[str, Any]]] = None,
+        recent_turns: list[dict[str, Any]] | None = None,
         has_active_task_lease: bool = False,
         **kwargs: Any,
     ) -> IntentClassificationResult:
@@ -583,7 +587,7 @@ class ContentIntentClassifier:
 
 # ── Adaptive Intent Classifier (Learns from Telemetry) ────────────────────────
 
-_WEIGHT_BOUNDS: Dict[str, Tuple[float, float]] = {
+_WEIGHT_BOUNDS: dict[str, tuple[float, float]] = {
     "imperative_first": (0.25, 0.70),
     "imperative_near": (0.15, 0.55),
     "interrogative": (0.20, 0.55),
@@ -597,7 +601,7 @@ _WEIGHT_BOUNDS: Dict[str, Tuple[float, float]] = {
 }
 
 
-def _clamp_weights(weights: Dict[str, float]) -> Dict[str, float]:
+def _clamp_weights(weights: dict[str, float]) -> dict[str, float]:
     clamped = dict(weights)
     for k, (lo, hi) in _WEIGHT_BOUNDS.items():
         if k in clamped:
@@ -614,11 +618,11 @@ class AdaptiveIntentClassifier(ContentIntentClassifier):
     def __init__(
         self,
         high_confidence_threshold: float = 0.75,
-        weights_path: Optional[Path] = None,
-        map_path: Optional[Path] = None,
+        weights_path: Path | None = None,
+        map_path: Path | None = None,
         semantic_mode: bool = True,
-        semantic_head_path: Optional[Path] = None,
-        semantic_memory_path: Optional[Path] = None,
+        semantic_head_path: Path | None = None,
+        semantic_memory_path: Path | None = None,
     ):
         self._weights_path = Path(weights_path) if weights_path else _WEIGHTS_FILE
         learned = self._load_learned_weights()
@@ -631,11 +635,11 @@ class AdaptiveIntentClassifier(ContentIntentClassifier):
             semantic_memory_path=semantic_memory_path,
         )
 
-    def _load_learned_weights(self) -> Optional[Dict[str, float]]:
+    def _load_learned_weights(self) -> dict[str, float] | None:
         """Loads previously learned weights from disk."""
         if self._weights_path.is_file():
             try:
-                with open(self._weights_path, "r", encoding="utf-8") as f:
+                with open(self._weights_path, encoding="utf-8") as f:
                     data = json.load(f)
                 if isinstance(data, dict) and "weights" in data:
                     logger.info("Loaded learned intent weights from %s", self._weights_path)
@@ -658,7 +662,7 @@ class AdaptiveIntentClassifier(ContentIntentClassifier):
         except Exception as e:
             logger.warning("Could not save learned weights: %s", e)
 
-    def train_from_telemetry(self, events: List[Dict[str, Any]]) -> Dict[str, Any]:
+    def train_from_telemetry(self, events: list[dict[str, Any]]) -> dict[str, Any]:
         """Trains weights from labeled telemetry events using coordinate descent."""
         labeled = [e for e in events if e.get("user_label") in ("to_ai", "to_human")]
         if len(labeled) < 10:
@@ -715,7 +719,7 @@ class AdaptiveIntentClassifier(ContentIntentClassifier):
         self.weights.update(best_weights)
         self._save_learned_weights(len(labeled))
 
-        sem_res: Dict[str, Any] = {"status": "skipped"}
+        sem_res: dict[str, Any] = {"status": "skipped"}
         if self.semantic_mode and self.semantic_engine is not None:
             sem_res = self.semantic_engine.train_from_events(labeled)
 
@@ -729,9 +733,9 @@ class AdaptiveIntentClassifier(ContentIntentClassifier):
 
     def _compute_loss(
         self,
-        feature_matrix: List[Dict[str, float]],
-        targets: List[float],
-        weights: Dict[str, float],
+        feature_matrix: list[dict[str, float]],
+        targets: list[float],
+        weights: dict[str, float],
     ) -> float:
         total_loss = 0.0
         for features, target in zip(feature_matrix, targets):

@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Dict
 
 from providers.base import ProviderHealth
 from providers.catalog import CATALOG_PROVIDERS, get_catalog_provider
@@ -55,7 +54,7 @@ async def check_provider_health(provider_name: str) -> ProviderHealth:
         )
 
 
-async def check_all_configured_providers() -> Dict[str, ProviderHealth]:
+async def check_all_configured_providers() -> dict[str, ProviderHealth]:
     """
     Executes parallel asynchronous health checks across all providers configured in .env.
     """
@@ -72,7 +71,7 @@ async def check_all_configured_providers() -> Dict[str, ProviderHealth]:
     tasks = [check_provider_health(name) for name in configured_names]
     results = await asyncio.gather(*tasks, return_exceptions=True)
 
-    report: Dict[str, ProviderHealth] = {}
+    report: dict[str, ProviderHealth] = {}
     for name, res in zip(configured_names, results):
         if isinstance(res, ProviderHealth):
             report[name] = res
@@ -86,7 +85,7 @@ async def check_all_configured_providers() -> Dict[str, ProviderHealth]:
     return report
 
 
-def print_health_report(report: Dict[str, ProviderHealth]) -> None:
+def print_health_report(report: dict[str, ProviderHealth]) -> None:
     """Prints a structured diagnostic terminal table."""
     print("\n" + "=" * 65)
     print("           AYU LLM PROVIDER HEALTH DIAGNOSTIC REPORT")

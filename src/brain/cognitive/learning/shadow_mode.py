@@ -12,7 +12,7 @@ import collections
 import logging
 import time
 from dataclasses import dataclass
-from typing import Any, Deque, Dict, List, Optional
+from typing import Any
 
 logger = logging.getLogger("AYU.Cognitive.ShadowMode")
 
@@ -27,9 +27,9 @@ class ShadowDecision:
     act_now: bool
     receptivity: float
     is_critical: bool
-    reasons: List[str]
-    operator_action_observed: Optional[str] = None
-    was_useful_counterfactual: Optional[bool] = None
+    reasons: list[str]
+    operator_action_observed: str | None = None
+    was_useful_counterfactual: bool | None = None
 
 
 class ShadowEvaluationHarness:
@@ -39,7 +39,7 @@ class ShadowEvaluationHarness:
 
     def __init__(self, is_shadow_active: bool = False, max_history: int = 200):
         self.is_shadow_active = is_shadow_active
-        self.history: Deque[ShadowDecision] = collections.deque(maxlen=max_history)
+        self.history: collections.deque[ShadowDecision] = collections.deque(maxlen=max_history)
 
     def should_suppress_output(self) -> bool:
         """Returns True if the engine is running in silent shadow mode."""
@@ -54,8 +54,8 @@ class ShadowEvaluationHarness:
         act_now: bool,
         receptivity: float,
         is_critical: bool = False,
-        reasons: Optional[List[str]] = None,
-        now: Optional[float] = None,
+        reasons: list[str] | None = None,
+        now: float | None = None,
     ) -> ShadowDecision:
         """Logs a counterfactual decision that would have been executed in live mode."""
         d = ShadowDecision(
@@ -75,7 +75,7 @@ class ShadowEvaluationHarness:
                         proposal_title, channel_suggested, priority, act_now)
         return d
 
-    def observe_operator_event(self, action_summary: str, timestamp: Optional[float] = None):
+    def observe_operator_event(self, action_summary: str, timestamp: float | None = None):
         """Correlates subsequent operator actions against recent shadow recommendations."""
         curr = timestamp if timestamp is not None else time.time()
         for d in reversed(self.history):
@@ -84,7 +84,7 @@ class ShadowEvaluationHarness:
                 d.was_useful_counterfactual = True
                 break
 
-    def compute_metrics(self) -> Dict[str, Any]:
+    def compute_metrics(self) -> dict[str, Any]:
         """Calculates counterfactual precision, intervention frequency, and critical coverage."""
         total = len(self.history)
         if total == 0:

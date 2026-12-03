@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import math
 import time
-from typing import List, Optional
 
 from brain.awareness.proactive.contracts import (
     ModalityTier,
@@ -26,7 +25,7 @@ class SensoryPresenceSignals:
     """Generates empathetic presence, return-from-away, frustration recovery & fatigue cues."""
 
     def __init__(self) -> None:
-        self._last_flow: Optional[UserFlowState] = None
+        self._last_flow: UserFlowState | None = None
         self._last_frustration_emit: float = 0.0
         self._last_return_emit: float = 0.0
         self._last_victory_emit: float = 0.0
@@ -34,9 +33,9 @@ class SensoryPresenceSignals:
         self._last_poll_ts: float = 0.0
         self._last_study_alert: str = ""
 
-    def poll(self, sit: SituationSnapshot, now: Optional[float] = None) -> List[ProactiveEvent]:
+    def poll(self, sit: SituationSnapshot, now: float | None = None) -> list[ProactiveEvent]:
         curr = time.time() if now is None else now
-        events: List[ProactiveEvent] = []
+        events: list[ProactiveEvent] = []
         dt = max(0.0, curr - self._last_poll_ts) if self._last_poll_ts else 0.0
         self._last_poll_ts = curr
         decay = math.exp(-dt / 900.0) if dt > 0 else 1.0

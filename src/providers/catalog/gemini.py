@@ -15,7 +15,7 @@ import asyncio
 import json
 import logging
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from providers.base import (
     BaseLLMProvider,
@@ -28,7 +28,7 @@ from providers.base import (
 logger = logging.getLogger("AYU.Providers.Gemini")
 
 
-def _convert_schema_to_gemini(schema: Dict[str, Any]) -> Dict[str, Any]:
+def _convert_schema_to_gemini(schema: dict[str, Any]) -> dict[str, Any]:
     """Recursively converts lowercase json schema types to uppercase Gemini types."""
     res = {}
     for k, v in schema.items():
@@ -49,13 +49,13 @@ class GeminiProvider(BaseLLMProvider):
     name: str = "gemini"
     api_key_env_var: str = "GEMINI_API_KEY"
     fallback_model: str = "gemma-4-31b-it"
-    default_models: List[str] = [
+    default_models: list[str] = [
         "gemini-3.8-flash",
         "gemini-3.1-flash-lite",
         "gemma-4-31b-it",
         "gemini-flash-latest",
     ]
-    escalation_models: List[str] = [
+    escalation_models: list[str] = [
         "gemini-3.8-flash",
         "gemini-3.1-flash-lite",
         "gemma-4-31b-it",
@@ -133,9 +133,9 @@ class GeminiProvider(BaseLLMProvider):
 
     async def complete(
         self,
-        messages: List[Dict[str, Any]],
-        tools: Optional[List[Dict[str, Any]]] = None,
-        model: Optional[str] = None,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+        model: str | None = None,
         max_tokens: int = 1000,
         temperature: float = 0.2,
         **kwargs: Any,
@@ -183,7 +183,7 @@ class GeminiProvider(BaseLLMProvider):
                 )
 
         # Merge consecutive turns with the same role
-        contents: List[types.Content] = []
+        contents: list[types.Content] = []
         for c in raw_contents:
             if contents and contents[-1].role == c.role:
                 contents[-1].parts.extend(c.parts)
@@ -256,7 +256,7 @@ class GeminiProvider(BaseLLMProvider):
                 if getattr(p, "function_call", None):
                     fcalls.append(p.function_call)
 
-        tool_calls: List[NormalizedToolCall] = []
+        tool_calls: list[NormalizedToolCall] = []
         for i, fc in enumerate(fcalls):
             call_id = f"gemini_call_{i}"
             args_str = json.dumps(fc.args or {}) if not isinstance(fc.args, str) else fc.args

@@ -4,24 +4,23 @@ Handles command catalog listing, single/batch execution over WebSocket,
 and external HTTP forwarder configuration.
 """
 
-import uuid
 import asyncio
 import logging
-from typing import Dict, List, Optional
-from fastapi import APIRouter, HTTPException, Query, BackgroundTasks
+import uuid
 
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
+from src.core.forwarder import http_forwarder
+from src.core.models import (
+    CommandOutputPayload,
+    DispatchAllRequest,
+    DispatchReceipt,
+    ExecuteCommandRequest,
+    TargetServerConfig,
+)
+from src.core.websocket_manager import ws_manager
 from src.registry.registry import COMMAND_REGISTRY
 from src.vault import db
 from src.vault.storage import storage_manager
-from src.core.forwarder import http_forwarder
-from src.core.websocket_manager import ws_manager
-from src.core.models import (
-    TargetServerConfig,
-    CommandOutputPayload,
-    DispatchReceipt,
-    ExecuteCommandRequest,
-    DispatchAllRequest,
-)
 
 logger = logging.getLogger("dronzer_commands")
 router = APIRouter()
@@ -32,9 +31,9 @@ COMMAND_FANOUT_SEMAPHORE = asyncio.Semaphore(20)
 
 async def dispatch_single_command_flow(
     command_name: str,
-    arg: Optional[str] = None,
-    device_id: Optional[str] = None,
-    custom_target_url: Optional[str] = None,
+    arg: str | None = None,
+    device_id: str | None = None,
+    custom_target_url: str | None = None,
     timeout: float = 12.0,
 ) -> DispatchReceipt:
     """
@@ -162,7 +161,7 @@ async def dispatch_single_command_flow(
 @router.get("/api/commands", tags=["Commands"])
 async def list_all_commands():
     """Returns the complete registry of all 48 DRONZER commands with metadata."""
-    grouped: Dict[str, list] = {}
+    grouped: dict[str, list] = {}
     for cmd in COMMAND_REGISTRY.values():
         cat = cmd.category.value
         if cat not in grouped:
@@ -240,7 +239,7 @@ async def dispatch_all_commands(req: DispatchAllRequest, background_tasks: Backg
         )
 
     target_url = req.target_server_url or http_forwarder.config.target_url
-    results: List[DispatchReceipt] = []
+    results: list[DispatchReceipt] = []
 
     logger.info(f"Starting batch dispatch of ALL DRONZER commands to live device: {target_url}")
 
@@ -278,7 +277,7 @@ async def dispatch_all_commands(req: DispatchAllRequest, background_tasks: Backg
 
 
 @router.post("/api/output/forward", tags=["Forwarding"])
-async def forward_custom_output(payload: CommandOutputPayload, custom_url: Optional[str] = None):
+async def forward_custom_output(payload: CommandOutputPayload, custom_url: str | None = None):
     """Directly forwards an externally generated DRONZER command output to the target server."""
     receipt = await http_forwarder.send_output_to_server(payload, custom_url=custom_url)
     db.record_http_receipt(receipt.model_dump())

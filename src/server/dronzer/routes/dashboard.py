@@ -3,10 +3,10 @@ System & Dashboard Routes for DRONZER Server.
 Serves web interface, health checks, and system diagnostics.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
 from fastapi import APIRouter
 from fastapi.responses import HTMLResponse
-
 from src.core.websocket_manager import ws_manager
 from src.dash.dashboard import get_dashboard_html
 
@@ -22,7 +22,7 @@ async def health_check():
         "version": "2.1.0",
         "active_devices": len(ws_manager.device_connections),
         "active_operators": len(ws_manager.operator_connections),
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
     }
 
 

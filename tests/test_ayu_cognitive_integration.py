@@ -14,7 +14,9 @@ Verifies real end-to-end A.Y.U. host wiring without mocks bypassing core pipelin
 from __future__ import annotations
 
 import asyncio
+import importlib.util
 import json
+import sys
 import time
 from pathlib import Path
 
@@ -22,10 +24,24 @@ import pytest
 
 from brain.cognitive.security.provenance import Prov
 from core.cognitive_bridge import AyuCognitiveBridge, reset_cognitive_bridge
+from core.config import DASHBOARD_TS_DIR
 from core.system import CoreSystem
-from dashboard.window import EmbeddedServer
 from speech.frontend_engine import LiveSessionEngine
 from tools.registry.dispatcher import dispatch_tool, register_tool_handler, unregister_tool_handler
+
+
+def _load_embedded_server():
+    if str(DASHBOARD_TS_DIR) not in sys.path:
+        sys.path.insert(0, str(DASHBOARD_TS_DIR))
+    spec = importlib.util.spec_from_file_location("dashboard_ts_window", str(DASHBOARD_TS_DIR / "window.py"))
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["dashboard_ts_window"] = mod
+    spec.loader.exec_module(mod)
+    return getattr(mod, "EmbeddedServer")
+
+
+EmbeddedServer = _load_embedded_server()
 
 
 def test_ayu_cognitive_bridge_end_to_end_live_session_and_voice_sync(tmp_path: Path, monkeypatch):

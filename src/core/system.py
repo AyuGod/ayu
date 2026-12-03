@@ -8,16 +8,16 @@ and registered tool systems.
 
 from __future__ import annotations
 
-from pathlib import Path
 import threading
-from typing import Any, Dict, Optional, Union
+from pathlib import Path
+from typing import Any
+
+from brain.memory.manager import MemoryManager, get_memory_manager
 
 # Ensure workspace root and src are in sys.path
 from core.config import (
     PROJECT_ROOT as _ROOT,
 )
-
-from brain.memory.manager import MemoryManager, get_memory_manager
 
 
 class CoreSystem:
@@ -25,8 +25,8 @@ class CoreSystem:
 
     def __init__(
         self,
-        memory: Optional[MemoryManager] = None,
-        workspace_root: Optional[Union[str, Path]] = None,
+        memory: MemoryManager | None = None,
+        workspace_root: str | Path | None = None,
     ):
         self.workspace_root = Path(workspace_root) if workspace_root else _ROOT
         self._lock = threading.RLock()
@@ -35,9 +35,9 @@ class CoreSystem:
         self.memory = memory if memory is not None else get_memory_manager()
 
         # Lazy references to peripheral subsystems
-        self._speech_engine: Optional[Any] = None
-        self._face_server: Optional[Any] = None
-        self._cognitive_bridge: Optional[Any] = None
+        self._speech_engine: Any | None = None
+        self._face_server: Any | None = None
+        self._cognitive_bridge: Any | None = None
 
     # ── Subsystem Accessors ───────────────────────────────────────────────────
 
@@ -89,7 +89,7 @@ class CoreSystem:
 
     # ── Memory & Prompt Synthesis ─────────────────────────────────────────────
 
-    def build_system_prompt(self, base_directive: Optional[str] = None) -> str:
+    def build_system_prompt(self, base_directive: str | None = None) -> str:
         """Synthesizes the complete prompt context incorporating Vault directives."""
         if base_directive is None:
             candidates = (
@@ -119,8 +119,8 @@ class CoreSystem:
         self,
         role: str,
         content: str,
-        session_id: Optional[str] = None,
-        metadata: Optional[Dict[str, Any]] = None,
+        session_id: str | None = None,
+        metadata: dict[str, Any] | None = None,
     ) -> int:
         """Logs an interaction directly into memory.db."""
         return self.memory.log_message(
@@ -134,7 +134,7 @@ class CoreSystem:
         self,
         user_message: str,
         assistant_response: str,
-        session_id: Optional[str] = None,
+        session_id: str | None = None,
     ) -> None:
         """Convenience method to record a complete user-assistant exchange."""
         self.memory.log_turn(
@@ -145,13 +145,13 @@ class CoreSystem:
 
     def save_memory(
         self,
-        category: Optional[str] = None,
+        category: str | None = None,
         key: str = "",
         value: str = "",
-        target: Optional[str] = None,
-        section: Optional[str] = None,
+        target: str | None = None,
+        section: str | None = None,
         **kwargs: Any,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Saves a memory item into both SQLite KV and the Markdown Vault."""
         return self.memory.save_memory(
             category=category,
@@ -162,15 +162,15 @@ class CoreSystem:
             **kwargs,
         )
 
-    def recall_memory(self, query: str, limit: int = 5) -> Dict[str, Any]:
+    def recall_memory(self, query: str, limit: int = 5) -> dict[str, Any]:
         """Recalls facts across Vault and SQLite conversation history."""
         return self.memory.recall_memory(query, limit=limit)
 
     # ── Diagnostic & System Status ────────────────────────────────────────────
 
-    def get_status(self) -> Dict[str, Any]:
+    def get_status(self) -> dict[str, Any]:
         """Returns consolidated diagnostic health across all core subsystems."""
-        status: Dict[str, Any] = {
+        status: dict[str, Any] = {
             "system": "A.Y.U Core",
             "workspace": str(self.workspace_root),
             "memory": self.memory.get_status(),
@@ -193,13 +193,13 @@ class CoreSystem:
 
 # ── Global Singleton Accessor ────────────────────────────────────────────────
 
-_GLOBAL_CORE_SYSTEM: Optional[CoreSystem] = None
+_GLOBAL_CORE_SYSTEM: CoreSystem | None = None
 _CORE_LOCK = threading.Lock()
 
 
 def get_core_system(
-    memory: Optional[MemoryManager] = None,
-    workspace_root: Optional[Union[str, Path]] = None,
+    memory: MemoryManager | None = None,
+    workspace_root: str | Path | None = None,
 ) -> CoreSystem:
     """Retrieves or creates the global CoreSystem instance."""
     global _GLOBAL_CORE_SYSTEM

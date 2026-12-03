@@ -11,7 +11,7 @@ Orchestrates dynamic model completion across the provider ladder:
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from providers.base import (
     BaseLLMProvider,
@@ -24,7 +24,7 @@ from routers.prompt_caching import CacheBreakpointPlanner, strip_cache_markers
 
 logger = logging.getLogger("AYU.Routers.LLMRouter")
 
-DEFAULT_CASCADE_ORDER: List[str] = [
+DEFAULT_CASCADE_ORDER: list[str] = [
     "groq",
     "openrouter",
     "gemini",
@@ -48,7 +48,7 @@ class ProviderRegistry:
     def __init__(self) -> None:
         self.breaker = get_circuit_breaker()
 
-    def get_configured_order(self) -> List[str]:
+    def get_configured_order(self) -> list[str]:
         """Reads LLM_PROVIDER_ORDER from .env, falling back to DEFAULT_CASCADE_ORDER."""
         custom_order = read_env_var("LLM_PROVIDER_ORDER", "")
         if custom_order:
@@ -62,8 +62,8 @@ class ProviderRegistry:
 
     def get_active_providers(
         self,
-        preferred_provider: Optional[str] = None,
-    ) -> List[BaseLLMProvider]:
+        preferred_provider: str | None = None,
+    ) -> list[BaseLLMProvider]:
         """
         Returns list of configured and available providers in priority order.
         Filters out any provider currently tripped by the CircuitBreaker.
@@ -75,7 +75,7 @@ class ProviderRegistry:
                 order.remove(clean_pref)
                 order.insert(0, clean_pref)
 
-        active: List[BaseLLMProvider] = []
+        active: list[BaseLLMProvider] = []
         for name in order:
             provider = get_catalog_provider(name)
             if provider is None:
@@ -99,7 +99,7 @@ class ProviderRegistry:
         return active
 
 
-_REGISTRY_INSTANCE: Optional[ProviderRegistry] = None
+_REGISTRY_INSTANCE: ProviderRegistry | None = None
 
 
 def get_provider_registry() -> ProviderRegistry:
@@ -111,13 +111,13 @@ def get_provider_registry() -> ProviderRegistry:
 
 
 async def dispatch_llm_completion(
-    messages: List[Dict[str, Any]],
-    tools: Optional[List[Dict[str, Any]]] = None,
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]] | None = None,
     max_tokens: int = 1000,
     temperature: float = 0.2,
     escalate: bool = False,
-    preferred_provider: Optional[str] = None,
-    preferred_model: Optional[str] = None,
+    preferred_provider: str | None = None,
+    preferred_model: str | None = None,
     enable_prompt_cache: bool = True,
     cache_ttl: str = "5m",
     **kwargs: Any,
@@ -151,7 +151,7 @@ async def dispatch_llm_completion(
                 f"All configured LLM providers are currently tripped or cooling down: {configured_any}"
             )
 
-    last_error: Optional[Exception] = None
+    last_error: Exception | None = None
     planner = CacheBreakpointPlanner(ttl=cache_ttl)
 
     for provider in active_providers:

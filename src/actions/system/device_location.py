@@ -14,16 +14,14 @@ import platform
 import subprocess
 import time
 import urllib.request
-from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any
 
 # Import centralized config paths and utilities
 from core.config import (
-    CONFIG_DIR,
-    USER_CONFIG_DIR,
     LOCATION_CACHE_FILE,
-    SETTINGS_FILE,
     ROOT_SETTINGS_FILE,
+    SETTINGS_FILE,
+    USER_CONFIG_DIR,
     load_json_config,
     save_json_config,
 )
@@ -32,12 +30,12 @@ _CONFIG_DIR = USER_CONFIG_DIR
 _CACHE_FILE = LOCATION_CACHE_FILE
 _SETTINGS_FILE = SETTINGS_FILE
 
-_MEMORY_CACHE: Optional[Dict[str, Any]] = None
+_MEMORY_CACHE: dict[str, Any] | None = None
 _MEMORY_CACHE_TIME: float = 0
 _CACHE_TTL: float = 1800.0  # 30 minutes
 
 
-def _read_manual_override() -> Optional[str]:
+def _read_manual_override() -> str | None:
     """Checks if the user configured a manual city override in app_settings.json."""
     # Check user-specific settings file first, then root settings file
     for candidate in (_SETTINGS_FILE, ROOT_SETTINGS_FILE):
@@ -53,7 +51,7 @@ def _read_manual_override() -> Optional[str]:
     return None
 
 
-def _read_disk_cache() -> Optional[Dict[str, Any]]:
+def _read_disk_cache() -> dict[str, Any] | None:
     """Reads cached location from disk if fresh."""
     if _CACHE_FILE.exists():
         try:
@@ -67,7 +65,7 @@ def _read_disk_cache() -> Optional[Dict[str, Any]]:
     return None
 
 
-def _write_disk_cache(data: Dict[str, Any]) -> None:
+def _write_disk_cache(data: dict[str, Any]) -> None:
     """Writes detected location to disk cache."""
     try:
         data_copy = dict(data)
@@ -77,7 +75,7 @@ def _write_disk_cache(data: Dict[str, Any]) -> None:
         pass
 
 
-def _reverse_geocode_osm(lat: float, lon: float) -> Optional[str]:
+def _reverse_geocode_osm(lat: float, lon: float) -> str | None:
     """Reverse geocodes coordinates using OpenStreetMap Nominatim."""
     try:
         url = f"https://nominatim.openstreetmap.org/reverse?format=json&lat={lat}&lon={lon}"
@@ -97,7 +95,7 @@ def _reverse_geocode_osm(lat: float, lon: float) -> Optional[str]:
         return None
 
 
-def _detect_via_windows_api() -> Optional[Dict[str, Any]]:
+def _detect_via_windows_api() -> dict[str, Any] | None:
     """Attempts hardware/Wi-Fi location detection via Windows System.Device.Location."""
     if platform.system() != "Windows":
         return None
@@ -137,7 +135,7 @@ def _detect_via_windows_api() -> Optional[Dict[str, Any]]:
     return None
 
 
-def _detect_via_ip_services() -> Optional[Dict[str, Any]]:
+def _detect_via_ip_services() -> dict[str, Any] | None:
     """Fast, accurate IP geolocation using multi-provider cascade."""
     endpoints = [
         ("ipwho.is", "https://ipwho.is/", "city", "latitude", "longitude", "region"),
@@ -167,7 +165,7 @@ def _detect_via_ip_services() -> Optional[Dict[str, Any]]:
     return None
 
 
-def get_device_location(force_refresh: bool = False) -> Dict[str, Any]:
+def get_device_location(force_refresh: bool = False) -> dict[str, Any]:
     global _MEMORY_CACHE, _MEMORY_CACHE_TIME
 
     # 1. Manual user override check

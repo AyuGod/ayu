@@ -14,6 +14,9 @@
 
 </div>
 
+> [!IMPORTANT]
+> **Current Focus — Polishing & Hardening Only**: Right now, my devs are focused **strictly on fixing, tuning, and hardening what already exists**. No new features are being added for the moment—all effort is going into squashing edge cases, stabilizing existing pipelines, and making every current capability rock-solid.
+
 ---
 
 ## Table of Contents
@@ -171,7 +174,7 @@ Inside `src/brain/`, my proactive and cognitive modules mirror real human conver
 │   ├── mgc/                         # Message Gateway Core (bandit, PII scanner & ASGI/HTTP taps)
 │   ├── tools/                       # Universal MCP bridge, Kernel Job-Object reaper & tool dispatcher
 │   ├── actions/ & connections/      # Domain actions (globe, study guard) & external MCP connectors
-│   ├── dashboard/ & dashboard.ts/   # Desktop studio, overseer supervisor & TypeScript frontend
+│   ├── dashboard.ts/                # Desktop studio, overseer supervisor & TypeScript frontend
 │   ├── face/                        # Embodied WebGL frontend & formant/phonetic lip-sync
 │   └── server/                      # Local REST API & backend services
 └── tests/                           # Cognitive, DSP, provider, MCP, and invariant test suites

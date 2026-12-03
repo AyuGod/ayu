@@ -1,10 +1,10 @@
 # A.Y.U. 3D Model Lip-Synchronization System
 
 ## Overview
-This package integrates the complete 3D model lip-synchronization logic from `Mark-LVI` and the robotic face & conduit texture placement logic from `Z:\AGI\Luna\assets\jarvis_face`.
+This package integrates the 3D model lip-synchronization logic from `Mark-LVI` with the robotic face and conduit texture placement pipeline.
 
 ## Model & Texture Specifications
-- **Model**: `Z:\A.Y.U.bkp\face\model.glb`
+- **Model**: `src/face/model.glb`
   - Mesh Nodes: `Face_Node` (`Face_MediaPipe`), `Hood_Node` (`Hood_Cloak`), `Eyes_Node` (`Eyeballs`).
   - Morph Targets (8 total):
     1. `jawOpen`: Jaw rotation/opening [0.0..1.0]
@@ -15,7 +15,7 @@ This package integrates the complete 3D model lip-synchronization logic from `Ma
     6. `eyeBlink`: Natural autonomous and expressive blinking [0.0..1.0]
     7. `eyeBlinkLeft`: Left eyelid blink [0.0..1.0]
     8. `eyeBlinkRight`: Right eyelid blink [0.0..1.0]
-- **Textures**: Located in `Z:\A.Y.U.bkp\face\` (and `textures/`):
+- **Textures**: Located in `src/face/` (and `src/face/textures/`):
   - `robotic_face_texture.jpg`: UV-mapped to Face_MediaPipe (`flipY = false`, `sRGBEncoding`).
   - `robotic_conduits_mask.png`: Multi-channel glow conduit shader mask (`flipY = false`).
   - `cyber_eye_green.png` & `cyber_eye_red.png`: Real-time speech blending shader for cybernetic eyes.

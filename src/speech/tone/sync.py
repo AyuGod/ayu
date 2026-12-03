@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import Any, Optional
+from typing import Any
 
 from .engine import ToneEngine
 from .profiles import TonePreset, ToneProfile
@@ -23,26 +23,26 @@ class ToneSyncBridge:
 
     def __init__(
         self,
-        tone_engine: Optional[ToneEngine] = None,
+        tone_engine: ToneEngine | None = None,
         *,
-        proactive_adapter: Optional[Any] = None,
-        cognitive_state_mgr: Optional[Any] = None,
-        speech_engine: Optional[Any] = None,
+        proactive_adapter: Any | None = None,
+        cognitive_state_mgr: Any | None = None,
+        speech_engine: Any | None = None,
     ) -> None:
         self._lock = threading.RLock()
         self.tone_engine = tone_engine or ToneEngine()
         self._proactive = proactive_adapter
         self._cog_state_mgr = cognitive_state_mgr
         self._speech_engine = speech_engine
-        self._last_pushed_preset: Optional[TonePreset] = None
+        self._last_pushed_preset: TonePreset | None = None
 
     def bind(
         self,
         *,
-        proactive_adapter: Optional[Any] = None,
-        cognitive_state_mgr: Optional[Any] = None,
-        speech_engine: Optional[Any] = None,
-    ) -> "ToneSyncBridge":
+        proactive_adapter: Any | None = None,
+        cognitive_state_mgr: Any | None = None,
+        speech_engine: Any | None = None,
+    ) -> ToneSyncBridge:
         with self._lock:
             if proactive_adapter is not None:
                 self._proactive = proactive_adapter
@@ -52,7 +52,7 @@ class ToneSyncBridge:
                 self._speech_engine = speech_engine
         return self
 
-    def evaluate_current(self, *, now: Optional[float] = None) -> ToneProfile:
+    def evaluate_current(self, *, now: float | None = None) -> ToneProfile:
         """Pull latest proactive + cognitive snapshots and return the active `ToneProfile`."""
         sit = None
         affect = None
@@ -82,7 +82,7 @@ class ToneSyncBridge:
 
         return self.tone_engine.evaluate(sit=sit, affect=affect, cog_state=cog_state, now=now)
 
-    def on_tick(self, *, now: Optional[float] = None, force: bool = False) -> Optional[ToneProfile]:
+    def on_tick(self, *, now: float | None = None, force: bool = False) -> ToneProfile | None:
         """
         Evaluate tone and, if the preset shifted, send a silent mid-session update
         to `LiveSessionEngine` (never interrupting active speech).

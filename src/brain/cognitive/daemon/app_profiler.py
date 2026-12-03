@@ -18,15 +18,15 @@ Multi-layered dynamic introspection:
 from __future__ import annotations
 
 import ctypes
-from ctypes import wintypes
-from dataclasses import dataclass, field
 import json
 import logging
 import os
-from pathlib import Path
 import re
 import threading
-from typing import Any, Dict, List, Optional, Set, Tuple, Union
+from ctypes import wintypes
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
 
 logger = logging.getLogger("AYU.Cognitive.AppProfiler")
 
@@ -75,7 +75,7 @@ def extract_pe_metadata(filepath: str) -> PEMetadata:
             buf, "\\VarFileInfo\\Translation", ctypes.byref(p_trans), ctypes.byref(trans_len)
         )
 
-        sub_blocks: List[str] = []
+        sub_blocks: list[str] = []
         if res and trans_len.value >= 4 and p_trans.value:
             trans_array = ctypes.cast(p_trans, ctypes.POINTER(wintypes.WORD))
             num_trans = trans_len.value // 4
@@ -93,7 +93,7 @@ def extract_pe_metadata(filepath: str) -> PEMetadata:
             "\\StringFileInfo\\04090000\\",
         ])
 
-        extracted: Dict[str, str] = {}
+        extracted: dict[str, str] = {}
         target_keys = ["FileDescription", "ProductName", "CompanyName", "OriginalFilename", "InternalName"]
 
         for sub in sub_blocks:
@@ -127,7 +127,7 @@ def extract_pe_metadata(filepath: str) -> PEMetadata:
 # 2. COGNITIVE SEMANTIC TAXONOMY & APP.MAP DYNAMIC LOADER
 # ─────────────────────────────────────────────────────────────────────────────
 
-_CACHED_APP_MAP_DATA: Optional[Dict[str, Any]] = None
+_CACHED_APP_MAP_DATA: dict[str, Any] | None = None
 _CACHED_APP_MAP_MTIME: float = 0.0
 _APP_MAP_LOCK = threading.Lock()
 
@@ -142,7 +142,7 @@ def get_default_app_map_path() -> Path:
     return local_map
 
 
-_FALLBACK_APP_MAP: Dict[str, Any] = {
+_FALLBACK_APP_MAP: dict[str, Any] = {
     "version": "1.0",
     "default_category": "GENERAL",
     "categories": {
@@ -190,9 +190,9 @@ _FALLBACK_APP_MAP: Dict[str, Any] = {
 
 
 def load_app_map(
-    map_path: Optional[Union[str, Path]] = None,
+    map_path: str | Path | None = None,
     reload: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """
     Loads, caches, and hot-reloads application and content taxonomy from app.map.
     Supports comments (// or #) and auto-detects disk modifications via mtime.
@@ -241,7 +241,7 @@ class AppProfile:
     class_name: str
     category: str
     confidence: float
-    tags: List[str] = field(default_factory=list)
+    tags: list[str] = field(default_factory=list)
     description: str = ""
     product: str = ""
     company: str = ""
@@ -251,7 +251,7 @@ class AppProfile:
     is_sensitive: bool = False
     active_document: str = ""
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "process_name": self.process_name,
             "exe_path": self.exe_path,
@@ -273,8 +273,8 @@ class AppProfile:
 
 def extract_active_document_and_category(
     title: str,
-    app_map: Optional[Dict[str, Any]] = None,
-) -> Tuple[str, Optional[str]]:
+    app_map: dict[str, Any] | None = None,
+) -> tuple[str, str | None]:
     """
     Extracts active document/file and its inferred category from window title
     using rules and separators defined in app.map content_detection.
@@ -326,7 +326,7 @@ def extract_active_document_and_category(
     return doc_name, inferred_cat
 
 
-def extract_active_document(title: str, app_map: Optional[Dict[str, Any]] = None) -> str:
+def extract_active_document(title: str, app_map: dict[str, Any] | None = None) -> str:
     """Extracts active filename or document name from window title."""
     doc, _ = extract_active_document_and_category(title, app_map)
     return doc
@@ -344,8 +344,8 @@ class DynamicAppProfiler:
 
     def __init__(self, max_cache_entries: int = 512):
         self._max_cache = max_cache_entries
-        self._pe_cache: Dict[str, PEMetadata] = {}
-        self._profile_cache: Dict[Tuple[str, str], AppProfile] = {}
+        self._pe_cache: dict[str, PEMetadata] = {}
+        self._profile_cache: dict[tuple[str, str], AppProfile] = {}
 
     def get_pe_info(self, exe_path: str) -> PEMetadata:
         """Retrieves or inspects PE metadata for the given executable path."""
@@ -367,7 +367,7 @@ class DynamicAppProfiler:
         pid: int,
         title: str,
         process_name: str,
-        exe_path: Optional[str] = None,
+        exe_path: str | None = None,
     ) -> AppProfile:
         """
         Dynamically analyzes a window and its underlying process to determine
@@ -454,9 +454,9 @@ class DynamicAppProfiler:
         pe: PEMetadata,
         class_name: str,
         title: str,
-        app_map: Optional[Dict[str, Any]] = None,
-        inferred_content_cat: Optional[str] = None,
-    ) -> Tuple[str, float, List[str]]:
+        app_map: dict[str, Any] | None = None,
+        inferred_content_cat: str | None = None,
+    ) -> tuple[str, float, list[str]]:
         """
         Evaluates vendor metadata, window class, and window title against the
         cognitive taxonomy to produce a category and confidence score.
@@ -485,8 +485,8 @@ class DynamicAppProfiler:
         title_text = (title or "").lower()
         title_tokens = set(re.findall(r"[a-zA-Z0-9_\-]+", title_text))
 
-        scores: Dict[str, float] = {}
-        matched_tags: Set[str] = set()
+        scores: dict[str, float] = {}
+        matched_tags: set[str] = set()
 
         # Direct keyword/executable mapping (highest priority identity signal)
         direct_cat = kw_map.get(proc_clean)
@@ -576,7 +576,7 @@ class DynamicAppProfiler:
 
 
 # Global singleton profiler
-_PROFILER_INSTANCE: Optional[DynamicAppProfiler] = None
+_PROFILER_INSTANCE: DynamicAppProfiler | None = None
 
 
 def get_app_profiler() -> DynamicAppProfiler:

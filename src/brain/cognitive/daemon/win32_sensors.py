@@ -14,9 +14,9 @@ Completely dynamic — zero hardcoded process sets or keyword guessing.
 from __future__ import annotations
 
 import ctypes
-from ctypes import wintypes
 import logging
-from typing import Any, Dict, Optional
+from ctypes import wintypes
+from typing import Any
 
 from .app_profiler import AppProfile, get_app_profiler
 from .hardware_probes import (
@@ -102,7 +102,7 @@ def get_idle_seconds() -> float:
     return 0.0
 
 
-def get_foreground_window_info() -> Dict[str, Any]:
+def get_foreground_window_info() -> dict[str, Any]:
     """
     Inspects the currently active foreground window and process.
     Uses DynamicAppProfiler to autodetect application category, vendor metadata,
@@ -203,7 +203,7 @@ def get_foreground_window_info() -> Dict[str, Any]:
         }
 
 
-def get_user_notification_state(hwnd: int = 0) -> Dict[str, Any]:
+def get_user_notification_state(hwnd: int = 0) -> dict[str, Any]:
     """
     Queries Windows shell state and true monitor geometry for
     Fullscreen / Presentation Mode / Focus Assist.
@@ -217,7 +217,7 @@ def get_user_notification_state(hwnd: int = 0) -> Dict[str, Any]:
     return get_fullscreen_and_presentation_state(hwnd=int(hwnd))
 
 
-def detect_active_calls(fg: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def detect_active_calls(fg: dict[str, Any] | None = None) -> dict[str, Any]:
     """
     Autodetects whether an active VoIP, video conference, or voice call is in progress.
     Directly queries Windows CapabilityAccessManager (microphone & webcam)

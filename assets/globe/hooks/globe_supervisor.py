@@ -1,7 +1,7 @@
 """
 Supervised Launcher for A.Y.U. Globe.
 Runs `assets/globe/run_globe.py` with Chromium stderr logging and invokes
-`src/dashboard/.overseer` CrashAnalyzer if the process terminates abnormally.
+`src/dashboard.ts/.overseer` CrashAnalyzer if the process terminates abnormally.
 """
 
 from __future__ import annotations

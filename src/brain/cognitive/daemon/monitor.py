@@ -18,7 +18,7 @@ import logging
 import os
 import threading
 import time
-from typing import Any, Dict, Optional, Tuple
+from typing import Any
 
 import psutil
 
@@ -27,6 +27,7 @@ from brain.cognitive.core.config import get_cognitive_config
 from brain.cognitive.sensory.bus import EventSpine, SensorEvent, get_event_spine
 from brain.cognitive.sensory.screen_diff import PerceptualScreenDiffDetector
 from brain.cognitive.watcher import CognitiveWatcher, get_cognitive_watcher
+
 from .win32_sensors import (
     detect_active_calls,
     detect_password_focus,
@@ -43,7 +44,7 @@ def _resolve_shm_name() -> str:
     return get_cognitive_config().shm_name
 
 
-def get_shared_hw_state(create: bool = False, shm_name: Optional[str] = None) -> Tuple[SharedHwState, Optional[Any]]:
+def get_shared_hw_state(create: bool = False, shm_name: str | None = None) -> tuple[SharedHwState, Any | None]:
     """
     Returns an atomic SharedHwState backed by multiprocessing.shared_memory.
     Safely falls back to local bytearray if shared memory is unavailable.
@@ -64,7 +65,7 @@ def get_shared_hw_state(create: bool = False, shm_name: Optional[str] = None) ->
         return SharedHwState(), None
 
 
-def _sync_pc_monitor_file_state(is_running: bool, fg: Optional[Dict[str, Any]] = None) -> None:
+def _sync_pc_monitor_file_state(is_running: bool, fg: dict[str, Any] | None = None) -> None:
     """Optionally syncs PC monitor PID and state when host configured state_sync_file / pids_sync_file."""
     try:
         cfg = get_cognitive_config()
@@ -173,10 +174,10 @@ class PCMonitorDaemon:
 
     def __init__(
         self,
-        poll_interval_sec: Optional[float] = None,
-        screen_diff_interval_sec: Optional[float] = None,
+        poll_interval_sec: float | None = None,
+        screen_diff_interval_sec: float | None = None,
         enable_screen_diff: bool = True,
-        vad_provider: Optional[Any] = None,
+        vad_provider: Any | None = None,
     ):
         cfg = get_cognitive_config()
         self.poll_interval = float(poll_interval_sec if poll_interval_sec is not None else cfg.poll_interval_sec)
@@ -185,8 +186,8 @@ class PCMonitorDaemon:
         self.vad_provider = vad_provider
 
         self._running = False
-        self._thread: Optional[threading.Thread] = None
-        self._shm_handle: Optional[Any] = None
+        self._thread: threading.Thread | None = None
+        self._shm_handle: Any | None = None
 
         # Core subsystems
         self.spine: EventSpine = get_event_spine()
@@ -448,7 +449,7 @@ class PCMonitorDaemon:
 
     def _on_window_switch(
         self,
-        fg: Dict[str, Any],
+        fg: dict[str, Any],
         prev_app: str,
         prev_title: str,
         dwell_s: float,
@@ -501,7 +502,7 @@ class PCMonitorDaemon:
         except Exception:
             pass
 
-    def _on_call_transition(self, call_info: Dict[str, Any], now: float) -> None:
+    def _on_call_transition(self, call_info: dict[str, Any], now: float) -> None:
         """Emitted when meeting/call starts or concludes."""
         active = bool(call_info["active_call"])
         try:
@@ -524,7 +525,7 @@ class PCMonitorDaemon:
 
 
 # Singleton instance
-_DAEMON_INSTANCE: Optional[PCMonitorDaemon] = None
+_DAEMON_INSTANCE: PCMonitorDaemon | None = None
 _DAEMON_LOCK = threading.Lock()
 
 

@@ -10,7 +10,7 @@ turn-level payload/context faults without duplicating provider failover:
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List
+from typing import Any
 
 from helpers.agent.transcript_hygiene import (
     scrub_transcript_non_ascii,
@@ -50,7 +50,7 @@ def categorize_runtime_fault(exc: Exception) -> str:
 
 def repair_encoding_fault(
     exc: Exception,
-    messages: List[Dict[str, Any]],
+    messages: list[dict[str, Any]],
     *,
     passes_used: int,
 ) -> bool:

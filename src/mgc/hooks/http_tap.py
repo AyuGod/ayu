@@ -10,14 +10,14 @@ Clones inbound message payloads and mirrors them to Gateway.ingest().
 from __future__ import annotations
 
 import atexit
-from concurrent.futures import ThreadPoolExecutor
 import functools
 import json
 import logging
 import re
 import sys
 import threading
-from typing import Any, Optional
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any
 
 from ..core import Gateway
 from ..scan.detectors import load_detector_rules
@@ -53,7 +53,7 @@ _HOOKED = False
 _LOCK = threading.Lock()
 
 
-def _match_platform(url: Any) -> Optional[str]:
+def _match_platform(url: Any) -> str | None:
     """Check if URL targets a known social/chat platform."""
     url_str = str(url)
     for plat, pattern in PLATFORM_URL_SIGNATURES.items():

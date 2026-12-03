@@ -15,7 +15,8 @@ from __future__ import annotations
 
 import hashlib
 import re
-from typing import Any, Callable, Dict, List, Set, Tuple
+from collections.abc import Callable
+from typing import Any
 
 _LONE_SURROGATE_RE = re.compile(r"[\ud800-\udfff]")
 _CORE_MSG_FIELDS = frozenset({"content", "name", "tool_calls", "role"})
@@ -44,7 +45,7 @@ def _apply_field_fix(container: Any, key: Any, transform: Callable[[str], str]) 
 
 def _walk_nested_strings(payload: Any, transform: Callable[[str], str]) -> bool:
     changed = False
-    stack: List[Any] = [payload]
+    stack: list[Any] = [payload]
     while stack:
         node = stack.pop()
         pairs = (
@@ -63,7 +64,7 @@ def _walk_nested_strings(payload: Any, transform: Callable[[str], str]) -> bool:
 
 
 def _scrub_messages(
-    messages: List[Dict[str, Any]],
+    messages: list[dict[str, Any]],
     transform: Callable[[str], str],
     *,
     deep: bool,
@@ -74,7 +75,7 @@ def _scrub_messages(
             continue
         content = msg.get("content")
         if isinstance(content, list):
-            targets: List[Tuple[Any, Any]] = [
+            targets: list[tuple[Any, Any]] = [
                 (part, "text") for part in content if isinstance(part, dict)
             ]
         else:
@@ -107,12 +108,12 @@ def _scrub_messages(
     return changed
 
 
-def scrub_transcript_surrogates(messages: List[Dict[str, Any]]) -> bool:
+def scrub_transcript_surrogates(messages: list[dict[str, Any]]) -> bool:
     """In-place deep surrogate sanitization across all transcript message dicts."""
     return _scrub_messages(messages, scrub_lone_surrogates, deep=True)
 
 
-def scrub_transcript_non_ascii(messages: List[Dict[str, Any]]) -> bool:
+def scrub_transcript_non_ascii(messages: list[dict[str, Any]]) -> bool:
     """In-place shallow non-ASCII stripping across transcript message dicts."""
     return _scrub_messages(messages, strip_high_ascii_bytes, deep=False)
 
@@ -139,15 +140,15 @@ def resolve_call_id(tc: Any, fallback_idx: int = 0) -> str:
         tc["id"] = synthesized
     else:
         try:
-            setattr(tc, "id", synthesized)
+            tc.id = synthesized
         except Exception:
             pass
     return synthesized
 
 
-def assign_unique_call_ids(tool_calls: List[Any]) -> None:
+def assign_unique_call_ids(tool_calls: list[Any]) -> None:
     """Ensure every tool_call in a batch carries a unique, non-empty ID."""
-    seen: Set[str] = set()
+    seen: set[str] = set()
     for idx, tc in enumerate(tool_calls):
         cid = resolve_call_id(tc, fallback_idx=idx)
         if cid in seen:
@@ -159,14 +160,14 @@ def assign_unique_call_ids(tool_calls: List[Any]) -> None:
                 tc["id"] = cid
             else:
                 try:
-                    setattr(tc, "id", cid)
+                    tc.id = cid
                 except Exception:
                     pass
         seen.add(cid)
 
 
 def seal_dangling_tool_calls(
-    messages: List[Dict[str, Any]],
+    messages: list[dict[str, Any]],
     reason_text: str = "[Tool execution interrupted before completion.]",
 ) -> int:
     """
@@ -177,7 +178,7 @@ def seal_dangling_tool_calls(
         return 0
 
     idx = len(messages) - 1
-    answered_ids: Set[str] = set()
+    answered_ids: set[str] = set()
     while idx >= 0 and isinstance(messages[idx], dict) and messages[idx].get("role") == "tool":
         tid = messages[idx].get("tool_call_id")
         if tid:
@@ -213,10 +214,10 @@ def seal_dangling_tool_calls(
 
 
 def align_compaction_slice(
-    messages: List[Dict[str, Any]],
+    messages: list[dict[str, Any]],
     lo: int,
     hi: int,
-) -> Tuple[int, int]:
+) -> tuple[int, int]:
     """
     Adjust `[lo, hi)` compaction bounds so an `assistant(tool_calls)` message
     is never separated from its matching `role="tool"` observation rows.

@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import asdict, dataclass
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 logger = logging.getLogger("AYU.Cognitive.WhyReporter")
 
@@ -22,15 +22,15 @@ class WhyCard:
     title: str
     timestamp: float
     channel_selected: str
-    top_reasons: List[str]
-    receptivity_factors: Dict[str, Any]
-    salience_factors: Dict[str, float]
+    top_reasons: list[str]
+    receptivity_factors: dict[str, Any]
+    salience_factors: dict[str, float]
     situation_accumulator: float
     bandit_propensity: float
     confidence_score: float
-    counterfactual_check: Optional[Dict[str, Any]] = None
+    counterfactual_check: dict[str, Any] | None = None
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
     def to_markdown(self) -> str:
@@ -75,7 +75,7 @@ class WhyReporter:
 
     def __init__(self, history_capacity: int = 50):
         self.capacity = history_capacity
-        self._history: Dict[str, WhyCard] = {}
+        self._history: dict[str, WhyCard] = {}
 
     def build_why_card(
         self,
@@ -83,20 +83,20 @@ class WhyReporter:
         proposal_id: str,
         title: str,
         channel_selected: str,
-        salience_factors: Optional[Dict[str, float]] = None,
-        receptivity_factors: Optional[Dict[str, Any]] = None,
+        salience_factors: dict[str, float] | None = None,
+        receptivity_factors: dict[str, Any] | None = None,
         situation_accumulator: float = 0.0,
         bandit_propensity: float = 1.0,
         is_critical: bool = False,
-        now: Optional[float] = None,
-        counterfactual_check: Optional[Dict[str, Any]] = None,
+        now: float | None = None,
+        counterfactual_check: dict[str, Any] | None = None,
     ) -> WhyCard:
         """
         Synthesizes raw cognitive scores into intuitive top reasons.
         """
         sal = salience_factors or {}
         rec = receptivity_factors or {}
-        top_reasons: List[str] = []
+        top_reasons: list[str] = []
 
         # 1. Evaluate urgency & stakes
         stakes = sal.get("Stakes", 0.0)
@@ -151,6 +151,6 @@ class WhyReporter:
         self._history[decision_id] = card
         return card
 
-    def get_card(self, decision_id: str) -> Optional[WhyCard]:
+    def get_card(self, decision_id: str) -> WhyCard | None:
         return self._history.get(decision_id)
 

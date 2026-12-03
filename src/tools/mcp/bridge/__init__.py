@@ -22,7 +22,7 @@ from .gemini_converter import (
     sanitize_identifier,
 )
 from .process_reaper import ProcessReaper, get_process_reaper
-from .storage import MCPStorage, DEFAULT_MCP_STORAGE_DIR
+from .storage import DEFAULT_MCP_STORAGE_DIR, MCPStorage
 from .universal_bridge import GenericMCPBridge
 
 __all__ = [

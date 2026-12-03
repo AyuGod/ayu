@@ -4,20 +4,21 @@ A.Y.U. Cognitive Engine — Core Orchestration Subpackage
 Consolidated cognitive state, rules engine, and master coordinator.
 """
 
-from brain.cognitive.core.state import (
-    CognitiveStateSnapshot,
-    CognitiveStateManager,
-)
-from brain.cognitive.core.rules import (
-    ExplicitUserRules,
-    RuleEvaluationResult,
-)
 from brain.cognitive.core.config import (
     CognitiveConfig,
     EmbedderSpec,
     get_cognitive_config,
     set_cognitive_config,
 )
+from brain.cognitive.core.rules import (
+    ExplicitUserRules,
+    RuleEvaluationResult,
+)
+from brain.cognitive.core.state import (
+    CognitiveStateManager,
+    CognitiveStateSnapshot,
+)
+
 _ENGINE_EXPORTS = {
     "AyuEngine",
     "CognitiveEngineV3",

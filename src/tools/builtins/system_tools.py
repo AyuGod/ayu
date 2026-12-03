@@ -6,14 +6,14 @@ import asyncio
 import logging
 import platform
 import time
-from typing import Any, Dict, List, Optional, Set
+from typing import Any
 
 from core.config import PROJECT_ROOT as _DEFAULT_WORKSPACE_ROOT
 from tools.registry.registry import registry
 
 logger = logging.getLogger("AYU.Tools.System")
 
-_BACKGROUND_TASKS: Set[asyncio.Task] = set()
+_BACKGROUND_TASKS: set[asyncio.Task] = set()
 
 
 def _track_background_task(task: asyncio.Task) -> None:
@@ -23,9 +23,9 @@ def _track_background_task(task: asyncio.Task) -> None:
 
 
 def execute_set_focus_mode(
-    args: Dict[str, Any],
-    context: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    args: dict[str, Any],
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Enables or disables AI Focus Mode (neural voice isolation)."""
     ctx = context or {}
     session_engine = ctx.get("session_engine")
@@ -58,9 +58,9 @@ def execute_set_focus_mode(
 
 
 def execute_system_status(
-    args: Dict[str, Any],
-    context: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    args: dict[str, Any],
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Inspects host machine resources (CPU load, RAM usage, platform)."""
     cpu_percent = 0.0
     ram_percent = 0.0
@@ -77,8 +77,8 @@ def execute_system_status(
     except Exception as exc:
         logger.warning("[System:system_status] psutil query fallback: %s", exc)
 
-    daemons: Dict[str, Dict[str, Any]] = {}
-    daemon_parts: List[str] = []
+    daemons: dict[str, dict[str, Any]] = {}
+    daemon_parts: list[str] = []
     try:
         from core.daemon_manager import ProcessManager
         mgr = ProcessManager()
@@ -123,9 +123,9 @@ def execute_system_status(
 
 
 async def execute_screen_process(
-    args: Dict[str, Any],
-    context: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    args: dict[str, Any],
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Captures desktop screenshot or webcam snapshot and queues it for visual analysis."""
     ctx = context or {}
     engine = ctx.get("session_engine")
@@ -145,8 +145,8 @@ async def execute_screen_process(
         msg = "Vision is currently processing a frame. Please await analysis."
         return {"status": "rate_limited", "message": msg, "success": False, "output": msg}
 
-    setattr(engine, "_vision_busy", True)
-    setattr(engine, "_vision_last_time", now)
+    engine._vision_busy = True
+    engine._vision_last_time = now
 
     try:
         if angle == "camera" and hasattr(engine, "capture_webcam_frame_bytes"):
@@ -164,16 +164,16 @@ async def execute_screen_process(
         msg = f"Image ({angle}) captured and queued for live analysis."
         return {"status": "queued", "message": msg, "success": True, "output": msg}
     except Exception as exc:
-        setattr(engine, "_vision_busy", False)
+        engine._vision_busy = False
         err_msg = f"Failed to capture frame: {exc}"
         logger.error("[System:screen_process] %s", err_msg)
         return {"status": "error", "error": err_msg, "success": False, "output": err_msg}
 
 
 def execute_undo(
-    args: Dict[str, Any],
-    context: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    args: dict[str, Any],
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Inspect or restore the previous reversible workspace snapshot via shadow-git checkpoints."""
     ctx = context or {}
     action = str(args.get("action", "undo")).strip().lower()
@@ -214,9 +214,9 @@ def execute_undo(
 
 
 async def execute_spawn_dev_agent(
-    args: Dict[str, Any],
-    context: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    args: dict[str, Any],
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Launches an autonomous background ReAct developer agent for complex coding tasks."""
     ctx = context or {}
     goal = str(args.get("goal") or "").strip()
@@ -283,9 +283,9 @@ async def execute_spawn_dev_agent(
 
 
 def execute_open_app(
-    args: Dict[str, Any],
-    context: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    args: dict[str, Any],
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Launches an application via actions.system.open_app."""
     try:
         from actions.system.open_app import open_app
@@ -298,9 +298,9 @@ def execute_open_app(
 
 
 def execute_device_location(
-    args: Dict[str, Any],
-    context: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    args: dict[str, Any],
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Retrieves device physical/IP geolocation via actions.system.device_location."""
     try:
         from actions.system.device_location import get_device_location
@@ -319,9 +319,9 @@ def execute_device_location(
 
 
 def execute_call_assistant(
-    args: Dict[str, Any],
-    context: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    args: dict[str, Any],
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Manages AI call screening proxy operations (answer/screen, take over, hang up)."""
     ctx = context or {}
     action = str(args.get("action", "screen")).lower().strip()
@@ -404,7 +404,7 @@ def execute_call_assistant(
 
         from actions.call_assistant import find_active_or_incoming_call
         inc = find_active_or_incoming_call(app_filter=app)
-        event_payload: Dict[str, Any] = dict(inc or {})
+        event_payload: dict[str, Any] = dict(inc or {})
         if app:
             event_payload["app"] = app
         if caller:
@@ -429,9 +429,9 @@ def execute_call_assistant(
 
 
 def execute_study_guard(
-    args: Dict[str, Any],
-    context: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    args: dict[str, Any],
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Manages AI study & deep work supervision sessions (start, stop, pause, resume, status)."""
     ctx = context or {}
     action = str(args.get("action", "start")).lower().strip()

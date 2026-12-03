@@ -13,7 +13,7 @@ import fnmatch
 import os
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from tools.registry.runtime_utils import (
     IGNORED_BINARY_EXTS,
@@ -22,14 +22,14 @@ from tools.registry.runtime_utils import (
 )
 
 
-def _detect_project_root(start_dir: Optional[Path] = None) -> Path:
+def _detect_project_root(start_dir: Path | None = None) -> Path:
     """Resolve active workspace/project root cleanly via shared runtime helper."""
     return resolve_workspace_root(start_dir)
 
 
 def _resolve_path(
     rel_or_abs: str,
-    workspace_root: Optional[Path] = None,
+    workspace_root: Path | None = None,
     *,
     allow_fuzzy_locate: bool = True,
 ) -> Path:
@@ -77,11 +77,11 @@ def _resolve_path(
 def execute_read_file(
     path: str,
     start_line: int = 1,
-    end_line: Optional[int] = None,
+    end_line: int | None = None,
     max_lines: int = 300,
-    workspace_root: Optional[Path] = None,
+    workspace_root: Path | None = None,
     task_id: str = "default",
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Read line-numbered ranges from a file and record read state for stale-write protection."""
     target_path = _resolve_path(path, workspace_root)
     if not target_path.is_file():
@@ -137,17 +137,17 @@ def execute_write_file(
     path: str,
     content: str,
     append: bool = False,
-    workspace_root: Optional[Path] = None,
+    workspace_root: Path | None = None,
     task_id: str = "default",
-    checkpoint_dir: Optional[Path] = None,
-) -> Dict[str, Any]:
+    checkpoint_dir: Path | None = None,
+) -> dict[str, Any]:
     """Write full content to a file with shared path locking, stale guard, and checkpoint tracking."""
     from helpers.agent.tools.editing.concurrent_file_lock import run_guarded_write
 
     target_path = _resolve_path(path, workspace_root, allow_fuzzy_locate=False)
     cp_root = str(checkpoint_dir or workspace_root or _detect_project_root())
 
-    def _writer() -> Dict[str, Any]:
+    def _writer() -> dict[str, Any]:
         target_path.parent.mkdir(parents=True, exist_ok=True)
         mode = "a" if append else "w"
         with open(target_path, mode, encoding="utf-8", newline="") as f:
@@ -185,10 +185,10 @@ def execute_edit_file(
     target: str,
     replacement: str,
     replace_all: bool = False,
-    workspace_root: Optional[Path] = None,
+    workspace_root: Path | None = None,
     task_id: str = "default",
-    checkpoint_dir: Optional[Path] = None,
-) -> Dict[str, Any]:
+    checkpoint_dir: Path | None = None,
+) -> dict[str, Any]:
     """Surgically replace matching text via 9-strategy fuzzy matching + shared guard/checkpoints."""
     from helpers.agent.tools.editing.concurrent_file_lock import run_guarded_write
     from helpers.agent.tools.editing.smart_replacer import format_no_match_hint, surgical_replace
@@ -203,7 +203,7 @@ def execute_edit_file(
 
     cp_root = str(checkpoint_dir or workspace_root or _detect_project_root())
 
-    def _editor() -> Dict[str, Any]:
+    def _editor() -> dict[str, Any]:
         original = target_path.read_bytes().decode("utf-8", errors="replace")
         new_content, replacements_made, strategy, match_err = surgical_replace(
             original,
@@ -247,13 +247,13 @@ def execute_edit_file(
         }
 
 
-def execute_search_web(query: str, max_results: int = 5) -> Dict[str, Any]:
+def execute_search_web(query: str, max_results: int = 5) -> dict[str, Any]:
     """Perform live web search with DuckDuckGo and graceful error handling."""
     limit = max(1, min(int(max_results or 5), 10))
     cleaned_query = query.strip()
 
-    results_list: List[Dict[str, str]] = []
-    error_msg: Optional[str] = None
+    results_list: list[dict[str, str]] = []
+    error_msg: str | None = None
 
     try:
         from ddgs import DDGS
@@ -307,8 +307,8 @@ def execute_search_files(
     path: str = ".",
     file_pattern: str = "*",
     max_results: int = 50,
-    workspace_root: Optional[Path] = None,
-) -> Dict[str, Any]:
+    workspace_root: Path | None = None,
+) -> dict[str, Any]:
     """Recursively grep files for a regex or text substring."""
     root_dir = _resolve_path(path, workspace_root)
     if not root_dir.exists():
@@ -319,7 +319,7 @@ def execute_search_files(
         }
 
     limit = max(1, int(max_results or 50))
-    matches: List[Dict[str, Any]] = []
+    matches: list[dict[str, Any]] = []
 
     try:
         regex = re.compile(pattern, re.IGNORECASE)
@@ -397,9 +397,9 @@ def execute_search_files(
 
 
 def execute_clarify(
-    args: Dict[str, Any],
-    context: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    args: dict[str, Any],
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Ask the operator a structured clarifying question backed by DoubtClarifier / UI / callback."""
     ctx = context or {}
     question = str(args.get("question") or "").strip()
@@ -416,7 +416,7 @@ def execute_clarify(
 
     if target and not question:
         try:
-            from helpers.ai.learning import LearningEngine, GroundingDecision
+            from helpers.ai.learning import GroundingDecision, LearningEngine
             eng = LearningEngine.get_instance()
             res = eng.ground_target(target, entity_type=entity_type)
             if res.decision == GroundingDecision.DOUBT:

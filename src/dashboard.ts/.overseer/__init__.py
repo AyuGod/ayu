@@ -9,9 +9,9 @@ import logging
 from typing import Any
 
 try:
-    from .crash_analyzer import WindowsCrashTrap, CrashAnalyzer, EXCEPTION_CODES_MAP
+    from .crash_analyzer import EXCEPTION_CODES_MAP, CrashAnalyzer, WindowsCrashTrap
 except Exception:
-    from crash_analyzer import WindowsCrashTrap, CrashAnalyzer, EXCEPTION_CODES_MAP
+    from crash_analyzer import EXCEPTION_CODES_MAP, CrashAnalyzer, WindowsCrashTrap
 
 logger = logging.getLogger("AYU.Overseer")
 

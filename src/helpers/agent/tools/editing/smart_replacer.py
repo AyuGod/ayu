@@ -9,17 +9,17 @@ auto-reindentation, and "Did you mean?" whitespace diagnostics.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from difflib import SequenceMatcher
-from typing import Callable, Dict, List, Optional, Tuple
 
-Span = Tuple[int, int]
+Span = tuple[int, int]
 
 IDENTICAL_EDIT_ERROR = (
     "No edit applied because 'target' and 'replacement' are identical. "
     "Provide the existing text in 'target' and the updated code in 'replacement'."
 )
 
-UNICODE_ASCII_MAP: Dict[str, str] = {
+UNICODE_ASCII_MAP: dict[str, str] = {
     "\u201c": '"', "\u201d": '"',
     "\u2018": "'", "\u2019": "'",
     "\u2014": "--", "\u2013": "-",
@@ -38,13 +38,13 @@ def _unicode_normalize(text: str) -> str:
     return text
 
 
-def _line_span(lines: List[str], start_line: int, end_line: int, total_len: int) -> Span:
+def _line_span(lines: list[str], start_line: int, end_line: int, total_len: int) -> Span:
     start_pos = sum(len(ln) + 1 for ln in lines[:start_line])
     end_pos = sum(len(ln) + 1 for ln in lines[:end_line]) - 1
     return start_pos, min(total_len, end_pos)
 
 
-def _window_spans(content: str, lines: List[str], window: int, accept: Callable[[int], bool]) -> List[Span]:
+def _window_spans(content: str, lines: list[str], window: int, accept: Callable[[int], bool]) -> list[Span]:
     return [
         _line_span(lines, i, i + window, len(content))
         for i in range(len(lines) - window + 1)
@@ -52,7 +52,7 @@ def _window_spans(content: str, lines: List[str], window: int, accept: Callable[
     ]
 
 
-def _match_transformed_lines(content: str, pattern: str, transform: Callable[[List[str]], List[str]]) -> List[Span]:
+def _match_transformed_lines(content: str, pattern: str, transform: Callable[[list[str]], list[str]]) -> list[Span]:
     content_lines = content.split("\n")
     pattern_norm = transform(pattern.split("\n"))
     n = len(pattern_norm)
@@ -61,7 +61,7 @@ def _match_transformed_lines(content: str, pattern: str, transform: Callable[[Li
     return _window_spans(content, content_lines, n, lambda i: transform(content_lines[i : i + n]) == pattern_norm)
 
 
-def _strip_boundary_lines(lines: List[str]) -> List[str]:
+def _strip_boundary_lines(lines: list[str]) -> list[str]:
     out = list(lines)
     if out:
         out[0] = out[0].strip()
@@ -70,8 +70,8 @@ def _strip_boundary_lines(lines: List[str]) -> List[str]:
     return out
 
 
-def _orig_to_norm_offsets(original: str) -> List[int]:
-    offsets: List[int] = []
+def _orig_to_norm_offsets(original: str) -> list[int]:
+    offsets: list[int] = []
     pos = 0
     for ch in original:
         offsets.append(pos)
@@ -81,14 +81,14 @@ def _orig_to_norm_offsets(original: str) -> List[int]:
     return offsets
 
 
-def _invert_norm_offsets(orig_to_norm: List[int]) -> Dict[int, int]:
-    inv: Dict[int, int] = {}
+def _invert_norm_offsets(orig_to_norm: list[int]) -> dict[int, int]:
+    inv: dict[int, int] = {}
     for orig_idx, norm_idx in enumerate(orig_to_norm[:-1]):
         inv.setdefault(norm_idx, orig_idx)
     return inv
 
 
-def _norm_end_to_orig(orig_to_norm: List[int], orig_start: int, norm_end: int) -> int:
+def _norm_end_to_orig(orig_to_norm: list[int], orig_start: int, norm_end: int) -> int:
     limit = len(orig_to_norm) - 1
     idx = orig_start
     while idx < limit and orig_to_norm[idx] < norm_end:
@@ -96,9 +96,9 @@ def _norm_end_to_orig(orig_to_norm: List[int], orig_start: int, norm_end: int) -
     return idx
 
 
-def _map_norm_spans(orig_to_norm: List[int], norm_matches: List[Span]) -> List[Span]:
+def _map_norm_spans(orig_to_norm: list[int], norm_matches: list[Span]) -> list[Span]:
     inv = _invert_norm_offsets(orig_to_norm)
-    spans: List[Span] = []
+    spans: list[Span] = []
     for n_start, n_end in norm_matches:
         if n_start in inv:
             o_start = inv[n_start]
@@ -106,8 +106,8 @@ def _map_norm_spans(orig_to_norm: List[int], norm_matches: List[Span]) -> List[S
     return spans
 
 
-def _map_ws_collapsed_spans(original: str, normalized: str, norm_matches: List[Span]) -> List[Span]:
-    orig_to_norm: List[int] = []
+def _map_ws_collapsed_spans(original: str, normalized: str, norm_matches: list[Span]) -> list[Span]:
+    orig_to_norm: list[int] = []
     o_i = n_i = 0
     while o_i < len(original) and n_i < len(normalized):
         if original[o_i] == normalized[n_i]:
@@ -124,13 +124,13 @@ def _map_ws_collapsed_spans(original: str, normalized: str, norm_matches: List[S
             o_i += 1
     orig_to_norm.extend([len(normalized)] * (len(original) - o_i))
 
-    start_map: Dict[int, int] = {}
-    end_map: Dict[int, int] = {}
+    start_map: dict[int, int] = {}
+    end_map: dict[int, int] = {}
     for op, np in enumerate(orig_to_norm):
         start_map.setdefault(np, op)
         end_map[np] = op
 
-    spans: List[Span] = []
+    spans: list[Span] = []
     for ns, ne in norm_matches:
         os_idx = start_map.get(ns)
         if os_idx is None:
@@ -145,15 +145,15 @@ def _map_ws_collapsed_spans(original: str, normalized: str, norm_matches: List[S
 
 # ── Matching Strategies ──────────────────────────────────────────────────────
 
-def _strat_exact(content: str, pattern: str) -> List[Span]:
+def _strat_exact(content: str, pattern: str) -> list[Span]:
     return [m.span() for m in re.finditer(re.escape(pattern), content)]
 
 
-def _strat_line_trimmed(content: str, pattern: str) -> List[Span]:
+def _strat_line_trimmed(content: str, pattern: str) -> list[Span]:
     return _match_transformed_lines(content, pattern, lambda ls: [ln.strip() for ln in ls])
 
 
-def _strat_whitespace_normalized(content: str, pattern: str) -> List[Span]:
+def _strat_whitespace_normalized(content: str, pattern: str) -> list[Span]:
     def collapse(s: str) -> str:
         return re.sub(r"[ \t]+", " ", s)
 
@@ -163,20 +163,20 @@ def _strat_whitespace_normalized(content: str, pattern: str) -> List[Span]:
     return _map_ws_collapsed_spans(content, c_norm, hits) if hits else []
 
 
-def _strat_indentation_flexible(content: str, pattern: str) -> List[Span]:
+def _strat_indentation_flexible(content: str, pattern: str) -> list[Span]:
     return _match_transformed_lines(content, pattern, lambda ls: [ln.lstrip() for ln in ls])
 
 
-def _strat_escape_normalized(content: str, pattern: str) -> List[Span]:
+def _strat_escape_normalized(content: str, pattern: str) -> list[Span]:
     unescaped = pattern.replace("\\n", "\n").replace("\\t", "\t").replace("\\r", "\r")
     return [] if unescaped == pattern else _strat_exact(content, unescaped)
 
 
-def _strat_trimmed_boundary(content: str, pattern: str) -> List[Span]:
+def _strat_trimmed_boundary(content: str, pattern: str) -> list[Span]:
     return _match_transformed_lines(content, pattern, _strip_boundary_lines)
 
 
-def _strat_unicode_normalized(content: str, pattern: str) -> List[Span]:
+def _strat_unicode_normalized(content: str, pattern: str) -> list[Span]:
     n_pat = _unicode_normalize(pattern)
     n_con = _unicode_normalize(content)
     if n_pat == pattern and n_con == content:
@@ -185,7 +185,7 @@ def _strat_unicode_normalized(content: str, pattern: str) -> List[Span]:
     return _map_norm_spans(_orig_to_norm_offsets(content), hits) if hits else []
 
 
-def _strat_block_anchor(content: str, pattern: str) -> List[Span]:
+def _strat_block_anchor(content: str, pattern: str) -> list[Span]:
     p_lines = _unicode_normalize(pattern).split("\n")
     if len(p_lines) < 2:
         return []
@@ -209,7 +209,7 @@ def _strat_block_anchor(content: str, pattern: str) -> List[Span]:
     return _window_spans(content, content.split("\n"), n, _ok)
 
 
-def _strat_context_aware(content: str, pattern: str) -> List[Span]:
+def _strat_context_aware(content: str, pattern: str) -> list[Span]:
     p_lines = pattern.split("\n")
     c_lines = content.split("\n")
     n = len(p_lines)
@@ -232,7 +232,7 @@ def _strat_context_aware(content: str, pattern: str) -> List[Span]:
     return _window_spans(content, c_lines, n, _accept)
 
 
-MATCH_STRATEGIES: List[Tuple[str, Callable[[str, str], List[Span]]]] = [
+MATCH_STRATEGIES: list[tuple[str, Callable[[str, str], list[Span]]]] = [
     ("exact", _strat_exact),
     ("line_trimmed", _strat_line_trimmed),
     ("whitespace_normalized", _strat_whitespace_normalized),
@@ -249,15 +249,15 @@ APPROXIMATE_STRATEGIES = frozenset({"block_anchor", "context_aware"})
 
 # ── Safety & Replacement Helpers ─────────────────────────────────────────────
 
-def _matched_slices(content: str, spans: List[Span]) -> str:
+def _matched_slices(content: str, spans: list[Span]) -> str:
     return "".join(content[s:e] for s, e in spans)
 
 
-def _backslash_runs(text: str) -> List[int]:
+def _backslash_runs(text: str) -> list[int]:
     return [len(m) for m in re.findall(r"\\+", text)]
 
 
-def _detect_escape_drift(content: str, spans: List[Span], old_text: str, new_text: str) -> Optional[str]:
+def _detect_escape_drift(content: str, spans: list[Span], old_text: str, new_text: str) -> str | None:
     has_q = "\\'" in new_text or '\\"' in new_text
     if not has_q and "\\" not in old_text:
         return None
@@ -286,7 +286,7 @@ def _detect_escape_drift(content: str, spans: List[Span], old_text: str, new_tex
     return None
 
 
-def _maybe_unescape_controls(new_text: str, content: str, spans: List[Span]) -> str:
+def _maybe_unescape_controls(new_text: str, content: str, spans: list[Span]) -> str:
     if "\\t" not in new_text and "\\r" not in new_text:
         return new_text
     region = _matched_slices(content, spans)
@@ -296,14 +296,14 @@ def _maybe_unescape_controls(new_text: str, content: str, spans: List[Span]) -> 
     return new_text
 
 
-def _preserve_unicode_chars(content: str, spans: List[Span], old_text: str, new_text: str) -> str:
+def _preserve_unicode_chars(content: str, spans: list[Span], old_text: str, new_text: str) -> str:
     region = _matched_slices(content, spans)
     norm_old = _unicode_normalize(old_text)
     if norm_old != _unicode_normalize(region):
         return new_text
     o2n = _orig_to_norm_offsets(region)
     n2o = _invert_norm_offsets(o2n)
-    parts: List[str] = []
+    parts: list[str] = []
     for tag, i1, i2, j1, j2 in SequenceMatcher(None, norm_old, new_text).get_opcodes():
         if tag == "equal":
             s = n2o.get(i1, 0)
@@ -328,7 +328,7 @@ def _reindent_replacement(file_region: str, old_text: str, new_text: str) -> str
     old_ind, file_ind = _leading_ws(old_first), _leading_ws(file_first)
     if old_ind == file_ind:
         return new_text
-    out: List[str] = []
+    out: list[str] = []
     for ln in new_text.split("\n"):
         if not ln.strip():
             out.append(ln)
@@ -339,7 +339,7 @@ def _reindent_replacement(file_region: str, old_text: str, new_text: str) -> str
     return "\n".join(out)
 
 
-def _apply_spans(content: str, spans: List[Span], new_text: str, *, old_text: Optional[str] = None) -> str:
+def _apply_spans(content: str, spans: list[Span], new_text: str, *, old_text: str | None = None) -> str:
     result = content
     for start, end in sorted(spans, key=lambda x: x[0], reverse=True):
         rep = _reindent_replacement(content[start:end], old_text, new_text) if old_text is not None else new_text
@@ -347,8 +347,8 @@ def _apply_spans(content: str, spans: List[Span], new_text: str, *, old_text: Op
     return result
 
 
-def _format_locations(content: str, spans: List[Span], cap: int = 5) -> str:
-    rows: List[str] = []
+def _format_locations(content: str, spans: list[Span], cap: int = 5) -> str:
+    rows: list[str] = []
     for start, _ in spans[:cap]:
         ln_no = content.count("\n", 0, start) + 1
         ls = content.rfind("\n", 0, start) + 1
@@ -383,7 +383,7 @@ def find_closest_sections(old_text: str, content: str, context_lines: int = 2, m
     top = [s for s in scored if s[0] > 0.30][:max_results]
     if not top:
         return ""
-    blocks: List[str] = []
+    blocks: list[str] = []
     seen = set()
     for _, idx in top:
         s = max(0, idx - context_lines)
@@ -407,7 +407,7 @@ def find_closest_sections(old_text: str, content: str, context_lines: int = 2, m
     return hint
 
 
-def format_no_match_hint(error: Optional[str], match_count: int, old_text: str, content: str) -> str:
+def format_no_match_hint(error: str | None, match_count: int, old_text: str, content: str) -> str:
     if match_count != 0 or not error or not error.startswith("Target text not found"):
         return ""
     closest = find_closest_sections(old_text, content)
@@ -420,7 +420,7 @@ def surgical_replace(
     new_text: str,
     *,
     replace_all: bool = False,
-) -> Tuple[str, int, Optional[str], Optional[str]]:
+) -> tuple[str, int, str | None, str | None]:
     """Run progressive fuzzy replacement preserving Windows CRLF line endings cleanly.
 
     Returns ``(updated_content, match_count, strategy_name, error_message)``.

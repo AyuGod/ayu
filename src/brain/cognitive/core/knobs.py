@@ -22,7 +22,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, Literal, Optional, Union
+from typing import Any, Literal
 
 from brain.cognitive.utils import clamp
 
@@ -145,7 +145,7 @@ class UserKnobs:
     def c0_interruption(self) -> float:
         return self.compile_params().c0_interruption
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "focus_strictness": self.focus_strictness,
             "hourly_budget_max": self.hourly_budget_max,
@@ -153,7 +153,7 @@ class UserKnobs:
         }
 
     @classmethod
-    def from_dict(cls, data: Dict[str, Any]) -> "UserKnobs":
+    def from_dict(cls, data: dict[str, Any]) -> UserKnobs:
         return cls(
             focus_strictness=float(data.get("focus_strictness", 0.60)),
             hourly_budget_max=int(data.get("hourly_budget_max", 3)),
@@ -164,7 +164,7 @@ class UserKnobs:
     def default_config_path(cls) -> Path:
         return _default_config_path()
 
-    def save_to_file(self, filepath: Optional[Union[str, Path]] = None) -> Path:
+    def save_to_file(self, filepath: str | Path | None = None) -> Path:
         path = Path(filepath) if filepath else self.default_config_path()
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
@@ -172,12 +172,12 @@ class UserKnobs:
         return path
 
     @classmethod
-    def load_from_file(cls, filepath: Optional[Union[str, Path]] = None) -> "UserKnobs":
+    def load_from_file(cls, filepath: str | Path | None = None) -> UserKnobs:
         path = Path(filepath) if filepath else cls.default_config_path()
         if not path.is_file():
             return cls()
         try:
-            with open(path, "r", encoding="utf-8") as f:
+            with open(path, encoding="utf-8") as f:
                 data = json.load(f)
             return cls.from_dict(data)
         except Exception:

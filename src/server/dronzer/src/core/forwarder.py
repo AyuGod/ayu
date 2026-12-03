@@ -3,19 +3,21 @@ HTTP Forwarder Service for DRONZER C2.
 Sends structured POST requests to a target server/webhook for every command output.
 """
 
-import time
 import logging
-from typing import Optional, List
+import time
+
 import httpx
 
 try:
-    from src.core.config import DEFAULT_TARGET_SERVER_URL
-    from src.core.models import TargetServerConfig, CommandOutputPayload, DispatchReceipt
+    from src.core.models import CommandOutputPayload, DispatchReceipt, TargetServerConfig
     from src.vault import db
+
+    from src.core.config import DEFAULT_TARGET_SERVER_URL
 except (ImportError, ModuleNotFoundError):
-    from .config import DEFAULT_TARGET_SERVER_URL
-    from .models import TargetServerConfig, CommandOutputPayload, DispatchReceipt
     from vault import db  # type: ignore
+
+    from .config import DEFAULT_TARGET_SERVER_URL
+    from .models import CommandOutputPayload, DispatchReceipt, TargetServerConfig
 
 logger = logging.getLogger("dronzer_forwarder")
 
@@ -25,17 +27,17 @@ class HttpForwarderService:
 
     def __init__(
         self,
-        initial_target_url: Optional[str] = None,
-        config: Optional[TargetServerConfig] = None,
-        client: Optional[httpx.AsyncClient] = None,
+        initial_target_url: str | None = None,
+        config: TargetServerConfig | None = None,
+        client: httpx.AsyncClient | None = None,
     ):
         if config is not None:
             self.config = config
         else:
             self.config = TargetServerConfig(target_url=initial_target_url or DEFAULT_TARGET_SERVER_URL)
         self.client = client
-        self._internal_client: Optional[httpx.AsyncClient] = None
-        self.history: List[DispatchReceipt] = []
+        self._internal_client: httpx.AsyncClient | None = None
+        self.history: list[DispatchReceipt] = []
 
     async def _get_client(self) -> httpx.AsyncClient:
         """Returns persistent connection-pooled HTTP client."""
@@ -61,7 +63,7 @@ class HttpForwarderService:
         logger.info(f"Target destination updated to: {self.config.target_url}")
 
     async def send_output_to_server(
-        self, payload: CommandOutputPayload, custom_url: Optional[str] = None
+        self, payload: CommandOutputPayload, custom_url: str | None = None
     ) -> DispatchReceipt:
         raw_url = (custom_url if custom_url is not None else self.config.target_url).strip()
         if not raw_url:

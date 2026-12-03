@@ -28,64 +28,47 @@ import random
 import sqlite3
 import time
 import uuid
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple, Union, Callable
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import numpy as np
 
-# Memory Subsystems (M1 - M6 + Hybrid Retrieval)
-from brain.cognitive.memory.schema import init_database
-from brain.cognitive.memory.focus import WorkingFocusManager
-from brain.cognitive.memory.episodic import EpisodicMemoryManager, ColdArchive, HotIndex
-from brain.cognitive.memory.semantic import SemanticMemoryManager
-from brain.cognitive.memory.epistemic_graph import EpistemicKnowledgeGraph
-from brain.cognitive.memory.prospective import ProspectiveMemoryManager
-from brain.cognitive.memory.commitment_engine import (
-    Commitment,
-    CommitmentLedger,
-    DurableJournal,
+from brain.cognitive.arbitration.timing import (
+    HwSnapshot,
+    SharedHwState,
+    TimingArbiter,
+    critical_channel,
+    forecast_slots,
+    plan_timing,
+    receptivity,
+    veto_class,
 )
-from brain.cognitive.memory.tom import TheoryOfMindModel, ExposureTracker
-from brain.cognitive.memory.hybrid_retrieval import HybridAssociativeRetriever
-from brain.cognitive.security.provenance import Prov
 
-# Sensory
-from brain.cognitive.sensory.coverage import SensorCoverageMonitor, CoverageMonitor
-from brain.cognitive.sensory.phone_bridge import PhoneBridge
+# Arbitration
+from brain.cognitive.arbitration.workspace import DigestStore, Proposal, arbitrate
+from brain.cognitive.attention.expectation_monitor import ExpectationMonitor
+from brain.cognitive.attention.resolution import ResolutionEngine
 
 # Attention (M7)
 from brain.cognitive.attention.salience import (
     BoundedTrustSalienceEngine,
-    SalienceEngine,
-    QuarantineGate,
     PlattCalibrator,
+    QuarantineGate,
+    SalienceEngine,
     SenderStats,
     TokenBucket,
     sender_trust,
     urgency_calibrator_default,
 )
 from brain.cognitive.attention.situations import SituationStore
-from brain.cognitive.attention.resolution import ResolutionEngine
-from brain.cognitive.attention.expectation_monitor import ExpectationMonitor
-from brain.cognitive.watcher import get_cognitive_watcher
+from brain.cognitive.core.knobs import CompiledParams, Params, UserKnobs, compile_knobs
 
-# Arbitration
-from brain.cognitive.arbitration.workspace import Proposal, DigestStore, arbitrate
-from brain.cognitive.arbitration.timing import (
-    TimingArbiter,
-    HwSnapshot,
-    SharedHwState,
-    veto_class,
-    receptivity,
-    forecast_slots,
-    plan_timing,
-    critical_channel,
-)
-
-# Execution
-from brain.cognitive.execution.action_gate import ActionGate, AutonomyLevel, ActionGateDecision
-from brain.cognitive.execution.why_reporter import WhyReporter, WhyCard
+# Core & Security
+from brain.cognitive.core.rules import ExplicitUserRules
+from brain.cognitive.core.state import CognitiveStateManager
+from brain.cognitive.execution.why_reporter import WhyCard, WhyReporter
 
 # Learning
 from brain.cognitive.learning.dual_ascent import DualController
@@ -93,22 +76,48 @@ from brain.cognitive.learning.feedback_router import (
     FeatureSnapshot,
     SplitHeadLearner,
     delivery_propensity,
+)
+from brain.cognitive.learning.feedback_router import (
     route_feedback as route_feedback_labels,
 )
 from brain.cognitive.learning.uplift_review import select_daily_uplift_review_cards
-
-# Core & Security
-from brain.cognitive.core.rules import ExplicitUserRules
-from brain.cognitive.core.state import CognitiveStateManager
-from brain.cognitive.core.knobs import UserKnobs, CompiledParams, Params, compile_knobs
+from brain.cognitive.memory.commitment_engine import (
+    Commitment,
+    CommitmentLedger,
+    DurableJournal,
+)
 from brain.cognitive.memory.embedder import create_embedder
+from brain.cognitive.memory.episodic import ColdArchive, EpisodicMemoryManager, HotIndex
+from brain.cognitive.memory.epistemic_graph import EpistemicKnowledgeGraph
+from brain.cognitive.memory.focus import WorkingFocusManager
+from brain.cognitive.memory.hybrid_retrieval import HybridAssociativeRetriever
+from brain.cognitive.memory.prospective import ProspectiveMemoryManager
+
+# Memory Subsystems (M1 - M6 + Hybrid Retrieval)
+from brain.cognitive.memory.schema import init_database
+from brain.cognitive.memory.semantic import SemanticMemoryManager
+from brain.cognitive.memory.tom import ExposureTracker, TheoryOfMindModel
+
+# Execution
+from brain.cognitive.security.action_gate import (
+    ActionGate,
+    ActionGateDecision,
+    AutonomyLevel,
+    ProvenanceActionGate,
+)
+from brain.cognitive.security.provenance import Prov
 from brain.cognitive.security.pseudonymizer import (
-    Identity,
     AddressBook,
+    Identity,
     scrub_secrets,
 )
-from brain.cognitive.security.action_gate import ProvenanceActionGate
-from brain.cognitive.utils import clamp as _clamp, unit
+
+# Sensory
+from brain.cognitive.sensory.coverage import CoverageMonitor, SensorCoverageMonitor
+from brain.cognitive.sensory.phone_bridge import PhoneBridge
+from brain.cognitive.utils import clamp as _clamp
+from brain.cognitive.utils import unit
+from brain.cognitive.watcher import get_cognitive_watcher
 
 logger = logging.getLogger("AYU.Cognitive.Engine")
 
@@ -135,8 +144,8 @@ class Incoming:
     display_name: str
     thread_id: str
     text: str
-    features: Dict[str, float]
-    vec: Optional[np.ndarray] = None
+    features: dict[str, float]
+    vec: np.ndarray | None = None
     directed: bool = True
     is_new_request: bool = False
     has_attachment: bool = False
@@ -146,7 +155,7 @@ class Incoming:
     stakes_origin: str = "CONTENT"      # SYSTEM | CONTENT
     goal_rel: float = 0.0
     hours_to_deadline: float = INF
-    entities: Set[str] = field(default_factory=set)
+    entities: set[str] = field(default_factory=set)
     sensitivity: float = 0.0
     bypass_accumulator: bool = False
 
@@ -158,8 +167,8 @@ class Outcome:
     reason: str = ""
     salience: float = 0.0
     prov: Prov = Prov.EXTERNAL_UNTRUSTED
-    proposal: Optional[Proposal] = None
-    sit_id: Optional[str] = None
+    proposal: Proposal | None = None
+    sit_id: str | None = None
     scam_warning: bool = False
     channel_blind: bool = False
 
@@ -178,18 +187,18 @@ class AyuEngine:
     """
     def __init__(
         self,
-        params: Optional[CompiledParams | Params] = None,
-        now: Optional[float] = None,
-        archive: Optional[ColdArchive] = None,
+        params: CompiledParams | Params | None = None,
+        now: float | None = None,
+        archive: ColdArchive | None = None,
         tz: ZoneInfo = IST,
-        rng: Optional[random.Random] = None,
-        journal: Optional[DurableJournal] = None,
-        shared_hw_state: Optional[SharedHwState] = None,
+        rng: random.Random | None = None,
+        journal: DurableJournal | None = None,
+        shared_hw_state: SharedHwState | None = None,
         auto_start_monitor: bool = False,
-        conn: Optional[sqlite3.Connection] = None,
-        watcher: Optional[Any] = None,
-        embedder: Optional[Any] = None,
-        delivery_callback: Optional[Callable[[Dict[str, Any]], Any]] = None,
+        conn: sqlite3.Connection | None = None,
+        watcher: Any | None = None,
+        embedder: Any | None = None,
+        delivery_callback: Callable[[dict[str, Any]], Any] | None = None,
     ):
         curr = now if now is not None else time.time()
         self.params = params or compile_knobs()
@@ -209,13 +218,13 @@ class AyuEngine:
         self.qgate = QuarantineGate(curr)
         self.sal = SalienceEngine()
         self.urgency_cal = urgency_calibrator_default()
-        self.p_cal: Optional[PlattCalibrator] = None
-        self.stats: Dict[str, SenderStats] = {}
+        self.p_cal: PlattCalibrator | None = None
+        self.stats: dict[str, SenderStats] = {}
         self.budget = TokenBucket(self.params.hourly_budget / H, self.params.hourly_budget, curr)
         self.crit_bucket = TokenBucket(3.0 / H, 3.0, curr)
         self.commit_bucket = TokenBucket(2.0 / H, 2.0, curr)
         self.digest = DigestStore()
-        self.pending: List[Proposal] = []
+        self.pending: list[Proposal] = []
         self.state_manager = CognitiveStateManager()
         self.learner = SplitHeadLearner(self.sal)
         self.dual = DualController(self.params)
@@ -226,17 +235,17 @@ class AyuEngine:
                 self.bandit.load_from_db(self.arch.con)
             except Exception:
                 pass
-        self.dlog: List[Dict[str, Any]] = []
-        self._decision_index: Dict[str, Dict[str, Any]] = {}
+        self.dlog: list[dict[str, Any]] = []
+        self._decision_index: dict[str, dict[str, Any]] = {}
         self.watcher = watcher if watcher is not None else get_cognitive_watcher()
-        self.shared_hw_state: Optional[SharedHwState] = shared_hw_state
-        self.pc_monitor: Optional[Any] = None
+        self.shared_hw_state: SharedHwState | None = shared_hw_state
+        self.pc_monitor: Any | None = None
 
         self._load_persistent_state()
 
         if auto_start_monitor:
             try:
-                from brain.cognitive.daemon import start_pc_monitor, get_shared_hw_state
+                from brain.cognitive.daemon import get_shared_hw_state, start_pc_monitor
                 self.pc_monitor = start_pc_monitor()
                 if self.shared_hw_state is None:
                     self.shared_hw_state, _ = get_shared_hw_state(create=False)
@@ -374,7 +383,7 @@ class AyuEngine:
         except sqlite3.Error:
             pass
 
-    def _persist_decision(self, entry: Dict[str, Any], ts: float, r_soft: float = 0.5, why_card: Any = None) -> None:
+    def _persist_decision(self, entry: dict[str, Any], ts: float, r_soft: float = 0.5, why_card: Any = None) -> None:
         if not self.conn:
             return
         try:
@@ -413,9 +422,9 @@ class AyuEngine:
         self,
         decision_id: str,
         interaction: str,
-        r_soft: Optional[float] = None,
-        now: Optional[float] = None,
-    ) -> Dict[str, Any]:
+        r_soft: float | None = None,
+        now: float | None = None,
+    ) -> dict[str, Any]:
         """Routes user feedback into DualController, SplitHeadLearner, SenderStats, and SQLite decision_log."""
         label = interaction.upper().strip()
         alias_map = {
@@ -476,7 +485,7 @@ class AyuEngine:
         }
 
     # -- hardware & monitor integration ------------------------------------------------------
-    def read_hw_snapshot(self, now: Optional[float] = None) -> HwSnapshot:
+    def read_hw_snapshot(self, now: float | None = None) -> HwSnapshot:
         """Reads the latest live hardware state or returns a sensible default snapshot."""
         curr = now if now is not None else time.time()
         if self.shared_hw_state is not None:
@@ -488,10 +497,10 @@ class AyuEngine:
                 pass
         return HwSnapshot(valid=True, ts=curr, call=False, screen_share=False, idle_s=3.0)
 
-    def attach_pc_monitor(self, start: bool = True) -> Optional[Any]:
+    def attach_pc_monitor(self, start: bool = True) -> Any | None:
         """Attaches and optionally starts the PCMonitorDaemon."""
         try:
-            from brain.cognitive.daemon import start_pc_monitor, get_pc_monitor, get_shared_hw_state
+            from brain.cognitive.daemon import get_pc_monitor, get_shared_hw_state, start_pc_monitor
             self.pc_monitor = start_pc_monitor() if start else get_pc_monitor()
             self.shared_hw_state, _ = get_shared_hw_state(create=False)
             return self.pc_monitor
@@ -699,7 +708,7 @@ class AyuEngine:
 
     # -- outbound ----------------------------------------------------------------------------
     def handle_outgoing(self, thread_id: str, text: str, counterparty: str, now: float,
-                        has_attachment: bool = False, ident: Optional[Identity] = None) -> Tuple[str, List[Commitment]]:
+                        has_attachment: bool = False, ident: Identity | None = None) -> tuple[str, list[Commitment]]:
         sit = self.sit.by_thread(thread_id) or self.sit.assign(self.arch.emb.embed(text), thread_id, set(), now, text[:40])
         label, made = self.ledger.apply_outgoing(sit, text, counterparty, now, has_attachment)
         if ident is not None:                    # user-initiated reciprocity is the ONLY way trust grows
@@ -731,11 +740,11 @@ class AyuEngine:
     def tick(
         self,
         now: float,
-        hw: Optional[HwSnapshot] = None,
+        hw: HwSnapshot | None = None,
         r_circ: float = 0.6,
         busy_prob: Sequence[float] = (),
         b_prob: Sequence[float] = (),
-    ) -> List[Delivery]:
+    ) -> list[Delivery]:
         if hw is None:
             hw = self.read_hw_snapshot(now)
         for c in self.ledger.due_for_attention(now):
@@ -755,8 +764,8 @@ class AyuEngine:
         self.pending = []
         veto = veto_class(hw)
         r_soft, _ = receptivity(hw, r_circ)
-        out: List[Delivery] = []
-        preview_map: Dict[str, str] = {}
+        out: list[Delivery] = []
+        preview_map: dict[str, str] = {}
         for p in list(arb.critical) + list(arb.commitment) + list(arb.chosen):
             pl = getattr(p, "payload", None) or {}
             preview_map[p.pid] = str(pl.get("title") or pl.get("text") or p.pid)
@@ -811,7 +820,7 @@ class AyuEngine:
 
         return out
 
-    def nightly(self, now: float) -> Dict[str, int]:
+    def nightly(self, now: float) -> dict[str, int]:
         evicted = self.hot.evict(now)
         if evicted:
             self.arch.con.executemany("UPDATE events SET in_hot_index=0 WHERE rid=?", [(r,) for r in evicted])
@@ -840,8 +849,8 @@ class EngineDecision:
     why_card: WhyCard
     cognitive_tier: int = 1         # Tier 0 (Reflex) | Tier 1 (Habit) | Tier 2 (Deliberation)
     delivery_mode: str = "FULL_BRIEFING"  # "FULL_BRIEFING" | "DELTA_ONLY" | "SUPPRESS_REDUNDANT"
-    retrieved_memory_context: Optional[str] = None
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    retrieved_memory_context: str | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 class CognitiveEngineV3:
@@ -852,11 +861,11 @@ class CognitiveEngineV3:
 
     def __init__(
         self,
-        db_path: Optional[str] = None,
+        db_path: str | None = None,
         shadow_mode_active: bool = False,
         autonomy_preference: AutonomyLevel = AutonomyLevel.L3_AUTONOMOUS,
-        embedder: Optional[Any] = None,
-        config: Optional[Any] = None,
+        embedder: Any | None = None,
+        config: Any | None = None,
     ):
         import warnings
         warnings.warn(
@@ -934,6 +943,19 @@ class CognitiveEngineV3:
         if not hasattr(self, "workspace"):
             from brain.cognitive.arbitration.workspace import AttentionWorkspace
             self.workspace = AttentionWorkspace()
+        if not hasattr(self, "informative_detector"):
+            from brain.cognitive.attention.informative_detector import InformativeMessageDetector
+            from brain.cognitive.core.config import get_cognitive_config
+            _cfg = get_cognitive_config()
+            _cache_p = (_cfg.data_dir / "informative_cache.json") if _cfg.data_dir else None
+            self.informative_detector = InformativeMessageDetector(
+                embedder=getattr(getattr(self.ayu_engine, "arch", None), "emb", None),
+                cache_path=_cache_p,
+                use_default_llm=bool(_cfg.informative_llm_enabled),
+                rpm_limit=float(_cfg.informative_llm_rpm_limit),
+                group_rpm_limit=float(_cfg.informative_group_rpm_limit),
+                report_language=str(_cfg.informative_report_language),
+            )
         self.thompson_bandit.load_from_dict({})
 
     def process_incoming_event(
@@ -949,13 +971,14 @@ class CognitiveEngineV3:
         circadian_hour: float = 14.0,
         is_weekend: bool = False,
         source_trust: float = 0.50,
-        associated_entities: Optional[Set[str]] = None,
+        associated_entities: set[str] | None = None,
         thread_id: str = "",
         channel_id: str = "",
-        vector: Optional[np.ndarray] = None,
+        vector: np.ndarray | None = None,
         is_dm_or_mention: bool = True,
-        now: Optional[float] = None,
-    ) -> Optional[EngineDecision]:
+        burst_count: int = 1,
+        now: float | None = None,
+    ) -> EngineDecision | None:
         """Facade: Routes incoming event through AyuEngine core."""
         curr_time = now if now is not None else time.time()
         effective_thread = thread_id or channel_id or sender or "general"
@@ -1080,11 +1103,40 @@ class CognitiveEngineV3:
         thread_sit = self.ayu_engine.sit.by_thread(effective_thread)
         sit_id = outcome.sit_id or (thread_sit.sid if thread_sit is not None else effective_thread)
 
+        inf_verdict = None
         if outcome.kind in ("DUPLICATE", "SUPPRESSED_REDUNDANT", "ARCHIVED_ONLY") and not is_crit:
-            return None
+            if outcome.kind == "ARCHIVED_ONLY" and clean_text and source.upper() != "SCREEN":
+                from brain.cognitive.core.config import get_cognitive_config
+                inf_verdict = self.informative_detector.evaluate(
+                    clean_text,
+                    vec=v_event,
+                    burst_count=max(1, int(burst_count)),
+                    sender_trust=source_trust,
+                    is_dm=is_dm_or_mention,
+                    allow_llm=bool(get_cognitive_config().informative_llm_enabled),
+                )
+                if inf_verdict.is_informative:
+                    stakes = max(stakes, min(0.84, inf_verdict.urgency * 0.85))
+                    u_raw = max(u_raw, inf_verdict.urgency)
+                    is_urgent = is_urgent or inf_verdict.urgency >= 0.65
+                    try:
+                        self.watcher.log("INFORMATIVE_DETECTED", {
+                            "thread_id": effective_thread,
+                            "category": inf_verdict.category,
+                            "language": inf_verdict.language,
+                            "stage": inf_verdict.stage_used,
+                            "urgency": round(inf_verdict.urgency, 3),
+                            "burst_count": burst_count,
+                        })
+                    except Exception:
+                        pass
+                else:
+                    return None
+            else:
+                return None
 
         td = self.timing_arbiter.evaluate(
-            priority=max(0.85 if is_urgent else 0.35, float(outcome.salience)),
+            priority=max(0.85 if is_urgent else 0.35, float(outcome.salience), float(inf_verdict.urgency) if inf_verdict else 0.0),
             stakes=stakes,
             user_idle_seconds=user_idle_seconds,
             is_active_call=is_active_call,
@@ -1097,7 +1149,7 @@ class CognitiveEngineV3:
             channel = "CRITICAL_ALERT"
             act_now = True
             delay_sec = 0.0
-        elif td.act_now:
+        elif td.act_now or (inf_verdict is not None and inf_verdict.is_informative and inf_verdict.urgency >= 0.55):
             channel = "VOICE_INTERRUPT" if (breakpoint_detected and not is_active_call and not is_screen_sharing) else "HUD_NOTICE"
             act_now = True
             delay_sec = 0.0
@@ -1105,6 +1157,12 @@ class CognitiveEngineV3:
             channel = "AURA_PULSE"
             act_now = False
             delay_sec = td.recommended_delay_sec
+
+        display_title = f"Update from {sender}" if sender else "Cognitive Notification"
+        display_content = clean_text
+        if inf_verdict is not None and inf_verdict.is_informative:
+            display_title = f"[{inf_verdict.category}] {sender}" if sender else f"[{inf_verdict.category}]"
+            display_content = inf_verdict.summary or clean_text
 
         why = self.why_reporter.build_why_card(
             decision_id=event_uid,
@@ -1130,8 +1188,8 @@ class CognitiveEngineV3:
         return EngineDecision(
             decision_id=event_uid,
             situation_id=sit_id,
-            title=f"Update from {sender}" if sender else "Cognitive Notification",
-            content=clean_text,
+            title=display_title,
+            content=display_content,
             channel=channel,
             act_now=act_now,
             recommended_delay_sec=delay_sec,
@@ -1147,10 +1205,10 @@ class CognitiveEngineV3:
         recipient: str = "",
         content: str = "",
         channel_id: str = "",
-        entities: Optional[Set[str]] = None,
-        now: Optional[float] = None,
+        entities: set[str] | None = None,
+        now: float | None = None,
         has_attachment: bool = False,
-    ) -> List[str]:
+    ) -> list[str]:
         """Facade: Routes outgoing user action to resolve active situations and update commitments."""
         curr = now if now is not None else time.time()
         thread_id = channel_id or recipient or "general"
@@ -1163,7 +1221,7 @@ class CognitiveEngineV3:
         )
 
         # Auto-resolve matching situations across shared tracker
-        resolved_ids: List[str] = []
+        resolved_ids: list[str] = []
         for sid, sit in list(self.ayu_engine.sit.items.items()):
             if sit.state in ("OPEN", "FIRED"):
                 if (channel_id and sit.thread_id == channel_id) or (recipient and recipient.lower() in sit.thread_id.lower()):
@@ -1174,7 +1232,7 @@ class CognitiveEngineV3:
 
         return resolved_ids
 
-    def get_open_commitments(self) -> List[Any]:
+    def get_open_commitments(self) -> list[Any]:
         return [c for c in self.ayu_engine.ledger.items.values() if c.status == "OPEN"]
 
     def create_commitment(
@@ -1184,7 +1242,7 @@ class CognitiveEngineV3:
         counterparty: str,
         thread_id: str = "",
         due_offset_hours: float = 24.0,
-        now: Optional[float] = None,
+        now: float | None = None,
     ) -> Any:
         return self.ayu_engine.ledger.create_commitment(
             title=title,
@@ -1195,17 +1253,17 @@ class CognitiveEngineV3:
             now=now,
         )
 
-    def search_cold_archive(self, query: str, limit: int = 20) -> List[Dict[str, Any]]:
+    def search_cold_archive(self, query: str, limit: int = 20) -> list[dict[str, Any]]:
         return self.ayu_engine.arch.search(query, k=limit)
 
-    def get_coverage_status(self, now: Optional[float] = None) -> Dict[str, str]:
+    def get_coverage_status(self, now: float | None = None) -> dict[str, str]:
         report = self.ayu_engine.cov.get_coverage_report(now=now)
         return {ch: info["status"] for ch, info in report.items()}
 
-    def get_active_situations(self) -> List[Any]:
+    def get_active_situations(self) -> list[Any]:
         return [s for s in self.situation_tracker.get_open_situations()]
 
-    def get_daily_uplift_review(self, max_cards: int = 5) -> List[Any]:
+    def get_daily_uplift_review(self, max_cards: int = 5) -> list[Any]:
         return select_daily_uplift_review_cards(self.ayu_engine.dlog, theta_eff=self.ayu_engine.dual.theta_eff(), max_cards=max_cards)
 
     def configure_knobs(self, knobs: Any) -> Any:
@@ -1226,23 +1284,23 @@ class CognitiveEngineV3:
         lines = [f"- [{it.category}] {it.title}: {it.content}" if it.content else f"- [{it.category}] {it.title}" for it in items]
         return "\n".join(lines)
 
-    def get_why_explanation(self, decision_id: str) -> Optional[str]:
+    def get_why_explanation(self, decision_id: str) -> str | None:
         card = self.why_reporter.get_card(decision_id)
         return card.to_markdown() if card else None
 
-    def observe_screen_dwell(self, item_id: str, dwell_seconds: float, match_q: float = 1.0, now: Optional[float] = None) -> float:
+    def observe_screen_dwell(self, item_id: str, dwell_seconds: float, match_q: float = 1.0, now: float | None = None) -> float:
         return self.tom_model.observe_visual_exposure(item_id, dwell_seconds, match_q, now)
 
-    def register_future_intention(self, description: str, trigger_context: Union[str, Dict[str, Any]], urgency: float = 0.5, due_time: Optional[float] = None, now: Optional[float] = None):
+    def register_future_intention(self, description: str, trigger_context: str | dict[str, Any], urgency: float = 0.5, due_time: float | None = None, now: float | None = None):
         curr = now if now is not None else time.time()
         trig = {"context": trigger_context} if isinstance(trigger_context, str) else trigger_context
         expires_h = max(1.0, (due_time - curr) / 3600.0) if due_time is not None else 48.0
         return self.prospective_mgr.register_intention(description, trig, urgency, expires_h, curr)
 
-    def record_thread_dwell(self, thread_id: str, dwell_seconds: float, had_interaction: bool = False, now: Optional[float] = None) -> float:
+    def record_thread_dwell(self, thread_id: str, dwell_seconds: float, had_interaction: bool = False, now: float | None = None) -> float:
         return self.tom_model.observe_thread_dwell(thread_id, dwell_seconds, had_interaction, now)
 
-    def route_feedback(self, proposal_id: str, feedback_label: str, now: Optional[float] = None) -> Dict[str, Any]:
+    def route_feedback(self, proposal_id: str, feedback_label: str, now: float | None = None) -> dict[str, Any]:
         lbl = feedback_label.upper().strip()
         if lbl == "NO_VOICE":
             self.rules.set_no_voice_until((now if now is not None else time.time()) + 1800.0)
@@ -1252,26 +1310,26 @@ class CognitiveEngineV3:
         self.workspace.remove_proposal(proposal_id)
         return self.ayu_engine.record_feedback(proposal_id, feedback_label, now=now)
 
-    def run_hot_index_eviction(self, now: Optional[float] = None) -> int:
+    def run_hot_index_eviction(self, now: float | None = None) -> int:
         evicted = self.ayu_engine.hot.evict(now if now is not None else time.time())
         return len(evicted) if isinstance(evicted, list) else int(evicted)
 
-    def prune_decayed_memories(self, now: Optional[float] = None) -> int:
+    def prune_decayed_memories(self, now: float | None = None) -> int:
         return self.run_hot_index_eviction(now)
 
-    def retrieve_memory_context(self, query: str, active_entities: Optional[Set[str]] = None, token_budget: Optional[int] = None) -> str:
+    def retrieve_memory_context(self, query: str, active_entities: set[str] | None = None, token_budget: int | None = None) -> str:
         items = self.retriever.retrieve_context(query_text=query, query_vector=self.focus_mgr.focus_vector, query_entities=active_entities, token_budget=token_budget)
         return self.retriever.format_prompt_context(items)
 
-    def record_user_feedback(self, decision_id: str, feedback: str) -> Dict[str, Any]:
+    def record_user_feedback(self, decision_id: str, feedback: str) -> dict[str, Any]:
         return self.ayu_engine.record_feedback(decision_id, feedback)
 
-    def check_overdue_expectations(self, now: Optional[float] = None) -> List[Any]:
+    def check_overdue_expectations(self, now: float | None = None) -> list[Any]:
         return self.expectation_monitor.check_overdue_expectations(now=now)
 
-    def run_nightly_consolidation(self, candidate_rules: List[Dict[str, Any]], now: Optional[float] = None) -> Dict[str, int]:
+    def run_nightly_consolidation(self, candidate_rules: list[dict[str, Any]], now: float | None = None) -> dict[str, int]:
         curr = now if now is not None else time.time()
-        sem_res: Dict[str, int] = {"committed": 0, "rejected": 0}
+        sem_res: dict[str, int] = {"committed": 0, "rejected": 0}
         if candidate_rules:
             eps = list(self.episodic_mgr._cache.values())
             sem_res = self.semantic_mgr.consolidate_sleep(candidate_rules, eps, now=curr)
@@ -1279,7 +1337,7 @@ class CognitiveEngineV3:
         pruned = self.prune_decayed_memories(curr)
         return {**eng_res, **sem_res, "pruned_memories": pruned}
 
-    def evaluate_timing_receding_horizon(self, p_cal: float, benefit: float, stakes: float, is_critical: bool = False, is_active_call: bool = False, is_screen_sharing: bool = False, user_idle_seconds: float = 3.0, time_to_expiry_sec: float = 3600.0, now: Optional[float] = None):
+    def evaluate_timing_receding_horizon(self, p_cal: float, benefit: float, stakes: float, is_critical: bool = False, is_active_call: bool = False, is_screen_sharing: bool = False, user_idle_seconds: float = 3.0, time_to_expiry_sec: float = 3600.0, now: float | None = None):
         curr = now if now is not None else time.time()
         if self.shared_hw_state is not None:
             try:
@@ -1296,7 +1354,7 @@ class CognitiveEngineV3:
         hw = HwSnapshot(valid=True, ts=curr, call=is_active_call, screen_share=is_screen_sharing, idle_s=user_idle_seconds)
         return self.timing_arbiter.evaluate_timing(p_cal=p_cal, hw=hw, now=curr, expires_ts=curr + time_to_expiry_sec)
 
-    def evaluate_provenance_action(self, proposed_level: Any, action_type: str, provenance: Any, user_verified_rule: bool = False, session_tainted: bool = False, conformal_singleton: bool = True, user_confirmed: bool = False, now_h: float = 0.0) -> Tuple[int, str]:
+    def evaluate_provenance_action(self, proposed_level: Any, action_type: str, provenance: Any, user_verified_rule: bool = False, session_tainted: bool = False, conformal_singleton: bool = True, user_confirmed: bool = False, now_h: float = 0.0) -> tuple[int, str]:
         return self.provenance_action_gate.evaluate(
             proposed_level=proposed_level,
             action_type=action_type,
@@ -1334,10 +1392,10 @@ class CognitiveEngineV3:
 CognitiveEngineV35 = CognitiveEngineV3
 
 # Singleton Instance
-_COGNITIVE_ENGINE_INSTANCE: Optional[CognitiveEngineV3] = None
+_COGNITIVE_ENGINE_INSTANCE: CognitiveEngineV3 | None = None
 
 
-def get_cognitive_engine(db_path: Optional[str] = None, shadow_mode_active: bool = False) -> CognitiveEngineV3:
+def get_cognitive_engine(db_path: str | None = None, shadow_mode_active: bool = False) -> CognitiveEngineV3:
     global _COGNITIVE_ENGINE_INSTANCE
     if _COGNITIVE_ENGINE_INSTANCE is None:
         _COGNITIVE_ENGINE_INSTANCE = CognitiveEngineV3(

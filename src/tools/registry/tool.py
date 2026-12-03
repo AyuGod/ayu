@@ -15,8 +15,7 @@ from __future__ import annotations
 
 import copy
 import logging
-from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Union
+from typing import Any
 
 from tools.registry.arg_validator import normalize_json_schema
 from tools.registry.catalog_index import BRIDGE_TOOL_NAMES
@@ -40,7 +39,7 @@ def _native_tool_names() -> set[str]:
     }
 
 
-def _convert_schema_to_gemini(schema: Dict[str, Any]) -> Dict[str, Any]:
+def _convert_schema_to_gemini(schema: dict[str, Any]) -> dict[str, Any]:
     """Recursively converts lowercase json schema types to uppercase Gemini types."""
     res = {}
     for k, v in schema.items():
@@ -55,18 +54,18 @@ def _convert_schema_to_gemini(schema: Dict[str, Any]) -> Dict[str, Any]:
     return res
 
 
-def _infer_mcp_scope(tool_name: str, decl: Dict[str, Any]) -> str:
+def _infer_mcp_scope(tool_name: str, decl: dict[str, Any]) -> str:
     if tool_name.startswith("rea__"):
         return "dev"
     raw_scope = str(decl.get("scope") or "all").lower().strip()
     return raw_scope or "all"
 
 
-def _collect_canonical_tools(scope: str, *, include_mcp: bool) -> List[Dict[str, Any]]:
+def _collect_canonical_tools(scope: str, *, include_mcp: bool) -> list[dict[str, Any]]:
     """Collect normalized canonical specs filtered by scope and optional MCP declarations."""
     registry.discover_builtin_tools()
     clean_scope = (scope or "all").lower().strip()
-    selected: List[Dict[str, Any]] = []
+    selected: list[dict[str, Any]] = []
     seen_names: set[str] = set()
 
     for reg_entry in registry.list_entries(scope=clean_scope):
@@ -95,7 +94,10 @@ def _collect_canonical_tools(scope: str, *, include_mcp: bool) -> List[Dict[str,
                 format_type="canonical",
                 scope=clean_scope,
             )
-            from tools.registry.toolroute import auto_discover_mirror_routes, get_mcp_mirror_annotation
+            from tools.registry.toolroute import (
+                auto_discover_mirror_routes,
+                get_mcp_mirror_annotation,
+            )
             auto_discover_mirror_routes()
 
             for m in mcp_decls:
@@ -112,7 +114,7 @@ def _collect_canonical_tools(scope: str, *, include_mcp: bool) -> List[Dict[str,
                 annotation = get_mcp_mirror_annotation(m_name)
                 desc = f"{annotation} {raw_desc}" if annotation else raw_desc
                 params = normalize_json_schema(m.get("parameters") or {"type": "object", "properties": {}})
-                entry: Dict[str, Any] = {
+                entry: dict[str, Any] = {
                     "name": m_name,
                     "description": desc,
                     "parameters": params,
@@ -129,7 +131,7 @@ def _collect_canonical_tools(scope: str, *, include_mcp: bool) -> List[Dict[str,
     return selected
 
 
-def _format_declarations(selected: List[Dict[str, Any]], clean_format: str) -> List[Dict[str, Any]]:
+def _format_declarations(selected: list[dict[str, Any]], clean_format: str) -> list[dict[str, Any]]:
     if clean_format == "openai":
         openai_tools = []
         for t in selected:
@@ -168,8 +170,8 @@ def get_tools(
     scope: str = "all",
     format_type: str = "canonical",
     include_mcp: bool = False,
-    deferred: Optional[bool] = None,
-    context_length: Optional[int] = None,
+    deferred: bool | None = None,
+    context_length: int | None = None,
 ) -> Any:
     """
     Returns tool specifications filtered by scope ('voice', 'dev', 'all')
@@ -206,14 +208,14 @@ def get_tools(
     return _format_declarations(selected, clean_format)
 
 
-def find_tool(name: str) -> Optional[Dict[str, Any]]:
+def find_tool(name: str) -> dict[str, Any] | None:
     """Finds a tool specification by its unique identifier."""
     registry.discover_builtin_tools()
     entry = registry.get(name.strip())
     return entry.to_canonical_spec() if entry is not None else None
 
 
-def find_tool_declaration(tool_name: str, include_mcp: bool = True) -> Optional[Dict[str, Any]]:
+def find_tool_declaration(tool_name: str, include_mcp: bool = True) -> dict[str, Any] | None:
     """Resolve full canonical declaration for any native or deferred MCP tool."""
     clean = (tool_name or "").strip()
     if not clean:
@@ -230,7 +232,7 @@ def find_tool_declaration(tool_name: str, include_mcp: bool = True) -> Optional[
     return None
 
 
-def register_tool_specification(spec: Dict[str, Any], *, allow_override: bool = False) -> bool:
+def register_tool_specification(spec: dict[str, Any], *, allow_override: bool = False) -> bool:
     """Registers or updates a tool specification dynamically while protecting native/bridge tools."""
     registry.discover_builtin_tools()
     name = str(spec.get("name") or "").strip()
@@ -289,7 +291,7 @@ def render_tool_system_prompt_manifest(scope: Any = "all") -> str:
 
 _MCP_LOADED: bool = False
 
-BUILTIN_TOOL_SPECS: List[Dict[str, Any]] = get_tools(scope="voice", format_type="gemini")
+BUILTIN_TOOL_SPECS: list[dict[str, Any]] = get_tools(scope="voice", format_type="gemini")
 
 
 def ensure_mcp_tools_loaded() -> int:
@@ -312,7 +314,7 @@ def fetch_raw_tool_declarations(
     scope: str = "voice",
     format_type: str = "gemini",
     include_mcp: bool = True,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """Returns un-deferred active tool declarations (preserving full MCP listing when needed)."""
     if include_mcp and not _MCP_LOADED:
         ensure_mcp_tools_loaded()
@@ -321,20 +323,20 @@ def fetch_raw_tool_declarations(
 
 def fetch_active_tool_declarations(
     include_mcp: bool = True,
-    deferred: Optional[bool] = None,
-) -> List[Dict[str, Any]]:
+    deferred: bool | None = None,
+) -> list[dict[str, Any]]:
     """Returns active Gemini-formatted tool declarations for Gemini Live session."""
     if include_mcp and not _MCP_LOADED:
         ensure_mcp_tools_loaded()
     return get_tools(scope="voice", format_type="gemini", include_mcp=include_mcp, deferred=deferred)
 
 
-def find_tool_by_name(tool_name: str) -> Optional[Dict[str, Any]]:
+def find_tool_by_name(tool_name: str) -> dict[str, Any] | None:
     """Finds a tool specification by its unique identifier."""
     return find_tool(tool_name)
 
 
-def list_all_tool_names() -> List[str]:
+def list_all_tool_names() -> list[str]:
     """Returns the names of all registered tools."""
     tools = get_tools(scope="all", format_type="canonical", deferred=False)
     return [t.get("name", "") for t in tools if t.get("name")]

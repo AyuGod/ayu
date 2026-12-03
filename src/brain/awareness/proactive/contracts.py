@@ -12,7 +12,7 @@ import enum
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 
 class ProactivePOV(str, enum.Enum):
@@ -68,7 +68,7 @@ class ProactiveEvent:
     allow_coalesce: bool = True
     min_tier: ModalityTier = ModalityTier.SILENT_RECORD
     max_tier: ModalityTier = ModalityTier.SOFT_VOICE_NUDGE
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
     created_at: float = field(default_factory=time.time)
     event_id: str = field(default_factory=lambda: f"pev_{uuid.uuid4().hex[:10]}")
 
@@ -78,11 +78,11 @@ class ProactiveEvent:
         if not self.topic:
             self.topic = self.event_type.lower()
 
-    def is_expired(self, now: Optional[float] = None) -> bool:
+    def is_expired(self, now: float | None = None) -> bool:
         curr = time.time() if now is None else now
         return (curr - self.created_at) > max(1.0, self.ttl_s)
 
-    def decayed_priority(self, now: Optional[float] = None) -> float:
+    def decayed_priority(self, now: float | None = None) -> float:
         curr = time.time() if now is None else now
         age = max(0.0, curr - self.created_at)
         half_life = max(60.0, self.ttl_s * 0.5)
@@ -139,7 +139,7 @@ class SituationSnapshot:
     screen: ScreenContext = field(default_factory=ScreenContext)
     recent_event_summary: str = ""
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "timestamp": round(self.timestamp, 3),
             "flow_state": self.flow_state.value,
@@ -180,7 +180,7 @@ class SocialDecision:
 
     action: str                     # DELIVER | DEFER | DROP | DIGEST
     tier: ModalityTier
-    events: List[ProactiveEvent]
+    events: list[ProactiveEvent]
     reason: str
     coalesced: bool = False
     score: float = 0.0
@@ -197,6 +197,6 @@ class CompanionTurn:
     display_title: str
     display_body: str
     flow_state: UserFlowState
-    events: List[ProactiveEvent]
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    events: list[ProactiveEvent]
+    metadata: dict[str, Any] = field(default_factory=dict)
     created_at: float = field(default_factory=time.time)

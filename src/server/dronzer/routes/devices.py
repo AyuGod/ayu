@@ -4,14 +4,15 @@ Handles device listing, per-device SQLite log/media queries, and receiving forwa
 """
 
 import logging
-from datetime import datetime, timezone
-from typing import Optional, Any
-from fastapi import APIRouter, Query, Request, HTTPException
-from pydantic import BaseModel, Field
+from datetime import UTC, datetime
+from typing import Any
 
+from fastapi import APIRouter, HTTPException, Query, Request
+from pydantic import BaseModel, Field
+from src.core.websocket_manager import ws_manager
 from src.vault import db
 from src.vault.storage import storage_manager
-from src.core.websocket_manager import ws_manager
+
 from src.core.config import LOOT_DIR
 
 logger = logging.getLogger("dronzer_devices")
@@ -91,14 +92,14 @@ async def dynamic_target_receiver_endpoint(request: Request, device_id: str):
     return await _process_received_payload(request, device_id=device_id)
 
 
-async def _process_received_payload(request: Request, device_id: Optional[str] = None):
+async def _process_received_payload(request: Request, device_id: str | None = None):
     try:
         body = await request.json()
     except Exception:
         body = (await request.body()).decode("utf-8", errors="ignore")
 
     eff_device = device_id or (body.get("device_id") if isinstance(body, dict) else "unknown")
-    received_at = datetime.now(timezone.utc).isoformat()
+    received_at = datetime.now(UTC).isoformat()
     cmd = body.get("command", "unknown") if isinstance(body, dict) else "raw"
 
     logger.debug(f"Target Receiver received forwarded HTTP request for device '{eff_device}' [command: '!{cmd}']")
@@ -107,8 +108,8 @@ async def _process_received_payload(request: Request, device_id: Optional[str] =
 
 class LootSearchRequest(BaseModel):
     query: str
-    device_id: Optional[str] = None
-    category: Optional[str] = None
+    device_id: str | None = None
+    category: str | None = None
     max_matches: int = 30
 
 

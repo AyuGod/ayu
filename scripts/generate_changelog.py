@@ -23,9 +23,9 @@ import subprocess
 import sys
 import tempfile
 from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Set, Tuple
 
 _RECORD_SEP = "\x1e"
 _FIELD_SEP = "\x1f"
@@ -35,7 +35,7 @@ _REVERT_SHA_RE = re.compile(r"This reverts commit ([0-9a-fA-F]{7,40})\b")
 _REVERT_SUBJECT_RE = re.compile(r'^Revert\s+"(.+)"$')
 _CONVENTIONAL_RE = re.compile(r"^([a-zA-Z]+)(?:\(([^)]+)\))?(!)?:\s*(.+)$")
 
-CATEGORY_ORDER: Tuple[str, ...] = (
+CATEGORY_ORDER: tuple[str, ...] = (
     "Added",
     "Changed",
     "Fixed",
@@ -60,13 +60,13 @@ class CommitRecord:
     sha: str
     short_sha: str
     date: str
-    parents: List[str]
+    parents: list[str]
     tree: str
     subject: str
     body: str
-    files: List[FileChange] = field(default_factory=list)
+    files: list[FileChange] = field(default_factory=list)
     category: str = "Changed"
-    scope: Optional[str] = None
+    scope: str | None = None
 
     @property
     def is_merge(self) -> bool:
@@ -108,14 +108,14 @@ def _has_commits(repo_root: Path) -> bool:
 def _fetch_commits(
     repo_root: Path,
     *,
-    rev_range: Optional[str] = None,
-    limit: Optional[int] = None,
-) -> List[CommitRecord]:
+    rev_range: str | None = None,
+    limit: int | None = None,
+) -> list[CommitRecord]:
     if not _has_commits(repo_root):
         return []
 
     fmt = f"%H{_FIELD_SEP}%h{_FIELD_SEP}%ad{_FIELD_SEP}%P{_FIELD_SEP}%T{_FIELD_SEP}%s{_FIELD_SEP}%b{_RECORD_SEP}"
-    cmd: List[str] = ["log", "--date=short", f"--format={fmt}"]
+    cmd: list[str] = ["log", "--date=short", f"--format={fmt}"]
     if limit is not None and limit > 0:
         cmd.extend(["-n", str(limit)])
     if rev_range:
@@ -124,8 +124,8 @@ def _fetch_commits(
     meta_proc = _run_git(cmd, cwd=repo_root)
     raw_records = [r for r in meta_proc.stdout.split(_RECORD_SEP) if r.strip()]
 
-    commits: List[CommitRecord] = []
-    by_sha: Dict[str, CommitRecord] = {}
+    commits: list[CommitRecord] = []
+    by_sha: dict[str, CommitRecord] = {}
     for raw in raw_records:
         parts = raw.strip("\r\n").split(_FIELD_SEP, 6)
         if len(parts) < 6:
@@ -148,14 +148,14 @@ def _fetch_commits(
         return commits
 
     # Fetch file statuses in one batched git call
-    stat_cmd: List[str] = ["log", "--no-renames", "--name-status", f"--format={_COMMIT_MARKER}%H"]
+    stat_cmd: list[str] = ["log", "--no-renames", "--name-status", f"--format={_COMMIT_MARKER}%H"]
     if limit is not None and limit > 0:
         stat_cmd.extend(["-n", str(limit)])
     if rev_range:
         stat_cmd.append(rev_range)
 
     stat_proc = _run_git(stat_cmd, cwd=repo_root)
-    current_sha: Optional[str] = None
+    current_sha: str | None = None
     for line in stat_proc.stdout.splitlines():
         if line.startswith(_COMMIT_MARKER):
             current_sha = line[len(_COMMIT_MARKER) :].strip()
@@ -177,7 +177,7 @@ def _is_changelog_only(commit: CommitRecord) -> bool:
     return all(Path(f.path).name.upper() == "CHANGELOG.MD" for f in commit.files)
 
 
-def _resolve_sha_prefix(prefix: str, shas: Sequence[str]) -> Optional[str]:
+def _resolve_sha_prefix(prefix: str, shas: Sequence[str]) -> str | None:
     clean = prefix.strip().lower()
     matches = [s for s in shas if s.lower().startswith(clean)]
     if len(matches) == 1:
@@ -185,7 +185,7 @@ def _resolve_sha_prefix(prefix: str, shas: Sequence[str]) -> Optional[str]:
     return None
 
 
-def _cancel_reverted_commits(commits_newest_first: List[CommitRecord]) -> List[CommitRecord]:
+def _cancel_reverted_commits(commits_newest_first: list[CommitRecord]) -> list[CommitRecord]:
     """
     Filter out commits that were reverted or had zero net tree effect.
 
@@ -198,12 +198,12 @@ def _cancel_reverted_commits(commits_newest_first: List[CommitRecord]) -> List[C
     # Work in chronological order (oldest -> newest)
     chrono = list(reversed(commits_newest_first))
     shas = [c.sha for c in chrono]
-    by_sha: Dict[str, CommitRecord] = {c.sha: c for c in chrono}
+    by_sha: dict[str, CommitRecord] = {c.sha: c for c in chrono}
 
     # Map revert_commit_sha -> list of target_shas it reverts
-    revert_targets: Dict[str, List[str]] = {}
+    revert_targets: dict[str, list[str]] = {}
     for idx, c in enumerate(chrono):
-        targets: List[str] = []
+        targets: list[str] = []
         for m in _REVERT_SHA_RE.finditer(c.body):
             resolved = _resolve_sha_prefix(m.group(1), shas[:idx])
             if resolved:
@@ -227,7 +227,7 @@ def _cancel_reverted_commits(commits_newest_first: List[CommitRecord]) -> List[C
     # If R reverts T and R itself is not later reverted, both R and T become inactive.
     # Walk from newest to oldest: if a revert R is active, it deactivates its targets T (and R itself is hidden).
     # If R was deactivated by a newer R2 (revert of revert), R does NOT deactivate T!
-    cancelled: Set[str] = set()
+    cancelled: set[str] = set()
     for c in reversed(chrono):
         if c.sha in cancelled:
             continue
@@ -241,18 +241,18 @@ def _cancel_reverted_commits(commits_newest_first: List[CommitRecord]) -> List[C
 
     # Pass 2: Manual net-zero tree restoration detection on surviving linear commits
     # If surviving[j].tree == parent_tree(surviving[i]) for i <= j, [i..j] had zero net effect.
-    parent_trees: Dict[str, str] = {}
+    parent_trees: dict[str, str] = {}
     for idx, c in enumerate(surviving):
         if c.parents and c.parents[0] in by_sha:
             parent_trees[c.sha] = by_sha[c.parents[0]].tree
 
-    net_zero_cancelled: Set[str] = set()
+    net_zero_cancelled: set[str] = set()
     i = 0
     while i < len(surviving):
         c_i = surviving[i]
         p_tree = parent_trees.get(c_i.sha)
         if p_tree:
-            matched_j: Optional[int] = None
+            matched_j: int | None = None
             for j in range(len(surviving) - 1, i - 1, -1):
                 if surviving[j].tree == p_tree:
                     matched_j = j
@@ -268,10 +268,10 @@ def _cancel_reverted_commits(commits_newest_first: List[CommitRecord]) -> List[C
     return list(reversed(final_chrono))
 
 
-def _categorize_commit(commit: CommitRecord) -> Tuple[str, Optional[str], str]:
+def _categorize_commit(commit: CommitRecord) -> tuple[str, str | None, str]:
     """Return ``(category, scope, clean_subject)`` for a commit."""
     subj = commit.subject.strip()
-    scope: Optional[str] = None
+    scope: str | None = None
     clean_subj = subj
 
     m = _CONVENTIONAL_RE.match(subj)
@@ -314,7 +314,7 @@ def _categorize_commit(commit: CommitRecord) -> Tuple[str, Optional[str], str]:
     return "Changed", None, clean_subj
 
 
-def _format_commit_entry(commit: CommitRecord) -> List[str]:
+def _format_commit_entry(commit: CommitRecord) -> list[str]:
     cat, scope, clean_subj = _categorize_commit(commit)
     commit.category = cat
     commit.scope = scope
@@ -335,7 +335,7 @@ def _format_commit_entry(commit: CommitRecord) -> List[str]:
             lines.append(f"  - {summary}")
 
     if commit.files:
-        counts: Dict[str, int] = defaultdict(int)
+        counts: dict[str, int] = defaultdict(int)
         for f in commit.files:
             counts[f.status] += 1
         stat_parts = []
@@ -351,7 +351,7 @@ def _format_commit_entry(commit: CommitRecord) -> List[str]:
     return lines
 
 
-def render_changelog(commits: List[CommitRecord]) -> str:
+def render_changelog(commits: list[CommitRecord]) -> str:
     """Render surviving commits into structured Keep-a-Changelog Markdown."""
     header = [
         "# Changelog",
@@ -364,12 +364,12 @@ def render_changelog(commits: List[CommitRecord]) -> str:
     if not commits:
         return "\n".join(header + ["_No surviving commits found._", ""])
 
-    by_date: Dict[str, Dict[str, List[CommitRecord]]] = defaultdict(lambda: defaultdict(list))
+    by_date: dict[str, dict[str, list[CommitRecord]]] = defaultdict(lambda: defaultdict(list))
     for c in commits:
         cat, _, _ = _categorize_commit(c)
         by_date[c.date][cat].append(c)
 
-    out: List[str] = list(header)
+    out: list[str] = list(header)
     for date_str in sorted(by_date.keys(), reverse=True):
         out.append(f"## [{date_str}]")
         out.append("")
@@ -391,15 +391,15 @@ def render_changelog(commits: List[CommitRecord]) -> str:
 def generate_changelog(
     repo_root: Path,
     *,
-    rev_range: Optional[str] = None,
-    limit: Optional[int] = None,
+    rev_range: str | None = None,
+    limit: int | None = None,
     include_merges: bool = False,
 ) -> str:
     """Inspect ``repo_root`` git history and return the rendered changelog Markdown."""
     _verify_git_repo(repo_root)
     raw_commits = _fetch_commits(repo_root, rev_range=rev_range, limit=limit)
 
-    filtered: List[CommitRecord] = []
+    filtered: list[CommitRecord] = []
     for c in raw_commits:
         if not include_merges and c.is_merge:
             continue
@@ -425,7 +425,7 @@ def _atomic_write(target: Path, content: str) -> None:
         raise
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Auto-generate structured CHANGELOG.md from git commits.")
     parser.add_argument("--repo", default=".", help="Path to the git repository root (default: current directory).")
     parser.add_argument("--output", default="CHANGELOG.md", help="Output Markdown path relative to repo or absolute.")

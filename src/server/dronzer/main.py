@@ -4,10 +4,10 @@ Starts the FastAPI Uvicorn ASGI server with dynamic environment verification,
 port conflict resolution, and clean socket lifecycle management.
 """
 
-import os
-import sys
 import logging
+import os
 import subprocess
+import sys
 from pathlib import Path
 
 # Add both package directory and parent directory to sys.path
@@ -27,11 +27,11 @@ for p in (
         sys.path.insert(0, p)
 
 import uvicorn
-
-from src.core.config import SERVER_HOST, SERVER_PORT, DEFAULT_TARGET_SERVER_URL, LOOT_DIR, DB_PATH
-from src.core.port_manager import free_port
-from src.core.logger_config import setup_logging
 from app import app  # type: ignore
+from src.core.logger_config import setup_logging
+from src.core.port_manager import free_port
+
+from src.core.config import DB_PATH, DEFAULT_TARGET_SERVER_URL, LOOT_DIR, SERVER_HOST, SERVER_PORT
 
 setup_logging()
 logger = logging.getLogger("dronzer_main")

@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import re
 import threading
-from typing import Dict, List, Optional
 
 from brain.cognitive.security.pseudonymizer import scrub_secrets
 
@@ -25,12 +24,12 @@ class ReversiblePseudonymizer:
     ]
 
     def __init__(self) -> None:
-        self._entity_to_anon: Dict[str, str] = {}
-        self._anon_to_entity: Dict[str, str] = {}
-        self._counts: Dict[str, int] = {"PERSON": 0, "PROJECT": 0, "ORG": 0}
+        self._entity_to_anon: dict[str, str] = {}
+        self._anon_to_entity: dict[str, str] = {}
+        self._counts: dict[str, int] = {"PERSON": 0, "PROJECT": 0, "ORG": 0}
         self._lock = threading.RLock()
 
-    def register_known_entities(self, people: List[str], projects: List[str], orgs: Optional[List[str]] = None) -> None:
+    def register_known_entities(self, people: list[str], projects: list[str], orgs: list[str] | None = None) -> None:
         with self._lock:
             for p in people:
                 self._get_or_create_anon(p.strip(), "PERSON")

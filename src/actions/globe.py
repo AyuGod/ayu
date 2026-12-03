@@ -22,7 +22,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _SRC_DIR = _PROJECT_ROOT / "src"
@@ -39,16 +39,16 @@ from core.config import (  # noqa: E402
     load_json_config,
 )
 
-_globe_proc: Optional[subprocess.Popen[Any]] = None
-_hazard_cursor: Dict[str, int] = {"earthquake": -1, "wildfire": -1, "cyclone": -1, "volcano": -1}
+_globe_proc: subprocess.Popen[Any] | None = None
+_hazard_cursor: dict[str, int] = {"earthquake": -1, "wildfire": -1, "cyclone": -1, "volcano": -1}
 
 
 def _http_json(
     url: str,
     method: str = "GET",
-    payload: Optional[Dict[str, Any]] = None,
+    payload: dict[str, Any] | None = None,
     timeout: float = 3.0,
-) -> Optional[Dict[str, Any]]:
+) -> dict[str, Any] | None:
     """Send a lightweight HTTP JSON request to the embedded Globe server."""
     data = json.dumps(payload).encode("utf-8") if payload is not None else None
     headers = {"Content-Type": "application/json"} if data is not None else {}
@@ -61,7 +61,7 @@ def _http_json(
         return None
 
 
-def _get_live_port() -> Optional[int]:
+def _get_live_port() -> int | None:
     """Return the active Globe HTTP server port if the window is alive."""
     state = load_json_config(GLOBE_STATE_JSON, default=None)
     if not isinstance(state, dict):
@@ -75,7 +75,7 @@ def _get_live_port() -> Optional[int]:
     return None
 
 
-def _wait_for_live_port(timeout_s: float = 6.0) -> Optional[int]:
+def _wait_for_live_port(timeout_s: float = 6.0) -> int | None:
     """Wait briefly for a newly launched Globe window to expose its HTTP control port."""
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
@@ -86,13 +86,13 @@ def _wait_for_live_port(timeout_s: float = 6.0) -> Optional[int]:
     return None
 
 
-def open_globe(satellites: Optional[Union[str, List[str]]] = None) -> Dict[str, Any]:
+def open_globe(satellites: str | list[str] | None = None) -> dict[str, Any]:
     """
     Launch the A.Y.U. WebGL 2 3D/2D Globe window in the background if not already running,
     optionally pre-loading up to 5 NASA satellites by name.
     """
     global _globe_proc
-    tracked_info: Optional[Dict[str, Any]] = None
+    tracked_info: dict[str, Any] | None = None
     if satellites:
         from actions.globe_satellites import track_satellites
         tracked_info = track_satellites(satellites)
@@ -128,7 +128,7 @@ def open_globe(satellites: Optional[Union[str, List[str]]] = None) -> Dict[str, 
     }
 
 
-def close_globe() -> Dict[str, Any]:
+def close_globe() -> dict[str, Any]:
     """Close the running A.Y.U. WebGL 2 Globe window."""
     global _globe_proc
     port = _get_live_port()
@@ -144,7 +144,7 @@ def close_globe() -> Dict[str, Any]:
     return {"ok": True, "output": "A.Y.U. WebGL 2 Globe is not currently running."}
 
 
-def get_globe_state() -> Dict[str, Any]:
+def get_globe_state() -> dict[str, Any]:
     """Retrieve the current live state (mode, style, camera, layers, satellites) of the Globe."""
     port = _get_live_port()
     if port is None:
@@ -157,27 +157,27 @@ def get_globe_state() -> Dict[str, Any]:
 
 def control_globe(
     action: str,
-    location: Optional[str] = None,
-    lat: Optional[float] = None,
-    lon: Optional[float] = None,
-    zoom: Optional[float] = None,
-    style: Optional[str] = None,
-    mode: Optional[str] = None,
-    grid: Optional[Union[bool, str]] = None,
-    atmosphere: Optional[Union[bool, str]] = None,
-    spin: Optional[Union[bool, str]] = None,
-    fullscreen: Optional[Union[bool, str]] = None,
-    satellites_panel: Optional[Union[bool, str]] = None,
-    satellites: Optional[Union[str, List[str]]] = None,
-    cache_style: Optional[str] = None,
-    vision: Optional[str] = None,
-    flights: Optional[Union[bool, str]] = None,
-    hazards: Optional[Union[bool, str]] = None,
-    place_name: Optional[str] = None,
-    real_earth: Optional[Union[bool, str]] = None,
-    origin: Optional[str] = None,
-    country: Optional[str] = None,
-) -> Dict[str, Any]:
+    location: str | None = None,
+    lat: float | None = None,
+    lon: float | None = None,
+    zoom: float | None = None,
+    style: str | None = None,
+    mode: str | None = None,
+    grid: bool | str | None = None,
+    atmosphere: bool | str | None = None,
+    spin: bool | str | None = None,
+    fullscreen: bool | str | None = None,
+    satellites_panel: bool | str | None = None,
+    satellites: str | list[str] | None = None,
+    cache_style: str | None = None,
+    vision: str | None = None,
+    flights: bool | str | None = None,
+    hazards: bool | str | None = None,
+    place_name: str | None = None,
+    real_earth: bool | str | None = None,
+    origin: str | None = None,
+    country: str | None = None,
+) -> dict[str, Any]:
     """
     Execute any control action on the A.Y.U. WebGL 2 Globe window.
     Automatically launches the Globe if it is not yet running (except for close/get_state).
@@ -270,30 +270,30 @@ def control_globe(
 def _dispatch_globe_commands(
     port: int,
     action: str,
-    location: Optional[str] = None,
-    lat: Optional[float] = None,
-    lon: Optional[float] = None,
-    zoom: Optional[float] = None,
-    style: Optional[str] = None,
-    mode: Optional[str] = None,
-    grid: Optional[Union[bool, str]] = None,
-    atmosphere: Optional[Union[bool, str]] = None,
-    spin: Optional[Union[bool, str]] = None,
-    fullscreen: Optional[Union[bool, str]] = None,
-    satellites_panel: Optional[Union[bool, str]] = None,
-    satellites: Optional[Union[str, List[str]]] = None,
-    cache_style: Optional[str] = None,
-    vision: Optional[str] = None,
-    flights: Optional[Union[bool, str]] = None,
-    hazards: Optional[Union[bool, str]] = None,
-    place_name: Optional[str] = None,
-    real_earth: Optional[Union[bool, str]] = None,
-    origin: Optional[str] = None,
-    country: Optional[str] = None,
-) -> Dict[str, Any]:
+    location: str | None = None,
+    lat: float | None = None,
+    lon: float | None = None,
+    zoom: float | None = None,
+    style: str | None = None,
+    mode: str | None = None,
+    grid: bool | str | None = None,
+    atmosphere: bool | str | None = None,
+    spin: bool | str | None = None,
+    fullscreen: bool | str | None = None,
+    satellites_panel: bool | str | None = None,
+    satellites: str | list[str] | None = None,
+    cache_style: str | None = None,
+    vision: str | None = None,
+    flights: bool | str | None = None,
+    hazards: bool | str | None = None,
+    place_name: str | None = None,
+    real_earth: bool | str | None = None,
+    origin: str | None = None,
+    country: str | None = None,
+) -> dict[str, Any]:
     """Build and send one or more control payloads to the running Globe server."""
     base_url = f"http://127.0.0.1:{port}"
-    applied: List[str] = []
+    applied: list[str] = []
 
     if satellites is not None:
         from actions.globe_satellites import track_satellites
@@ -309,7 +309,7 @@ def _dispatch_globe_commands(
         applied.append("cleared satellites")
 
     # Check saved places first, then geocode if location/place_name provided without explicit lat/lon
-    resolved_name: Optional[str] = None
+    resolved_name: str | None = None
     lookup_query = location or place_name
     if lookup_query and (lat is None or lon is None) and action not in ("focus_flight", "find_flight_to", "save_place", "delete_place"):
         try:
@@ -507,7 +507,7 @@ def _dispatch_globe_commands(
         return {"ok": bool((res or {}).get("removed")), "output": f"Removed saved place '{target_name}'." if (res or {}).get("removed") else f"Saved place '{target_name}' not found."}
 
     if lat is not None and lon is not None:
-        payload: Dict[str, Any] = {"action": "fly_to", "lat": float(lat), "lon": float(lon), "jump": True}
+        payload: dict[str, Any] = {"action": "fly_to", "lat": float(lat), "lon": float(lon), "jump": True}
         if zoom is not None:
             payload["zoom"] = float(zoom)
         _http_json(f"{base_url}/api/control", method="POST", payload=payload)
@@ -611,7 +611,7 @@ def _dispatch_globe_commands(
             }
 
     if action in ("set_places", "show_places", "hide_places", "toggle_places"):
-        p_val: Union[bool, str] = True if action == "show_places" else (False if action == "hide_places" else "toggle")
+        p_val: bool | str = True if action == "show_places" else (False if action == "hide_places" else "toggle")
         _http_json(f"{base_url}/api/control", method="POST", payload={"action": "set_places", "value": p_val})
         applied.append(f"markers={p_val}")
         if p_val is not False:
@@ -622,7 +622,7 @@ def _dispatch_globe_commands(
 
     if real_earth is not None or action in ("set_real_earth", "toggle_real_earth", "real_earth", "holo_globe"):
         if action == "holo_globe":
-            re_val: Union[bool, str] = False
+            re_val: bool | str = False
         elif action == "real_earth" and real_earth is None:
             re_val = True
         else:
@@ -635,9 +635,9 @@ def _dispatch_globe_commands(
 
 
 def focus_satellite_on_globe(
-    satellite: Optional[str] = None,
+    satellite: str | None = None,
     clear: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """
     Focus the Globe camera onto a specific NASA satellite in 2D view, keeping it
     centered as the background moves along its orbital path (or jump between satellites).

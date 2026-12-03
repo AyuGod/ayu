@@ -14,8 +14,9 @@ import logging
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+from typing import Any
 
 logger = logging.getLogger("AYU.Cognitive.SensoryBus")
 
@@ -27,16 +28,16 @@ class SensorEvent:
     kind: str                            # "window_switch" | "message" | "vad_state" | "breakpoint"
     timestamp: float = field(default_factory=time.time)
     content: str = ""                    # Raw or normalized text content
-    vector: Optional[List[float]] = None # Normalized embedding vector (optional)
-    features: Dict[str, float] = field(default_factory=dict)
-    entities: Set[str] = field(default_factory=set)
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    vector: list[float] | None = None # Normalized embedding vector (optional)
+    features: dict[str, float] = field(default_factory=dict)
+    entities: set[str] = field(default_factory=set)
+    metadata: dict[str, Any] = field(default_factory=dict)
     trust: float = 0.50                  # Source trust in [0.0, 1.0]
-    receptivity_override: Optional[float] = None  # None or float in [0.0, 1.0]
+    receptivity_override: float | None = None  # None or float in [0.0, 1.0]
     is_critical: bool = False            # True for emergencies (server fire, 911, hospital)
     salience: float = 0.0                # Filled by SalienceEngine if computed
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "source": self.source,
             "kind": self.kind,
@@ -61,13 +62,13 @@ class EventSpine:
     def __init__(self, capacity: int = 5000):
         self.capacity = capacity
         self._ring: deque[SensorEvent] = deque(maxlen=capacity)
-        self._listeners: List[Tuple[Callable[[SensorEvent], None], Optional[Callable[[SensorEvent], bool]]]] = []
+        self._listeners: list[tuple[Callable[[SensorEvent], None], Callable[[SensorEvent], bool] | None]] = []
         self._lock = threading.RLock()
         self._dropped_count = 0
         self._total_events = 0
 
     @classmethod
-    def get_instance(cls, capacity: int = 5000) -> "EventSpine":
+    def get_instance(cls, capacity: int = 5000) -> EventSpine:
         return get_event_spine(capacity=capacity)
 
     def publish(self, event: SensorEvent) -> bool:
@@ -95,7 +96,7 @@ class EventSpine:
     def subscribe(
         self,
         callback: Callable[[SensorEvent], None],
-        filter_fn: Optional[Callable[[SensorEvent], bool]] = None,
+        filter_fn: Callable[[SensorEvent], bool] | None = None,
     ) -> Callable[[], None]:
         """
         Registers an event listener with optional filter predicate.
@@ -112,7 +113,7 @@ class EventSpine:
 
         return unsubscribe
 
-    def get_recent(self, limit: int = 50, source: Optional[str] = None) -> List[SensorEvent]:
+    def get_recent(self, limit: int = 50, source: str | None = None) -> list[SensorEvent]:
         """Returns snapshot of recent events in reverse chronological order."""
         with self._lock:
             events = list(self._ring)
@@ -129,7 +130,7 @@ class EventSpine:
             self._dropped_count = 0
 
     @property
-    def stats(self) -> Dict[str, Any]:
+    def stats(self) -> dict[str, Any]:
         with self._lock:
             return {
                 "buffered_events": len(self._ring),
@@ -141,7 +142,7 @@ class EventSpine:
 
 
 # Singleton Accessor
-_GLOBAL_BUS: Optional[EventSpine] = None
+_GLOBAL_BUS: EventSpine | None = None
 _BUS_LOCK = threading.Lock()
 
 

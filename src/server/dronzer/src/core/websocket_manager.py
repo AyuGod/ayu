@@ -4,11 +4,12 @@ Handles real-time bidirectional communication, device telemetry updates,
 active heartbeat monitoring for connection drops, and command execution futures.
 """
 
-import json
 import asyncio
+import json
 import logging
-from datetime import datetime, timezone
-from typing import Dict, Set, Optional, Any
+from datetime import UTC, datetime
+from typing import Any
+
 from fastapi import WebSocket
 
 try:
@@ -23,18 +24,18 @@ class WebSocketConnectionManager:
     """Manages active WebSocket connections for Android devices and operators."""
 
     def __init__(self):
-        self.device_connections: Dict[str, WebSocket] = {}
-        self.device_metadata: Dict[str, Dict[str, Any]] = {}
-        self.operator_connections: Set[WebSocket] = set()
-        self.pending_futures: Dict[str, asyncio.Future] = {}
-        self._heartbeat_task: Optional[asyncio.Task] = None
+        self.device_connections: dict[str, WebSocket] = {}
+        self.device_metadata: dict[str, dict[str, Any]] = {}
+        self.operator_connections: set[WebSocket] = set()
+        self.pending_futures: dict[str, asyncio.Future] = {}
+        self._heartbeat_task: asyncio.Task | None = None
 
     async def connect_device(
         self,
         device_id: str,
         websocket: WebSocket,
-        metadata: Optional[Dict[str, Any]] = None,
-        ip_address: Optional[str] = None,
+        metadata: dict[str, Any] | None = None,
+        ip_address: str | None = None,
     ):
         """Registers a connected device, cleans up any previous stale socket, and persists telemetry."""
         await websocket.accept()
@@ -51,7 +52,7 @@ class WebSocketConnectionManager:
 
         meta = metadata or {
             "device_id": device_id,
-            "connected_at": datetime.now(timezone.utc).isoformat(),
+            "connected_at": datetime.now(UTC).isoformat(),
             "model": "Unknown Android",
             "status": "online",
         }
@@ -79,12 +80,12 @@ class WebSocketConnectionManager:
                 "model": meta.get("model", "Android Device"),
                 "brand": meta.get("brand", "Unknown"),
                 "status": "online",
-                "last_seen": meta.get("last_seen", datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")),
+                "last_seen": meta.get("last_seen", datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")),
                 "android_version": meta.get("android_version", "Unknown"),
             })
         return devices
 
-    def disconnect_device(self, device_id: str, websocket: Optional[WebSocket] = None):
+    def disconnect_device(self, device_id: str, websocket: WebSocket | None = None):
         """Cleans up disconnected device, cancels pending futures, and updates DB status to offline."""
         if websocket is not None:
             active_ws = self.device_connections.get(device_id)
@@ -127,7 +128,7 @@ class WebSocketConnectionManager:
         self.operator_connections.discard(websocket)
         logger.info(f"Operator OUT │ Remaining operators: {len(self.operator_connections)}")
 
-    async def broadcast_to_operators(self, message: Dict[str, Any]):
+    async def broadcast_to_operators(self, message: dict[str, Any]):
         """Dispatches real-time events to all active dashboard operator sessions concurrently."""
         if not self.operator_connections:
             return
@@ -150,13 +151,13 @@ class WebSocketConnectionManager:
         target_device: str,
         payload: Any,
         message_type: str = "peer_message",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Relays a direct message or command from one client device to another target device
         through the server WebSocket bridge without needing any external infrastructure.
         """
         target_ws = self.device_connections.get(target_device)
-        now_iso = datetime.now(timezone.utc).isoformat()
+        now_iso = datetime.now(UTC).isoformat()
 
         if not target_ws:
             return {
@@ -196,7 +197,7 @@ class WebSocketConnectionManager:
             }
 
     async def send_command_to_device(
-        self, device_id: str, command_str: str, dispatch_id: Optional[str] = None
+        self, device_id: str, command_str: str, dispatch_id: str | None = None
     ) -> bool:
         """Sends command instruction string down to specific device WebSocket."""
         ws = self.device_connections.get(device_id)
@@ -218,8 +219,8 @@ class WebSocketConnectionManager:
         device_id: str,
         command_str: str,
         timeout: float = 12.0,
-        dispatch_id: Optional[str] = None,
-    ) -> Optional[Any]:
+        dispatch_id: str | None = None,
+    ) -> Any | None:
         """Sends command to device and awaits response with timeout."""
         cmd_name = command_str.split()[0].lower().removeprefix("!")
         cmd_key = f"{device_id}:{dispatch_id}" if dispatch_id else f"{device_id}:{cmd_name}"
@@ -241,7 +242,7 @@ class WebSocketConnectionManager:
         try:
             result = await asyncio.wait_for(future, timeout=timeout)
             return result
-        except (asyncio.TimeoutError, asyncio.CancelledError):
+        except (TimeoutError, asyncio.CancelledError):
             return None
         finally:
             self.pending_futures.pop(cmd_key, None)
@@ -253,7 +254,7 @@ class WebSocketConnectionManager:
         device_id: str,
         cmd_name: str,
         output: Any,
-        dispatch_id: Optional[str] = None,
+        dispatch_id: str | None = None,
     ) -> bool:
         """Resolves future when device returns output for a command. Returns True if a future was resolved."""
         # 1. Try resolving by dispatch_id first
@@ -281,7 +282,7 @@ class WebSocketConnectionManager:
             logger.warning(f"Connection drop detected for device '{dev_id}': {e}")
             self.disconnect_device(dev_id, websocket=ws)
 
-    async def _ping_single_operator(self, op_ws: WebSocket, payload: Dict[str, Any]):
+    async def _ping_single_operator(self, op_ws: WebSocket, payload: dict[str, Any]):
         """Pings an operator socket with timeout shield."""
         try:
             await asyncio.wait_for(op_ws.send_json(payload), timeout=2.0)
@@ -299,7 +300,7 @@ class WebSocketConnectionManager:
         try:
             while True:
                 await asyncio.sleep(interval_seconds)
-                now_iso = datetime.now(timezone.utc).isoformat()
+                now_iso = datetime.now(UTC).isoformat()
 
                 # 1. Concurrent Heartbeat for all connected edge devices
                 if self.device_connections:

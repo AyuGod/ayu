@@ -20,12 +20,9 @@ import json
 import logging
 import os
 import re
-import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional
-
-from core.config import PROACTIVE_STATE_FILE, save_json_config
+from typing import Any
 
 from brain.awareness.proactive.contracts import SituationSnapshot, UserFlowState
 from brain.awareness.proactive.hooks.hardware_hooks import (
@@ -34,6 +31,7 @@ from brain.awareness.proactive.hooks.hardware_hooks import (
 )
 from brain.awareness.proactive.hooks.user_and_focus_hooks import safe_get_user_name
 from brain.memory.routine import DailyRoutineStore, get_daily_routine_store
+from core.config import PROACTIVE_STATE_FILE, save_json_config
 
 logger = logging.getLogger("AYU.Awareness.Startup")
 
@@ -50,13 +48,13 @@ class StartupContext:
     salutation: str
     is_first_boot_today: bool
     boot_count_today: int
-    seconds_since_last_boot: Optional[float]
+    seconds_since_last_boot: float | None
     activity_summary: str               # Privacy-safe description of what user is doing
     in_call_or_sensitive: bool
     mood_label: str = "calm"
     frustration_score: float = 0.0
-    today_session_notes: List[str] = field(default_factory=list)
-    pending_updates: List[str] = field(default_factory=list)
+    today_session_notes: list[str] = field(default_factory=list)
+    pending_updates: list[str] = field(default_factory=list)
 
 
 def _time_bucket_and_salutation(dt: datetime.datetime, user_name: str) -> tuple[str, str]:
@@ -110,7 +108,7 @@ def _name_from_memories_md() -> str:
     return ""
 
 
-def _resolve_user_name(cognitive_adapter: Optional[Any] = None) -> str:
+def _resolve_user_name(cognitive_adapter: Any | None = None) -> str:
     """
     Auto-detect the user's preferred name in priority order:
       1. `USER.md` (`Name / Alias`, `Preferred Name`, `Name`, `Alias`)
@@ -169,13 +167,13 @@ class StartupGreeter:
     def __init__(
         self,
         *,
-        state_file: Optional[Path] = None,
-        routine_store: Optional[DailyRoutineStore] = None,
+        state_file: Path | None = None,
+        routine_store: DailyRoutineStore | None = None,
     ) -> None:
         self.state_file = Path(state_file) if state_file is not None else DEFAULT_STARTUP_STATE_FILE
         self.routine_store = routine_store or get_daily_routine_store()
 
-    def _load_state(self) -> Dict[str, Any]:
+    def _load_state(self) -> dict[str, Any]:
         if not self.state_file.is_file():
             return {}
         try:
@@ -185,7 +183,7 @@ class StartupGreeter:
             logger.debug("[StartupGreeter] Could not read startup state: %s", exc)
             return {}
 
-    def _save_state(self, payload: Dict[str, Any]) -> None:
+    def _save_state(self, payload: dict[str, Any]) -> None:
         try:
             self.state_file.parent.mkdir(parents=True, exist_ok=True)
             save_json_config(self.state_file, payload)
@@ -194,10 +192,10 @@ class StartupGreeter:
 
     def _describe_live_activity(
         self,
-        proactive_adapter: Optional[Any],
+        proactive_adapter: Any | None,
     ) -> tuple[str, bool, str, float]:
         """Return (activity_summary, in_call_or_sensitive, mood_label, frustration_score)."""
-        sit: Optional[SituationSnapshot] = None
+        sit: SituationSnapshot | None = None
         if proactive_adapter is not None:
             coord = getattr(proactive_adapter, "coordinator", None)
             sit_eng = getattr(coord, "situation", None)
@@ -257,12 +255,12 @@ class StartupGreeter:
     def _collect_today_session_notes(
         self,
         now_dt: datetime.datetime,
-        cognitive_adapter: Optional[Any],
-        proactive_adapter: Optional[Any],
-        prev_state: Dict[str, Any],
-    ) -> List[str]:
+        cognitive_adapter: Any | None,
+        proactive_adapter: Any | None,
+        prev_state: dict[str, Any],
+    ) -> list[str]:
         """Collect concise snippets from earlier sessions today."""
-        notes: List[str] = []
+        notes: list[str] = []
         midnight_ts = now_dt.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
 
         archive = getattr(cognitive_adapter, "archive", None)
@@ -304,11 +302,11 @@ class StartupGreeter:
     def _collect_pending_updates(
         self,
         now_dt: datetime.datetime,
-        cognitive_adapter: Optional[Any],
-        proactive_adapter: Optional[Any],
-    ) -> List[str]:
+        cognitive_adapter: Any | None,
+        proactive_adapter: Any | None,
+    ) -> list[str]:
         """Gather pending commitments, today's routine items, and staged proactive events."""
-        updates: List[str] = []
+        updates: list[str] = []
         curr_ts = now_dt.timestamp()
         today_str = now_dt.strftime("%Y-%m-%d")
 
@@ -354,9 +352,9 @@ class StartupGreeter:
     def build_context(
         self,
         *,
-        now: Optional[datetime.datetime] = None,
-        cognitive_adapter: Optional[Any] = None,
-        proactive_adapter: Optional[Any] = None,
+        now: datetime.datetime | None = None,
+        cognitive_adapter: Any | None = None,
+        proactive_adapter: Any | None = None,
         record_boot: bool = True,
     ) -> StartupContext:
         """Assemble `StartupContext` and optionally record this boot in state."""
@@ -374,7 +372,7 @@ class StartupGreeter:
         is_first = boot_count == 1
 
         prev_ts = prev.get("last_boot_ts")
-        gap_s: Optional[float] = None
+        gap_s: float | None = None
         if isinstance(prev_ts, (int, float)) and now_ts >= float(prev_ts):
             gap_s = now_ts - float(prev_ts)
 
@@ -431,7 +429,7 @@ class StartupGreeter:
                 f"Greet warmly (e.g. '{ctx.salutation}' or 'Back with you, {ctx.user_name}')."
             )
 
-        parts: List[str] = [
+        parts: list[str] = [
             f"[Human Companion Boot Greeting | {date_line}]",
             continuity,
             f"User status right now: {ctx.activity_summary}.",
@@ -467,9 +465,9 @@ class StartupGreeter:
     def build_prompt(
         self,
         *,
-        now: Optional[datetime.datetime] = None,
-        cognitive_adapter: Optional[Any] = None,
-        proactive_adapter: Optional[Any] = None,
+        now: datetime.datetime | None = None,
+        cognitive_adapter: Any | None = None,
+        proactive_adapter: Any | None = None,
         record_boot: bool = True,
     ) -> str:
         ctx = self.build_context(
@@ -481,15 +479,15 @@ class StartupGreeter:
         return self.render_prompt(ctx)
 
 
-_DEFAULT_GREETER: Optional[StartupGreeter] = None
+_DEFAULT_GREETER: StartupGreeter | None = None
 
 
 def build_startup_greeting_prompt(
     *,
-    engine: Optional[Any] = None,
-    cognitive_adapter: Optional[Any] = None,
-    proactive_adapter: Optional[Any] = None,
-    now: Optional[datetime.datetime] = None,
+    engine: Any | None = None,
+    cognitive_adapter: Any | None = None,
+    proactive_adapter: Any | None = None,
+    now: datetime.datetime | None = None,
     record_boot: bool = True,
 ) -> str:
     """Convenience entrypoint used by `LiveSessionEngine` and `AyuCognitiveBridge`."""

@@ -4,21 +4,22 @@ Bridges live Android device sockets with persistent storage, HTTP forwarder,
 and operator telemetry streams.
 """
 
-import json
-import uuid
 import asyncio
+import json
 import logging
-from datetime import datetime, timezone
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+import uuid
+from datetime import UTC, datetime
 
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from routes.commands import dispatch_single_command_flow
+from src.core.forwarder import http_forwarder
+from src.core.models import CommandOutputPayload
+from src.core.websocket_manager import ws_manager
 from src.registry.registry import COMMAND_REGISTRY
 from src.vault import db
 from src.vault.storage import storage_manager
-from src.core.forwarder import http_forwarder
-from src.core.websocket_manager import ws_manager
-from src.core.models import CommandOutputPayload
+
 from src.core.config import API_SECRET_KEY
-from routes.commands import dispatch_single_command_flow
 
 logger = logging.getLogger("dronzer_websockets")
 router = APIRouter()
@@ -66,13 +67,13 @@ async def websocket_device_endpoint(websocket: WebSocket, device_id: str):
             if is_ping or is_pong:
                 # 1. If device sent a ping, respond with pong
                 if is_ping:
-                    await websocket.send_json({"type": "pong", "timestamp": datetime.now(timezone.utc).isoformat()})
+                    await websocket.send_json({"type": "pong", "timestamp": datetime.now(UTC).isoformat()})
 
                 # 2. Update device status to online and refresh last_seen
                 db.set_device_status(device_id, "online")
                 if device_id in ws_manager.device_metadata:
                     ws_manager.device_metadata[device_id]["status"] = "online"
-                    ws_manager.device_metadata[device_id]["last_seen"] = datetime.now(timezone.utc).isoformat()
+                    ws_manager.device_metadata[device_id]["last_seen"] = datetime.now(UTC).isoformat()
 
                 # 3. Resolve any pending command future waiting for ping/pong
                 ws_manager.resolve_pending_command(
@@ -261,7 +262,7 @@ async def websocket_operator_endpoint(websocket: WebSocket):
                     await asyncio.sleep(0.1)
 
             elif action == "ping":
-                await websocket.send_json({"event": "pong", "timestamp": datetime.now(timezone.utc).isoformat()})
+                await websocket.send_json({"event": "pong", "timestamp": datetime.now(UTC).isoformat()})
 
     except WebSocketDisconnect:
         ws_manager.disconnect_operator(websocket)

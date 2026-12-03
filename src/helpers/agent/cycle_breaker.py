@@ -16,7 +16,7 @@ import hashlib
 import json
 import logging
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 logger = logging.getLogger("AYU.Agent.CycleBreaker")
 
@@ -60,20 +60,20 @@ class ActionCycleBreaker:
         self.duplicate_stub_min_chars = duplicate_stub_min_chars
         self.max_web_searches = 50
 
-        self.action_history: List[str] = []
-        self.action_details: List[Dict[str, Any]] = []
+        self.action_history: list[str] = []
+        self.action_details: list[dict[str, Any]] = []
         self.consecutive_failures: int = 0
-        self.iterative_tool_failures: Dict[str, int] = {}
-        self.exact_failure_counts: Dict[str, int] = {}
-        self.seen_outputs: Dict[Tuple[str, str], str] = {}
+        self.iterative_tool_failures: dict[str, int] = {}
+        self.exact_failure_counts: dict[str, int] = {}
+        self.seen_outputs: dict[tuple[str, str], str] = {}
         self.total_actions: int = 0
         self.web_search_count: int = 0
         self._last_tool_name: str = ""
         self._last_action_hash: str = ""
 
     @staticmethod
-    def _normalize_args(args: Dict[str, Any]) -> Dict[str, Any]:
-        normalized: Dict[str, Any] = {}
+    def _normalize_args(args: dict[str, Any]) -> dict[str, Any]:
+        normalized: dict[str, Any] = {}
         for k, v in args.items():
             if isinstance(v, str):
                 normalized[k] = re.sub(r"\s+", " ", v).strip()
@@ -83,7 +83,7 @@ class ActionCycleBreaker:
                 normalized[k] = v
         return normalized
 
-    def fingerprint_action(self, tool_name: str, args: Dict[str, Any]) -> str:
+    def fingerprint_action(self, tool_name: str, args: dict[str, Any]) -> str:
         clean_args = self._normalize_args(args)
         serialized = f"{tool_name.lower().strip()}:{json.dumps(clean_args, sort_keys=True)}"
         return hashlib.sha256(serialized.encode("utf-8")).hexdigest()[:16]
@@ -91,8 +91,8 @@ class ActionCycleBreaker:
     def check_and_record(
         self,
         tool_name: str,
-        args: Dict[str, Any],
-    ) -> Tuple[bool, Optional[str]]:
+        args: dict[str, Any],
+    ) -> tuple[bool, str | None]:
         """Check duplicate replays, oscillating cycles, failure bounds, and runaway caps."""
         clean_tool = tool_name.strip().lower()
         action_hash = self.fingerprint_action(clean_tool, args)
@@ -149,7 +149,7 @@ class ActionCycleBreaker:
     def stub_duplicate_output(
         self,
         tool_name: str,
-        args: Dict[str, Any],
+        args: dict[str, Any],
         output: str,
         *,
         is_error: bool = False,
@@ -176,7 +176,7 @@ class ActionCycleBreaker:
         has_error: bool = False,
         *,
         tool_name: str = "",
-        args: Optional[Dict[str, Any]] = None,
+        args: dict[str, Any] | None = None,
     ) -> None:
         """Update failure streaks with coding-aware iterative tolerance and edit progress resets."""
         clean_tool = (tool_name or self._last_tool_name).strip().lower()

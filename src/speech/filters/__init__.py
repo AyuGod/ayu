@@ -39,7 +39,7 @@ from .telemetry import AddresseeTelemetry
 
 logger = logging.getLogger("AYU.Speech.Filters")
 
-_NEGATIVE_BARGE_PHRASES: Tuple[str, ...] = (
+_NEGATIVE_BARGE_PHRASES: tuple[str, ...] = (
     "wasn't talking to you",
     "wasnt talking to you",
     "not talking to you",
@@ -60,13 +60,13 @@ class SpeechAddresseePipeline:
 
     def __init__(
         self,
-        voiceprint_path: Optional[Union[str, Path]] = None,
-        telemetry_path: Optional[Union[str, Path]] = None,
+        voiceprint_path: str | Path | None = None,
+        telemetry_path: str | Path | None = None,
         lease_duration: float = 18.0,
         high_threshold: float = 0.75,
         low_threshold: float = 0.45,
         speaker_threshold: float = 0.22,
-        onnx_model_path: Optional[Union[str, Path]] = None,
+        onnx_model_path: str | Path | None = None,
         adaptive_learning: bool = True,
         semantic_mode: bool = True,
     ):
@@ -113,8 +113,8 @@ class SpeechAddresseePipeline:
         self._cal_lock = threading.Lock()
         self._auto_calibrating = False
         self._feedback_since_calibration = 0
-        self._last_suppressed_turn: Optional[Dict[str, Any]] = None
-        self._last_responded_turn: Optional[Dict[str, Any]] = None
+        self._last_suppressed_turn: dict[str, Any] | None = None
+        self._last_responded_turn: dict[str, Any] | None = None
 
         self._load_persisted_thresholds()
         self._replay_labeled_events_to_dynamic_model()
@@ -128,9 +128,9 @@ class SpeechAddresseePipeline:
 
     def evaluate(
         self,
-        samples: Optional[Union[np.ndarray, bytes]] = None,
+        samples: np.ndarray | bytes | None = None,
         transcript: str = "",
-        context: Optional[Dict[str, Any]] = None,
+        context: dict[str, Any] | None = None,
         sample_rate: int = 16000,
         wake_word_detected: bool = False,
         vad_confirmed: bool = True,
@@ -145,7 +145,7 @@ class SpeechAddresseePipeline:
         # Fast Gate 0A: Explicit Wake Word Bypass ('Hey Jarvis' / 'A.Y.U')
         if wake_word_detected:
             self.soft_cues.record_system_action()
-            matched_voice: Optional[str] = None
+            matched_voice: str | None = None
             if self.speaker_verifier.is_enrolled:
                 if samples is not None and len(samples) >= 400:
                     _, _, matched_voice = self.speaker_verifier.verify_speaker(
@@ -187,10 +187,10 @@ class SpeechAddresseePipeline:
         soft_eval = self.soft_cues.evaluate(transcript, context=context)
 
         # Pillar 1: Speaker Biometric Verification (Multi-Voice + BG Contamination Check)
-        matched_voice_id: Optional[str] = None
-        best_candidate_voice_id: Optional[str] = None
+        matched_voice_id: str | None = None
+        best_candidate_voice_id: str | None = None
         bg_voice_detected = False
-        bg_voice_details: Dict[str, Any] = {}
+        bg_voice_details: dict[str, Any] = {}
         is_enrolled = self.speaker_verifier.is_enrolled
         is_interlocutor = getattr(soft_eval, "interlocutor_penalty", False) is True
         if is_enrolled:
@@ -349,10 +349,10 @@ class SpeechAddresseePipeline:
 
     def enroll_user_voice(
         self,
-        samples: Union[np.ndarray, bytes, List[Union[np.ndarray, bytes]]],
+        samples: np.ndarray | bytes | list[np.ndarray | bytes],
         sample_rate: int = 16000,
         voice_id: str = "primary",
-        user_name: Optional[str] = None,
+        user_name: str | None = None,
     ) -> bool:
         """Enrolls a voice under a unique voice_id (supports single or multi-sample list)."""
         vid = user_name or voice_id
@@ -366,7 +366,7 @@ class SpeechAddresseePipeline:
 
     def update_enrollment(
         self,
-        samples: Union[np.ndarray, bytes],
+        samples: np.ndarray | bytes,
         sample_rate: int = 16000,
         voice_id: str = "primary",
         alpha: float = 0.08,
@@ -389,7 +389,7 @@ class SpeechAddresseePipeline:
         """Removes a specific enrolled voice by ID."""
         return self.speaker_verifier.remove_voice(voice_id)
 
-    def list_voices(self) -> List[str]:
+    def list_voices(self) -> list[str]:
         """Returns all enrolled voice IDs."""
         return self.speaker_verifier.list_voices()
 
@@ -453,7 +453,7 @@ class SpeechAddresseePipeline:
             logger.warning("Could not save persisted arbiter thresholds: %s", e)
 
     @staticmethod
-    def _clamp_thresholds(high: Any, low: Any) -> Tuple[float, float]:
+    def _clamp_thresholds(high: Any, low: Any) -> tuple[float, float]:
         hi = max(0.60, min(0.85, float(high)))
         lo = max(0.35, min(0.55, float(low)))
         if hi - lo < 0.15:
@@ -537,7 +537,7 @@ class SpeechAddresseePipeline:
         elif decision == ArbiterDecisionType.RESPOND:
             self._last_responded_turn = {"event_id": event_id, "transcript": clean, "timestamp": now}
 
-    def register_tool_domain_vocabulary(self, declarations: List[Dict[str, Any]]) -> None:
+    def register_tool_domain_vocabulary(self, declarations: list[dict[str, Any]]) -> None:
         """Dynamically registers active tool names/descriptions with the intent classifier."""
         dyn = getattr(self.intent_classifier, "dynamic_model", None)
         if dyn is not None and hasattr(dyn, "register_tool_declarations"):
@@ -598,11 +598,11 @@ class SpeechAddresseePipeline:
                 ).start()
         return ok
 
-    def get_metrics(self) -> Dict[str, Any]:
+    def get_metrics(self) -> dict[str, Any]:
         """Returns empirical False Accept Rate and False Reject Rate metrics."""
         return self.telemetry.compute_calibration_metrics()
 
-    def get_chunk_weights(self, transcript: str) -> List[Dict[str, Any]]:
+    def get_chunk_weights(self, transcript: str) -> list[dict[str, Any]]:
         """
         Extracts unigram/bigram chunks from the transcript and returns their
         individual quantitative weight contribution to the addressee score.
@@ -613,14 +613,14 @@ class SpeechAddresseePipeline:
 
     # ── Auto-Calibration & Training ───────────────────────────────────────────
 
-    def auto_calibrate(self, far_weight: float = 2.0, frr_weight: float = 1.0) -> Dict[str, Any]:
+    def auto_calibrate(self, far_weight: float = 2.0, frr_weight: float = 1.0) -> dict[str, Any]:
         """
         Runs full 3-tier auto-calibration:
         1. Mines vocabulary and auto-expands intent_classifier.map.
         2. Calibrates arbiter high/low thresholds via grid-search.
         3. Trains adaptive classifier feature weights via coordinate descent.
         """
-        results: Dict[str, Any] = {}
+        results: dict[str, Any] = {}
 
         # 1. Active Vocabulary Mining & Lexicon Expansion (retired in semantic_mode)
         if getattr(self.intent_classifier, "semantic_mode", False):

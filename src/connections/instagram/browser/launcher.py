@@ -14,14 +14,14 @@ from __future__ import annotations
 import os
 import shutil
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from playwright.sync_api import BrowserContext, Playwright, ViewportSize
 
 from ..config import ig_log, load_unified_config
 
 
-def find_browser_executable(browser_name: str) -> Optional[Path]:
+def find_browser_executable(browser_name: str) -> Path | None:
     """Locates the binary executable for a given browser on the host system."""
     b_name = (browser_name or "").strip().lower()
 
@@ -65,13 +65,14 @@ def find_browser_executable(browser_name: str) -> Optional[Path]:
     return None
 
 
-def _read_env_file_variable(var_name: str) -> Optional[str]:
+def _read_env_file_variable(var_name: str) -> str | None:
     """Reads a variable directly from the project's .env file if not present in os.environ."""
     val = os.environ.get(var_name, "").strip()
     if val:
         return val
 
-    from core.config import ENV_FILE, PROJECT_ROOT as BASE_DIR
+    from core.config import ENV_FILE
+    from core.config import PROJECT_ROOT as BASE_DIR
 
     env_candidates = [
         ENV_FILE,
@@ -119,9 +120,9 @@ def launch_instagram_browser_context(
     playwright: Playwright,
     profile_dir: Path,
     headless: bool = False,
-    viewport: Optional[ViewportSize] = None,
+    viewport: ViewportSize | None = None,
     no_viewport: bool = False,
-    extra_args: Optional[List[str]] = None,
+    extra_args: list[str] | None = None,
 ) -> BrowserContext:
     """
     Launches a persistent browser context honoring the user's BROWSER_IG preference:
@@ -158,7 +159,7 @@ def launch_instagram_browser_context(
         try:
             from camoufox.sync_api import NewBrowser
 
-            camoufox_kwargs: Dict[str, Any] = {
+            camoufox_kwargs: dict[str, Any] = {
                 "headless": headless,
                 "persistent_context": True,
                 "user_data_dir": str(profile_dir),

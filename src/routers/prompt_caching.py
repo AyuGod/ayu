@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 _CACHE_CAPABLE_PROVIDERS = frozenset({"anthropic", "openrouter"})
 _FIVE_MIN_ONLY_KEYWORDS = ("qwen", "minimax", "alibaba", "opencode-zen")
@@ -23,12 +23,12 @@ _FIVE_MIN_ONLY_KEYWORDS = ("qwen", "minimax", "alibaba", "opencode-zen")
 class RequestCacheBundle:
     """Request-local decorated copies of messages and tools for one provider call."""
 
-    messages: List[Dict[str, Any]]
-    tools: Optional[List[Dict[str, Any]]]
+    messages: list[dict[str, Any]]
+    tools: list[dict[str, Any]] | None
     applied_breakpoints: int = 0
 
 
-def clamp_cache_ttl(ttl: Optional[str], *, provider_name: str = "", model_name: str = "") -> str:
+def clamp_cache_ttl(ttl: str | None, *, provider_name: str = "", model_name: str = "") -> str:
     """Normalize cache TTL (`5m` or `1h`), clamping `1h` safely on 5m-only routes."""
     if ttl != "1h":
         return "5m"
@@ -49,16 +49,16 @@ def route_supports_cache_markers(provider_name: str, model_name: str = "") -> bo
     return False
 
 
-def strip_cache_markers(messages: List[Dict[str, Any]], tools: Optional[List[Dict[str, Any]]] = None) -> tuple[List[Dict[str, Any]], Optional[List[Dict[str, Any]]]]:
+def strip_cache_markers(messages: list[dict[str, Any]], tools: list[dict[str, Any]] | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]] | None]:
     """Return clean plain-string message copies with all `cache_control` keys stripped."""
-    cleaned_msgs: List[Dict[str, Any]] = []
+    cleaned_msgs: list[dict[str, Any]] = []
     for raw in messages:
         if not isinstance(raw, dict):
             continue
         m = {k: v for k, v in raw.items() if k not in ("cache_control", "_ayu_micro_trimmed")}
         content = m.get("content")
         if isinstance(content, list):
-            parts_text: List[str] = []
+            parts_text: list[str] = []
             all_text = True
             for part in content:
                 if isinstance(part, dict) and part.get("type", "text") == "text":
@@ -70,7 +70,7 @@ def strip_cache_markers(messages: List[Dict[str, Any]], tools: Optional[List[Dic
                 m["content"] = "".join(parts_text)
         cleaned_msgs.append(m)
 
-    cleaned_tools: Optional[List[Dict[str, Any]]] = None
+    cleaned_tools: list[dict[str, Any]] | None = None
     if tools is not None:
         cleaned_tools = []
         for t in tools:
@@ -82,8 +82,8 @@ def strip_cache_markers(messages: List[Dict[str, Any]], tools: Optional[List[Dic
 
 
 def attach_ephemeral_breakpoints(
-    messages: List[Dict[str, Any]],
-    tools: Optional[List[Dict[str, Any]]] = None,
+    messages: list[dict[str, Any]],
+    tools: list[dict[str, Any]] | None = None,
     *,
     provider_name: str = "",
     model_name: str = "",
@@ -98,7 +98,7 @@ def attach_ephemeral_breakpoints(
         return RequestCacheBundle(messages=base_msgs, tools=base_tools, applied_breakpoints=0)
 
     eff_ttl = clamp_cache_ttl(ttl, provider_name=provider_name, model_name=model_name)
-    marker: Dict[str, str] = {"type": "ephemeral"}
+    marker: dict[str, str] = {"type": "ephemeral"}
     if eff_ttl == "1h":
         marker["ttl"] = "1h"
 
@@ -145,8 +145,8 @@ class CacheBreakpointPlanner:
 
     def plan_for_provider(
         self,
-        messages: List[Dict[str, Any]],
-        tools: Optional[List[Dict[str, Any]]],
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None,
         *,
         provider_name: str,
         model_name: str = "",

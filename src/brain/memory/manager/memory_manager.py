@@ -13,7 +13,7 @@ import datetime
 import re
 import threading
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any
 
 from brain.memory.manager.database_manager import DatabaseManager
 from brain.memory.manager.structured_logger import get_logger
@@ -33,13 +33,13 @@ class MemoryManager:
 
     def __init__(
         self,
-        db_path: Optional[Union[str, Path]] = None,
-        vault_dir: Optional[Union[str, Path]] = None,
-        map_path: Optional[Union[str, Path]] = None,
+        db_path: str | Path | None = None,
+        vault_dir: str | Path | None = None,
+        map_path: str | Path | None = None,
     ):
         self.db = DatabaseManager(db_path)
         self.vault = VaultManager(vault_dir, map_path=map_path)
-        self._active_session_id: Optional[str] = None
+        self._active_session_id: str | None = None
         self._lock = threading.RLock()
 
     # ── Active Session Tracking ───────────────────────────────────────────────
@@ -50,7 +50,7 @@ class MemoryManager:
         with self._lock:
             if not self._active_session_id:
                 now_str = datetime.datetime.now(
-                    datetime.timezone.utc
+                    datetime.UTC
                 ).strftime("%Y%m%d_%H%M%S")
                 self._active_session_id = self.db.start_conversation(
                     conversation_id=f"live_{now_str}",
@@ -70,9 +70,9 @@ class MemoryManager:
         self,
         role: str,
         content: str,
-        session_id: Optional[str] = None,
+        session_id: str | None = None,
         tokens: int = 0,
-        metadata: Optional[Dict[str, Any]] = None,
+        metadata: dict[str, Any] | None = None,
     ) -> int:
         """Logs a message from user, assistant, system, or tool."""
         target_session = session_id or self.active_session_id
@@ -88,7 +88,7 @@ class MemoryManager:
         self,
         user_text: str,
         assistant_text: str,
-        session_id: Optional[str] = None,
+        session_id: str | None = None,
     ) -> None:
         """Convenience helper to record a full user-assistant dialogue turn."""
         target_session = session_id or self.active_session_id
@@ -103,13 +103,13 @@ class MemoryManager:
 
     def save_memory(
         self,
-        category: Optional[str] = None,
+        category: str | None = None,
         key: str = "",
         value: str = "",
-        target: Optional[str] = None,
-        section: Optional[str] = None,
+        target: str | None = None,
+        section: str | None = None,
         **kwargs: Any,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Saves a persistent fact.
 
         Updates both:
@@ -198,7 +198,7 @@ class MemoryManager:
 
     def recall_memory(
         self, query: str, limit: int = 5
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Comprehensive search across SQLite dialogues, KV store, and Markdown vault."""
         matches = []
 
@@ -230,7 +230,7 @@ class MemoryManager:
 
         # Limit and deduplicate
         seen: set = set()
-        deduped: List[str] = []
+        deduped: list[str] = []
         for m in matches:
             if m not in seen:
                 seen.add(m)
@@ -247,7 +247,7 @@ class MemoryManager:
 
     # ── Drop-In Compatibility with SimpleMemoryStore ──────────────────────────
 
-    def update(self, entries: Dict[str, Any]) -> None:
+    def update(self, entries: dict[str, Any]) -> None:
         """Drop-in adapter for SimpleMemoryStore.update."""
         for cat, items in entries.items():
             if isinstance(items, dict):
@@ -262,14 +262,14 @@ class MemoryManager:
         res = self.recall_memory(query, limit=limit)
         return str(res.get("matches", "No relevant memory items stored."))
 
-    def get_all(self) -> Dict[str, Any]:
+    def get_all(self) -> dict[str, Any]:
         """Drop-in adapter for SimpleMemoryStore.get_all."""
         return self.db.kv_get_all()
 
     # ── System Prompt & Context Synthesis ────────────────────────────────────
 
     def build_system_context(
-        self, base_prompt: Optional[str] = None
+        self, base_prompt: str | None = None
     ) -> str:
         """Assembles prompt directives from SOUL.md, USER.md, and MEMORIES.md."""
         soul_text = self.vault.read_soul()
@@ -307,7 +307,7 @@ class MemoryManager:
 
         return "\n\n".join(parts)
 
-    def get_status(self) -> Dict[str, Any]:
+    def get_status(self) -> dict[str, Any]:
         """Returns comprehensive diagnostic status of DB and Vault."""
         db_exists = self.db.db_path.exists()
         db_size = self.db.db_path.stat().st_size if db_exists else 0
@@ -342,14 +342,14 @@ class MemoryManager:
 
 # ── Global Singleton Accessor ────────────────────────────────────────────────
 
-_GLOBAL_MEMORY_MANAGER: Optional[MemoryManager] = None
+_GLOBAL_MEMORY_MANAGER: MemoryManager | None = None
 _INIT_LOCK = threading.Lock()
 
 
 def get_memory_manager(
-    db_path: Optional[Union[str, Path]] = None,
-    vault_dir: Optional[Union[str, Path]] = None,
-    map_path: Optional[Union[str, Path]] = None,
+    db_path: str | Path | None = None,
+    vault_dir: str | Path | None = None,
+    map_path: str | Path | None = None,
 ) -> MemoryManager:
     """Retrieves or creates the global MemoryManager instance."""
     global _GLOBAL_MEMORY_MANAGER
@@ -363,7 +363,7 @@ def get_memory_manager(
 
 # ── Tool Specifications (Matching tools.registry.tooldef) ────────────────────
 
-MEMORY_TOOL_SPECS: List[Dict[str, Any]] = [
+MEMORY_TOOL_SPECS: list[dict[str, Any]] = [
     {
         "name": "save_memory",
         "description": (
@@ -443,13 +443,13 @@ MEMORY_TOOL_SPECS: List[Dict[str, Any]] = [
 
 
 def save_memory(
-    category: Optional[str] = None,
+    category: str | None = None,
     key: str = "",
     value: str = "",
-    target: Optional[str] = None,
-    section: Optional[str] = None,
+    target: str | None = None,
+    section: str | None = None,
     **kwargs: Any,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Records an important fact, preference, or system decision
     for persistent recall across sessions.
 
@@ -465,7 +465,7 @@ def save_memory(
     )
 
 
-def recall_memory(query: str, limit: int = 5) -> Dict[str, Any]:
+def recall_memory(query: str, limit: int = 5) -> dict[str, Any]:
     """Searches stored user preferences, notes, and historical facts.
 
     Directly implements the 'recall_memory' tool declared in tools.registry.tooldef.
@@ -474,8 +474,8 @@ def recall_memory(query: str, limit: int = 5) -> Dict[str, Any]:
 
 
 def handle_memory_tool(
-    tool_name: str, arguments: Dict[str, Any]
-) -> Dict[str, Any]:
+    tool_name: str, arguments: dict[str, Any]
+) -> dict[str, Any]:
     """Routes and executes memory tool calls matching
     tools.registry.tooldef declarations.
     """

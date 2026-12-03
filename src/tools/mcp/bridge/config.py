@@ -12,10 +12,12 @@ import os
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from core.config import (
     MCP_CONFIG_FILE as DEFAULT_CONFIG_PATH,
+)
+from core.config import (
     PROJECT_ROOT,
     TOOLS_MCP_DIR,
 )
@@ -57,9 +59,9 @@ class MCPServerConfig:
     """Generic configuration for any Model Context Protocol (MCP) server."""
     name: str
     command: str
-    args: List[str] = field(default_factory=list)
-    cwd: Optional[Path] = None
-    env: Dict[str, str] = field(default_factory=dict)
+    args: list[str] = field(default_factory=list)
+    cwd: Path | None = None
+    env: dict[str, str] = field(default_factory=dict)
     enabled: bool = True
     auto_restart: bool = True
     timeout_seconds: float = 60.0
@@ -67,7 +69,7 @@ class MCPServerConfig:
     description: str = ""
     pre_warm: bool = False
     scope: str = "all"
-    voice_tools: Optional[List[str]] = None
+    voice_tools: list[str] | None = None
 
     def __post_init__(self):
         # Resolve command executable if necessary
@@ -85,7 +87,7 @@ class MCPServerConfig:
             clean_name = self.name.replace("-", "_").replace(".", "_")
             self.prefix = f"{clean_name}__"
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         """Serializes server config to a standard dictionary."""
         return {
             "name": self.name,
@@ -104,7 +106,7 @@ class MCPServerConfig:
         }
 
     @classmethod
-    def from_dict(cls, name: str, data: Dict[str, Any]) -> MCPServerConfig:
+    def from_dict(cls, name: str, data: dict[str, Any]) -> MCPServerConfig:
         """Constructs an MCPServerConfig from dictionary representation."""
         cwd_val = data.get("cwd")
         if cwd_val:
@@ -169,9 +171,9 @@ class MCPServerConfig:
 class MCPConfigRegistry:
     """Registry maintaining active MCP server configurations loaded from JSON and auto-discovery."""
 
-    def __init__(self, config_file: Optional[Path] = None):
+    def __init__(self, config_file: Path | None = None):
         self.config_file = config_file or DEFAULT_CONFIG_PATH
-        self.servers: Dict[str, MCPServerConfig] = {}
+        self.servers: dict[str, MCPServerConfig] = {}
         self.load()
 
     def load(self) -> None:
@@ -187,7 +189,7 @@ class MCPConfigRegistry:
     def _load_from_json(self, path: Path) -> None:
         """Parses standard mcpServers JSON configuration."""
         try:
-            with open(path, "r", encoding="utf-8") as f:
+            with open(path, encoding="utf-8") as f:
                 data = json.load(f)
 
             # Support standard "mcpServers" format (Claude / Antigravity / Cursor)
@@ -240,7 +242,7 @@ class MCPConfigRegistry:
             manifest_file = item / "manifest.json"
             if manifest_file.is_file():
                 try:
-                    with open(manifest_file, "r", encoding="utf-8") as mf:
+                    with open(manifest_file, encoding="utf-8") as mf:
                         m_data = json.load(mf)
                     m_server = m_data.get("server", {})
                     m_cfg = m_server.get("mcp_config", {})
@@ -289,7 +291,7 @@ class MCPConfigRegistry:
                     description=f"Auto-discovered Node MCP tool {item.name}",
                 )
 
-    def get_server(self, name: str) -> Optional[MCPServerConfig]:
+    def get_server(self, name: str) -> MCPServerConfig | None:
         """Retrieves server configuration by name or normalized key."""
         if name in self.servers:
             return self.servers[name]
@@ -299,7 +301,7 @@ class MCPConfigRegistry:
                 return cfg
         return None
 
-    def list_servers(self) -> List[MCPServerConfig]:
+    def list_servers(self) -> list[MCPServerConfig]:
         """Lists all registered server configurations."""
         return list(self.servers.values())
 
@@ -307,10 +309,10 @@ class MCPConfigRegistry:
         """Registers a server config dynamically in memory."""
         self.servers[config.name] = config
 
-    def save_to_file(self, path: Optional[Path] = None) -> None:
+    def save_to_file(self, path: Path | None = None) -> None:
         """Saves current server configurations to a standard JSON file."""
         target = path or self.config_file
-        data: Dict[str, Any] = {
+        data: dict[str, Any] = {
             "mcpServers": {
                 name: {
                     "command": cfg.command,

@@ -22,7 +22,7 @@ import datetime
 import threading
 import time
 from collections import deque
-from typing import Any, Deque, Dict, Optional
+from typing import Any
 
 from brain.awareness.proactive.contracts import (
     ScreenContext,
@@ -44,9 +44,8 @@ from brain.awareness.proactive.hooks.hardware_hooks import (
 from brain.awareness.proactive.hooks.user_and_focus_hooks import safe_get_study_status
 from brain.awareness.proactive.sensory.user_mood import UserMoodEngine, UserMoodSnapshot
 
-
 # Category focus weights: higher weight means interrupting carries higher social cost
-_CATEGORY_FOCUS_PENALTY: Dict[str, float] = {
+_CATEGORY_FOCUS_PENALTY: dict[str, float] = {
     "SENSITIVE": 1.00,
     "GAMING": 0.85,
     "COMMUNICATION": 0.80,
@@ -72,9 +71,9 @@ class SituationEngine:
         self._last_process: str = ""
         self._last_category: str = "GENERAL"
         self._last_window_change_ts: float = 0.0
-        self._window_switch_times: Deque[float] = deque(maxlen=40)
+        self._window_switch_times: deque[float] = deque(maxlen=40)
         self._prev_idle_s: float = 0.0
-        self._work_session_start_ts: Optional[float] = None
+        self._work_session_start_ts: float | None = None
         self._last_active_ts: float = time.time()
         self._returned_until_ts: float = 0.0
         self._visual_breakpoint_until_ts: float = 0.0
@@ -85,9 +84,9 @@ class SituationEngine:
         self._focus_mode: bool = False
         self._vad_prob: float = 0.0
         self._last_ai_turn_ts: float = 0.0
-        self._latest_snapshot: Optional[SituationSnapshot] = None
+        self._latest_snapshot: SituationSnapshot | None = None
         self.mood_engine = UserMoodEngine()
-        self._cognitive_state_mgr: Optional[Any] = None
+        self._cognitive_state_mgr: Any | None = None
 
     # ── External Live Hooks ──────────────────────────────────────────────────
 
@@ -96,12 +95,12 @@ class SituationEngine:
         with self._lock:
             self._cognitive_state_mgr = state_manager
 
-    def notify_user_text(self, text: str, *, now: Optional[float] = None) -> None:
+    def notify_user_text(self, text: str, *, now: float | None = None) -> None:
         """Feed user chat or voice transcript text into the PAD mood engine."""
         with self._lock:
             self.mood_engine.ingest_user_text(text, now=now)
 
-    def notify_input_agitation(self, intensity: float, *, now: Optional[float] = None) -> None:
+    def notify_input_agitation(self, intensity: float, *, now: float | None = None) -> None:
         """Feed rate-only Backspace/Undo burst intensity (ignored on sensitive screens)."""
         with self._lock:
             latest = self._latest_snapshot
@@ -111,12 +110,12 @@ class SituationEngine:
     def update_voice_state(
         self,
         *,
-        ai_speaking: Optional[bool] = None,
-        focus_mode: Optional[bool] = None,
-        vad_prob: Optional[float] = None,
-        user_mood_valence: Optional[float] = None,
-        rms_energy: Optional[float] = None,
-        speech_burst_rate: Optional[float] = None,
+        ai_speaking: bool | None = None,
+        focus_mode: bool | None = None,
+        vad_prob: float | None = None,
+        user_mood_valence: float | None = None,
+        rms_energy: float | None = None,
+        speech_burst_rate: float | None = None,
         ai_turn_completed: bool = False,
     ) -> None:
         with self._lock:
@@ -193,10 +192,10 @@ class SituationEngine:
     def evaluate(
         self,
         *,
-        hw_override: Optional[HwSnapshot] = None,
-        window_override: Optional[Dict[str, Any]] = None,
-        study_override: Optional[Dict[str, Any]] = None,
-        now: Optional[float] = None,
+        hw_override: HwSnapshot | None = None,
+        window_override: dict[str, Any] | None = None,
+        study_override: dict[str, Any] | None = None,
+        now: float | None = None,
     ) -> SituationSnapshot:
         """
         Compute a complete `SituationSnapshot` combining HW seqlock telemetry,
@@ -395,7 +394,7 @@ class SituationEngine:
             self._latest_snapshot = snap
             return snap
 
-    def get_latest_snapshot(self) -> Optional[SituationSnapshot]:
+    def get_latest_snapshot(self) -> SituationSnapshot | None:
         with self._lock:
             return self._latest_snapshot
 

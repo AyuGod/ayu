@@ -12,6 +12,7 @@ import re
 import shlex
 import sys
 from typing import Any
+
 import httpx
 
 from .. import mgcfile
@@ -814,8 +815,8 @@ def auto_wire_adapters(gw: Any = None) -> list[str]:
       2. User workspace: <workspace>/.mgc/adapters/*.py
     Returns list of successfully wired adapter names.
     """
-    import sys
     import importlib.util
+    import sys
 
     wired: list[str] = []
     adapters_dir = pathlib.Path(__file__).parent

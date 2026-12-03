@@ -19,7 +19,7 @@ import math
 import time
 from collections import deque
 from dataclasses import dataclass, field, replace
-from typing import Deque, Dict, List, Optional, Set, Tuple, Any
+from typing import Any
 
 import numpy as np
 
@@ -54,7 +54,7 @@ class Situation:
     thread_id: str
     genesis: np.ndarray
     centroid: np.ndarray
-    entities: Set[str]
+    entities: set[str]
     params: CompiledParams
     acc: float = 0.0
     mean_sal: float = 0.0
@@ -62,10 +62,10 @@ class Situation:
     last_t: float = 0.0
     state: str = "OPEN"             # OPEN | FIRED | RESOLVED | EXPIRED
     n_fire: int = 0
-    last_fire_t: Optional[float] = None
+    last_fire_t: float | None = None
     refractory_until: float = 0.0
-    resolved_t: Optional[float] = None
-    direct_times: Deque[float] = field(default_factory=deque)
+    resolved_t: float | None = None
+    direct_times: deque[float] = field(default_factory=deque)
 
     MIN_DIRECT_GAP_S = 120.0
     MAX_DIRECT_PER_HOUR = 3
@@ -75,20 +75,20 @@ class Situation:
         sid: str = "",
         title: str = "",
         thread_id: str = "",
-        genesis: Optional[np.ndarray] = None,
-        centroid: Optional[np.ndarray] = None,
-        entities: Optional[Set[str]] = None,
-        params: Optional[CompiledParams] = None,
+        genesis: np.ndarray | None = None,
+        centroid: np.ndarray | None = None,
+        entities: set[str] | None = None,
+        params: CompiledParams | None = None,
         acc: float = 0.0,
         mean_sal: float = 0.0,
         n_events: int = 0,
         last_t: float = 0.0,
         state: str = "OPEN",
         n_fire: int = 0,
-        last_fire_t: Optional[float] = None,
+        last_fire_t: float | None = None,
         refractory_until: float = 0.0,
-        resolved_t: Optional[float] = None,
-        direct_times: Optional[Deque[float]] = None,
+        resolved_t: float | None = None,
+        direct_times: deque[float] | None = None,
         **legacy_kwargs: Any,
     ) -> None:
         self.sid = str(legacy_kwargs.pop("situation_id", sid) or sid or f"sit_{int(time.time() * 1000)}")
@@ -103,7 +103,7 @@ class Situation:
         theta_base = legacy_kwargs.pop("theta_base", None)
         w_acc = legacy_kwargs.pop("w_acc", None)
         rho_post_fire = legacy_kwargs.pop("rho_post_fire", None)
-        overrides: Dict[str, Any] = {}
+        overrides: dict[str, Any] = {}
         if tau_h is not None:
             overrides["tau_a_s"] = max(1.0, float(tau_h) * H)
         if theta_base is not None:
@@ -132,7 +132,7 @@ class Situation:
         """Dynamic threshold scaling gently upwards under cognitive load/focus."""
         return float(self.params.theta_base * (1.0 + 0.15 * max(0.0, user_stress) + 0.20 * max(0.0, user_focus)))
 
-    def fire(self, timestamp: Optional[float] = None) -> None:
+    def fire(self, timestamp: float | None = None) -> None:
         curr = timestamp if timestamp is not None else 0.0
         self._fire(curr, self.params.theta_single, False)
 
@@ -142,8 +142,8 @@ class Situation:
         timestamp: float,
         summary: str = "",
         source: str = "",
-        new_vector: Optional[np.ndarray] = None,
-        new_entities: Optional[Set[str]] = None,
+        new_vector: np.ndarray | None = None,
+        new_entities: set[str] | None = None,
         is_dm_or_mention: bool = True,
         **kwargs: Any,
     ) -> float:
@@ -166,7 +166,7 @@ class Situation:
         self,
         timestamp: float,
         threshold: float,
-        single_event_salience: Optional[float] = None,
+        single_event_salience: float | None = None,
         **kwargs: Any,
     ) -> bool:
         if single_event_salience is not None:
@@ -226,7 +226,7 @@ class Situation:
         if direct:
             self.direct_times.append(now)
 
-    def resolve(self, now: Optional[float] = None, refractory_s: float = 24 * H, timestamp: Optional[float] = None) -> None:
+    def resolve(self, now: float | None = None, refractory_s: float = 24 * H, timestamp: float | None = None) -> None:
         curr = now if now is not None else (timestamp if timestamp is not None else time.time())
         self.state, self.acc, self.n_fire, self.resolved_t = "RESOLVED", 0.0, 0, curr
         self.refractory_until = curr + refractory_s
@@ -292,28 +292,28 @@ class SituationStore:
     Anchored assignment with bounded centroid drift (P-09).
     score = 0.5 cos(v, c) + 0.3 [same thread] + 0.2 Jaccard(entities)
     """
-    def __init__(self, params: Optional[CompiledParams] = None, match_threshold: float = 0.55, **kwargs: Any):
+    def __init__(self, params: CompiledParams | None = None, match_threshold: float = 0.55, **kwargs: Any):
         self.params = params or compile_knobs()
         self.match_threshold = match_threshold
-        self.items: Dict[str, Situation] = {}
+        self.items: dict[str, Situation] = {}
         self._n = 0
 
-    def by_thread(self, thread_id: str) -> Optional[Situation]:
+    def by_thread(self, thread_id: str) -> Situation | None:
         cands = [s for s in self.items.values() if s.thread_id == thread_id and s.state != "EXPIRED"]
         return max(cands, key=lambda s: s.last_t) if cands else None
 
-    def get_open_situations(self) -> List[Situation]:
+    def get_open_situations(self) -> list[Situation]:
         return [s for s in self.items.values() if s.state not in ("RESOLVED", "EXPIRED")]
 
     @property
-    def situations(self) -> Dict[str, Situation]:
+    def situations(self) -> dict[str, Situation]:
         return self.items
 
     def assign(
         self,
         vec: np.ndarray,
         thread_id: str,
-        entities: Set[str],
+        entities: set[str],
         now: float,
         title: str = "",
     ) -> Situation:
@@ -360,12 +360,12 @@ class SituationStore:
         self,
         event_id: str = "",
         title: str = "",
-        vector: Optional[np.ndarray] = None,
+        vector: np.ndarray | None = None,
         thread_id: str = "",
-        entities: Optional[Set[str]] = None,
-        now: Optional[float] = None,
+        entities: set[str] | None = None,
+        now: float | None = None,
         **kwargs: Any,
-    ) -> Tuple[Situation, bool]:
+    ) -> tuple[Situation, bool]:
         curr = now if now is not None else 0.0
         v = vector if vector is not None else np.zeros(8, dtype=np.float64)
         ents = entities or set()

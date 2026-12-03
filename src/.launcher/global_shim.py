@@ -10,7 +10,8 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any
+
 
 def _build_windows_cmd(project_root: Path, launcher_dir: Path) -> str:
     venv_py = project_root / ".venv" / "Scripts" / "python.exe"
@@ -97,7 +98,7 @@ def _ensure_user_path_contains(bin_dir: Path) -> bool:
         return False
 
 
-def ensure_global_shims(*, force: bool = False) -> Dict[str, Any]:
+def ensure_global_shims(*, force: bool = False) -> dict[str, Any]:
     """
     Create or refresh `~/.local/bin/ayu.{cmd,bat}` and `~/.local/bin/ayu`
     dynamically from the current repository & `.launcher` location.
@@ -114,7 +115,7 @@ def ensure_global_shims(*, force: bool = False) -> Dict[str, Any]:
     cmd_content = _build_windows_cmd(project_root, launcher_dir)
     sh_content = _build_posix_shim(project_root, launcher_dir, cmd_path)
 
-    updated: List[str] = []
+    updated: list[str] = []
     for path, content in ((cmd_path, cmd_content), (bat_path, cmd_content), (sh_path, sh_content)):
         existing = ""
         if path.is_file():

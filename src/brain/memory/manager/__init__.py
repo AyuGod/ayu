@@ -17,12 +17,6 @@ from pathlib import Path
 from typing import Any
 
 from brain.memory.manager.database_manager import DatabaseManager
-from brain.memory.manager.memory_map import (
-    get_default_map_path,
-    get_system_section_map,
-    get_user_section_map,
-    load_memory_map,
-)
 from brain.memory.manager.memory_manager import (
     MEMORY_TOOL_SPECS,
     MemoryManager,
@@ -30,6 +24,12 @@ from brain.memory.manager.memory_manager import (
     handle_memory_tool,
     recall_memory,
     save_memory,
+)
+from brain.memory.manager.memory_map import (
+    get_default_map_path,
+    get_system_section_map,
+    get_user_section_map,
+    load_memory_map,
 )
 from brain.memory.manager.migrations import (
     MIGRATIONS,
@@ -49,10 +49,7 @@ from brain.memory.manager.vault_schema import (
     validate_vault,
     validate_vault_file,
 )
-
-
 from core.config import MEMORY_DB_PATH, MEMORY_DIR
-
 
 # ── Path Helpers ─────────────────────────────────────────────────────────────
 

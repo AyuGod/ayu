@@ -18,17 +18,17 @@ import json
 import logging
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from helpers.ai.learning.db import LearningDBManager
 
 logger = logging.getLogger("AYU.Helpers.AI.Learning.MistakeVault")
 
 # Module-level pointer to the most recently applied alias in the live conversation
-_LAST_APPLIED_ALIAS: Optional["ResolvedEntity"] = None
-LAST_APPLIED_ALIAS: Optional[str] = None
+_LAST_APPLIED_ALIAS: ResolvedEntity | None = None
+LAST_APPLIED_ALIAS: str | None = None
 
 
 @dataclass
@@ -39,7 +39,7 @@ class ResolvedEntity:
     source: str
     raw_alias: str
     usage_count: int
-    alias_id: Optional[int] = None
+    alias_id: int | None = None
     trust_tier: str = "PROVISIONAL"  # "USER_VERIFIED" | "PROVISIONAL" | "REVOKED"
     success_count: int = 0
     penalty_count: int = 0
@@ -52,21 +52,21 @@ class FailureIncident:
     trigger_intent: str
     faulty_target: str
     error_type: str
-    actual_target: Optional[str]
-    root_cause: Optional[str]
+    actual_target: str | None
+    root_cause: str | None
     resolved_via: str
 
 
 class MistakeVault:
     """High-speed data access layer for learned aliases, mistakes, and rules."""
 
-    def __init__(self, db_manager: Optional[LearningDBManager] = None):
+    def __init__(self, db_manager: LearningDBManager | None = None):
         self.db = db_manager or LearningDBManager.get_instance()
 
     # ── Contextual Telemetry for Last Applied Alias ──────────────────────────
 
     @classmethod
-    def get_last_applied_alias(cls) -> Optional[ResolvedEntity]:
+    def get_last_applied_alias(cls) -> ResolvedEntity | None:
         """Returns the most recently applied alias from live conversational memory."""
         return _LAST_APPLIED_ALIAS
 
@@ -82,9 +82,9 @@ class MistakeVault:
     def lookup_alias(
         self,
         raw_alias: str,
-        entity_type: Optional[str] = None,
-        user_utterance: Optional[str] = None,
-    ) -> Optional[ResolvedEntity]:
+        entity_type: str | None = None,
+        user_utterance: str | None = None,
+    ) -> ResolvedEntity | None:
         """
         Fast (< 1ms) lookup for known aliases with adaptive scoring and quarantine checks.
         Filters out REVOKED aliases or aliases whose confidence decayed below DOUBT threshold.
@@ -113,7 +113,7 @@ class MistakeVault:
             JOIN canonical_entities ce ON ea.entity_id = ce.entity_id
             WHERE ea.raw_alias = ? COLLATE NOCASE
         """
-        params: List[Any] = [clean]
+        params: list[Any] = [clean]
         if entity_type:
             query += " AND ce.entity_type = ?"
             params.append(entity_type)
@@ -191,8 +191,8 @@ class MistakeVault:
 
     def penalize_alias(
         self,
-        raw_alias: Optional[str] = None,
-        alias_id: Optional[int] = None,
+        raw_alias: str | None = None,
+        alias_id: int | None = None,
         reason: str = "",
     ) -> bool:
         """
@@ -240,8 +240,8 @@ class MistakeVault:
 
     def reward_alias(
         self,
-        raw_alias: Optional[str] = None,
-        alias_id: Optional[int] = None,
+        raw_alias: str | None = None,
+        alias_id: int | None = None,
     ) -> bool:
         """
         Rewards an alias upon successful user turn. Graduates provisional aliases to
@@ -288,7 +288,7 @@ class MistakeVault:
         canonical_value: str,
         entity_type: str,
         description: str = "",
-        entity_id: Optional[str] = None,
+        entity_id: str | None = None,
     ) -> str:
         """Registers a canonical ground-truth entity."""
         eid = entity_id or f"{entity_type.lower()}:{canonical_value.lower()}"
@@ -314,7 +314,7 @@ class MistakeVault:
         source: str = "AUTONOMOUS_GROUNDING",
         confidence: float = 1.0,
         description: str = "",
-        trust_tier: Optional[str] = None,
+        trust_tier: str | None = None,
     ) -> None:
         """
         Binds a raw/phonetic alias to a canonical entity in the database.
@@ -373,8 +373,8 @@ class MistakeVault:
         trigger_intent: str,
         faulty_target: str,
         error_type: str,
-        actual_target: Optional[str] = None,
-        root_cause: Optional[str] = None,
+        actual_target: str | None = None,
+        root_cause: str | None = None,
         resolved_via: str = "AUTONOMOUS_WALK",
     ) -> str:
         """Logs a failure incident for retrospective analysis and rule generation."""
@@ -392,7 +392,7 @@ class MistakeVault:
         logger.info("[MistakeVault] Recorded failure incident %s (target='%s', err=%s)", fid, faulty_target, error_type)
         return fid
 
-    def get_recent_failures(self, limit: int = 10) -> List[FailureIncident]:
+    def get_recent_failures(self, limit: int = 10) -> list[FailureIncident]:
         """Retrieves recent failure records."""
         conn = self.db.get_connection()
         rows = conn.execute(
@@ -422,8 +422,8 @@ class MistakeVault:
         self,
         rule_type: str,
         match_pattern: str,
-        action_payload: Dict[str, Any],
-        rule_id: Optional[str] = None,
+        action_payload: dict[str, Any],
+        rule_id: str | None = None,
     ) -> str:
         """Registers a dynamic preventive guard rule."""
         rid = rule_id or f"R-{uuid.uuid4().hex[:8].upper()}"
@@ -439,11 +439,11 @@ class MistakeVault:
         logger.info("[MistakeVault] Added rule %s (%s: %s)", rid, rule_type, match_pattern)
         return rid
 
-    def get_active_rules(self, rule_type: Optional[str] = None) -> List[Dict[str, Any]]:
+    def get_active_rules(self, rule_type: str | None = None) -> list[dict[str, Any]]:
         """Returns active dynamic rules."""
         conn = self.db.get_connection()
         query = "SELECT rule_id, rule_type, match_pattern, action_payload FROM learning_rules WHERE active = 1"
-        params: List[Any] = []
+        params: list[Any] = []
         if rule_type:
             query += " AND rule_type = ?"
             params.append(rule_type)

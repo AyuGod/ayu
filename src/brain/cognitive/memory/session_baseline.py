@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import math
 from datetime import datetime
-from typing import Optional, Tuple
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -28,11 +27,11 @@ class SessionBaseline:
     def __init__(self, tz: ZoneInfo = IST, k0: float = 4.0):
         self.N = np.zeros((7, 24), dtype=np.float64)
         self.E = np.zeros((7, 24), dtype=np.float64)
-        self.last: Optional[float] = None
+        self.last: float | None = None
         self.tz = tz
         self.k0 = k0
 
-    def _cell(self, ts: float) -> Tuple[int, int]:
+    def _cell(self, ts: float) -> tuple[int, int]:
         d = datetime.fromtimestamp(ts, self.tz)
         return d.weekday(), d.hour
 

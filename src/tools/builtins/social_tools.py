@@ -8,7 +8,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any
 
 from tools.registry.registry import registry
 
@@ -16,9 +16,9 @@ logger = logging.getLogger("AYU.Tools.Social")
 
 
 async def execute_instagram_mcp(
-    args: Dict[str, Any],
-    context: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    args: dict[str, Any],
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Executes an Instagram action via instagram_action dispatcher."""
     speak = None
     chromium_path = Path(os.getenv("LOCALAPPDATA", "")) / "ms-playwright" / "chromium-1248" / "chrome-win64" / "chrome.exe"
@@ -62,7 +62,7 @@ async def execute_instagram_mcp(
         }
 
 
-_INSTAGRAM_SCHEMA: Dict[str, Any] = {
+_INSTAGRAM_SCHEMA: dict[str, Any] = {
     "name": "instagram_mcp",
     "description": (
         "Controls your Instagram account: read DMs and inbox (get_inbox), send direct messages (send_dm), "

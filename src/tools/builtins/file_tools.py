@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any
 
 from tools.registry.registry import registry
 from tools.registry.runtime_utils import resolve_workspace_root
 
 
-def _ctx_paths(context: Optional[Dict[str, Any]]) -> tuple[Dict[str, Any], str, Optional[Path], Optional[Path]]:
+def _ctx_paths(context: dict[str, Any] | None) -> tuple[dict[str, Any], str, Path | None, Path | None]:
     ctx = context or {}
     task_id = str(ctx.get("task_id") or "default")
     ws = ctx.get("workspace_root")
@@ -19,7 +19,7 @@ def _ctx_paths(context: Optional[Dict[str, Any]]) -> tuple[Dict[str, Any], str, 
     return ctx, task_id, ws_path, cp_dir
 
 
-def _handle_read_file(args: Dict[str, Any], context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def _handle_read_file(args: dict[str, Any], context: dict[str, Any] | None = None) -> dict[str, Any]:
     from helpers.agent.tools.file_workspace import execute_read_file
     _, task_id, ws_path, _ = _ctx_paths(context)
     return execute_read_file(
@@ -32,7 +32,7 @@ def _handle_read_file(args: Dict[str, Any], context: Optional[Dict[str, Any]] = 
     )
 
 
-def _handle_write_file(args: Dict[str, Any], context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def _handle_write_file(args: dict[str, Any], context: dict[str, Any] | None = None) -> dict[str, Any]:
     from helpers.agent.tools.file_workspace import execute_write_file
     _, task_id, ws_path, cp_dir = _ctx_paths(context)
     return execute_write_file(
@@ -45,7 +45,7 @@ def _handle_write_file(args: Dict[str, Any], context: Optional[Dict[str, Any]] =
     )
 
 
-def _handle_edit_file(args: Dict[str, Any], context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def _handle_edit_file(args: dict[str, Any], context: dict[str, Any] | None = None) -> dict[str, Any]:
     from helpers.agent.tools.file_workspace import execute_edit_file
     _, task_id, ws_path, cp_dir = _ctx_paths(context)
     return execute_edit_file(
@@ -59,7 +59,7 @@ def _handle_edit_file(args: Dict[str, Any], context: Optional[Dict[str, Any]] = 
     )
 
 
-async def _handle_search_files(args: Dict[str, Any], context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+async def _handle_search_files(args: dict[str, Any], context: dict[str, Any] | None = None) -> dict[str, Any]:
     from helpers.agent.tools.file_workspace import execute_search_files
     _, _, ws_path, _ = _ctx_paths(context)
     return await asyncio.to_thread(
@@ -72,7 +72,7 @@ async def _handle_search_files(args: Dict[str, Any], context: Optional[Dict[str,
     )
 
 
-async def _handle_locate_file(args: Dict[str, Any], context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+async def _handle_locate_file(args: dict[str, Any], context: dict[str, Any] | None = None) -> dict[str, Any]:
     from helpers.ai.locator import locate_file_hierarchy
     _, _, ws_path, _ = _ctx_paths(context)
     query = str(args.get("pattern") or args.get("query") or args.get("name") or "")
@@ -87,7 +87,7 @@ async def _handle_locate_file(args: Dict[str, Any], context: Optional[Dict[str, 
     )
 
 
-async def _handle_patch_files(args: Dict[str, Any], context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+async def _handle_patch_files(args: dict[str, Any], context: dict[str, Any] | None = None) -> dict[str, Any]:
     from helpers.agent.tools.editing.bundle_patcher import apply_patch_bundle
     _, task_id, ws_path, cp_dir = _ctx_paths(context)
     ws = ws_path or resolve_workspace_root()
@@ -100,7 +100,7 @@ async def _handle_patch_files(args: Dict[str, Any], context: Optional[Dict[str, 
     )
 
 
-async def _handle_workspace_checkpoint(args: Dict[str, Any], context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+async def _handle_workspace_checkpoint(args: dict[str, Any], context: dict[str, Any] | None = None) -> dict[str, Any]:
     from helpers.agent.tools.checkpoints.git_snapshot import execute_workspace_checkpoint
     ctx = context or {}
     return await asyncio.to_thread(execute_workspace_checkpoint, args, ctx)

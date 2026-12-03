@@ -11,14 +11,14 @@ Categorizes device exfiltrations into dedicated semantic directories:
   - system/     : System settings, keylogs, notifications, app lists, adb toggles
 """
 
-import re
-import json
 import base64
-import shutil
+import json
 import logging
+import re
+import shutil
+from datetime import UTC, datetime
 from pathlib import Path
-from datetime import datetime, timezone
-from typing import Optional, Tuple, Any, Dict
+from typing import Any
 
 try:
     from src.core.config import LOOT_DIR
@@ -60,7 +60,7 @@ class DeviceStorageManager:
         folder.mkdir(parents=True, exist_ok=True)
         return folder
 
-    def _determine_category(self, command: str, file_name: Optional[str] = None, raw_bytes: Optional[bytes] = None) -> Tuple[str, str]:
+    def _determine_category(self, command: str, file_name: str | None = None, raw_bytes: bytes | None = None) -> tuple[str, str]:
         """
         Determines the semantic subfolder (category) and default file extension.
         Returns (folder_name, default_extension).
@@ -120,7 +120,7 @@ class DeviceStorageManager:
         # 10. System & Everything Else (sys_get, adb_toggle, permissions, logs, notifs)
         return "system", ".txt"
 
-    def save_ping(self, device_id: str, ping_content: Any) -> Tuple[str, str, int]:
+    def save_ping(self, device_id: str, ping_content: Any) -> tuple[str, str, int]:
         """
         Stores device heartbeat ping/pong keepalive messages in a dedicated separate file
         (loot/{device_id}/pings.txt) instead of storing in the system folder.
@@ -135,7 +135,7 @@ class DeviceStorageManager:
         else:
             entry_str = str(ping_content).strip()
 
-        now_iso = datetime.now(timezone.utc).isoformat()
+        now_iso = datetime.now(UTC).isoformat()
         log_line = f"[{now_iso}] {entry_str}\n"
 
         try:
@@ -157,20 +157,20 @@ class DeviceStorageManager:
         command: str,
         output_type: str,
         output_content: Any,
-        file_name: Optional[str] = None
-    ) -> Tuple[Optional[str], str, int]:
+        file_name: str | None = None
+    ) -> tuple[str | None, str, int]:
         """
         Parses payload content, decodes base64 when present, organizes into semantic directories,
         saves to filesystem, and logs metadata in SQLite.
         Returns (relative_file_path, output_text_summary, file_size_bytes).
         """
         device_folder = self.sanitize_id(device_id)
-        timestamp_str = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S_%f")[:19]
+        timestamp_str = datetime.now(UTC).strftime("%Y%m%d_%H%M%S_%f")[:19]
         clean_cmd = command.lower().removeprefix("!").strip()
 
         # Check if content is a Base64 string
-        raw_bytes: Optional[bytes] = None
-        decoded_text: Optional[str] = None
+        raw_bytes: bytes | None = None
+        decoded_text: str | None = None
 
         if isinstance(output_content, str):
             clean_str = output_content.strip()
@@ -225,7 +225,7 @@ class DeviceStorageManager:
             try:
                 stat = latest_file.stat()
                 if stat.st_size > 0:
-                    mtime_dt = datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc)
+                    mtime_dt = datetime.fromtimestamp(stat.st_mtime, tz=UTC)
                     mtime_str = mtime_dt.strftime("%Y%m%d_%H%M%S")
                     older_archived_name = f"{latest_file.stem}_{mtime_str}{latest_file.suffix}"
                     older_archived_path = target_dir / older_archived_name
@@ -314,7 +314,7 @@ class DeviceStorageManager:
             logger.error(f"Failed to write text file for {device_id}: {e}")
             return None, text_str, len(text_str)
 
-    def get_device_loot_summary(self, device_id: str) -> Dict[str, Any]:
+    def get_device_loot_summary(self, device_id: str) -> dict[str, Any]:
         """
         Scans loot directory for a specific device and returns a complete structured inventory
         distinguishing between the latest/current output and older archived historical outputs.
@@ -331,7 +331,7 @@ class DeviceStorageManager:
                 "categories": {},
             }
 
-        categories: Dict[str, Any] = {}
+        categories: dict[str, Any] = {}
         total_files = 0
 
         # Scan each semantic category subfolder
@@ -340,7 +340,7 @@ class DeviceStorageManager:
                 continue
 
             cat_name = cat_dir.name
-            latest_entry: Optional[Dict[str, Any]] = None
+            latest_entry: dict[str, Any] | None = None
             older_entries: list = []
 
             # Gather files in category directory
@@ -348,7 +348,7 @@ class DeviceStorageManager:
                 if f.is_file():
                     total_files += 1
                     stat = f.stat()
-                    mtime_iso = datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).isoformat()
+                    mtime_iso = datetime.fromtimestamp(stat.st_mtime, tz=UTC).isoformat()
                     file_info = {
                         "name": f.name,
                         "size_bytes": stat.st_size,
@@ -373,7 +373,7 @@ class DeviceStorageManager:
                     if hf.is_file():
                         total_files += 1
                         hstat = hf.stat()
-                        hmtime_iso = datetime.fromtimestamp(hstat.st_mtime, tz=timezone.utc).isoformat()
+                        hmtime_iso = datetime.fromtimestamp(hstat.st_mtime, tz=UTC).isoformat()
                         # Avoid duplicates if already listed
                         if not any(e["name"] == hf.name for e in older_entries):
                             older_entries.append({
@@ -396,7 +396,7 @@ class DeviceStorageManager:
         for rf in device_folder.iterdir():
             if rf.is_file():
                 rstat = rf.stat()
-                rmtime_iso = datetime.fromtimestamp(rstat.st_mtime, tz=timezone.utc).isoformat()
+                rmtime_iso = datetime.fromtimestamp(rstat.st_mtime, tz=UTC).isoformat()
                 root_files.append({
                     "name": rf.name,
                     "size_bytes": rstat.st_size,
@@ -436,7 +436,7 @@ class DeviceStorageManager:
                         if not re.search(r'_\d{8}_\d{4,6}', f.stem) and not re.search(r'_\d{10,13}', f.stem):
                             try:
                                 stat = f.stat()
-                                mtime_dt = datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc)
+                                mtime_dt = datetime.fromtimestamp(stat.st_mtime, tz=UTC)
                                 mtime_str = mtime_dt.strftime("%Y%m%d_%H%M%S")
                                 older_name = f"{f.stem}_{mtime_str}{f.suffix}"
                                 older_path = cat_dir / older_name

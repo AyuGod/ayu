@@ -17,11 +17,11 @@ import os
 import subprocess
 import time
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any
 
 from brain.cognitive.core.config import get_cognitive_config
-from brain.cognitive.core.knobs import UserKnobs
 from brain.cognitive.core.engine import CognitiveEngineV3, get_cognitive_engine
+from brain.cognitive.core.knobs import UserKnobs
 from brain.cognitive.memory.commitment_engine import CommitmentType
 from brain.cognitive.ports import CallWatcherPort
 
@@ -113,11 +113,11 @@ class CognitiveTUI:
     Clean, user-centric configuration and operations dashboard for A.Y.U.
     """
 
-    def __init__(self, db_path: Optional[str] = None, call_watcher: Optional[CallWatcherPort] = None):
+    def __init__(self, db_path: str | None = None, call_watcher: CallWatcherPort | None = None):
         cfg = get_cognitive_config()
         self.db_path = db_path or str(cfg.db_path or "cognitive.db")
         self.knobs = UserKnobs.load_from_file(cfg.config_file)
-        self._engine: Optional[CognitiveEngineV3] = None
+        self._engine: CognitiveEngineV3 | None = None
         self._call_watcher = call_watcher
 
     @property
@@ -166,11 +166,11 @@ class CognitiveTUI:
         print(f"{C.CYAN}║{C.RESET}         {C.DIM}Attention Protection • Smart Commitment Tracking • Cross-App Intelligence{C.RESET}        {C.CYAN}║{C.RESET}")
         print(f"{C.CYAN}╚════════════════════════════════════════════════════════════════════════════════════════╝{C.RESET}")
 
-    def _scan_live_system(self) -> Dict[str, Any]:
+    def _scan_live_system(self) -> dict[str, Any]:
         """Auto-scans active MGC daemon, running bridge processes, and configured sources."""
         import psutil
 
-        info: Dict[str, Any] = {
+        info: dict[str, Any] = {
             "mgc_daemon_pid": None,
             "sources": {},
             "android_online": False,
@@ -242,7 +242,7 @@ class CognitiveTUI:
         print(f"│  {C.BOLD}Alert Limit:{C.RESET}           {cyan(f'{self.knobs.hourly_budget_max}')} alerts/hour max {dim('(Extra routine chatter is saved for breaks)')}")
         print(f"│  {C.BOLD}Privacy Shield:{C.RESET}        {magenta(self.knobs.privacy_mode)} {dim('(Local secret scrubbing for cards/phone/passwords)')}")
         print(f"│  {C.BOLD}MGC Daemon:{C.RESET}            {mgc_badge} {dim('• Cognitive Ingress Tap Attached')}")
-        print(f"│  ──────────────────────────────────────────────────────────────────────────────│")
+        print("│  ──────────────────────────────────────────────────────────────────────────────│")
         print(f"│  {C.BOLD}Live Streams:{C.RESET}          {streams_str}")
         print(f"│  {C.DIM}Storage:{C.RESET}               {Path(self.db_path).name} (Encrypted Cold Archive & Memory Vault)")
         print(f"{C.BOLD}└────────────────────────────────────────────────────────────────────────────────┘{C.RESET}")
@@ -273,16 +273,16 @@ class CognitiveTUI:
         # Step 1: Work Style
         print(f"{bold('STEP 1: What is your primary daily work style?')}")
         print(f"  {yellow('[1]')} {bold('Balanced Work (Recommended)')}")
-        print(f"      Filters out casual small talk & memes, but alerts you for real tasks, deliverables,")
-        print(f"      client requests, and blockers. Perfect for day-to-day productive work.")
+        print("      Filters out casual small talk & memes, but alerts you for real tasks, deliverables,")
+        print("      client requests, and blockers. Perfect for day-to-day productive work.")
         print(f"  {red('[2]')} {bold('Deep Focus (Maximum Quiet)')}")
-        print(f"      Silences almost everything. Only true critical emergencies, server outages, and")
-        print(f"      imminent deadlines break through. Ideal for coding sprints, writing, or studying.")
+        print("      Silences almost everything. Only true critical emergencies, server outages, and")
+        print("      imminent deadlines break through. Ideal for coding sprints, writing, or studying.")
         print(f"  {green('[3]')} {bold('Stay Responsive (Light Filter)')}")
-        print(f"      Alerts you freely for general discussions, questions, and team updates.")
-        print(f"      Best for managers, coordinators, or when on-call.")
+        print("      Alerts you freely for general discussions, questions, and team updates.")
+        print("      Best for managers, coordinators, or when on-call.")
 
-        s1 = input(f"\n  Choose your work style [1-3, default=1]: ").strip()
+        s1 = input("\n  Choose your work style [1-3, default=1]: ").strip()
         new_focus = 0.60
         if s1 == "2":
             new_focus = 0.85
@@ -291,13 +291,13 @@ class CognitiveTUI:
 
         # Step 2: Interruption Budget
         print(f"\n{bold('STEP 2: How many non-emergency notification cards do you want per hour?')}")
-        print(f"  When extra messages arrive, A.Y.U. does not discard them—it saves them neatly into a")
-        print(f"  'Digest Store' that you can review during coffee breaks or at the end of the day.")
+        print("  When extra messages arrive, A.Y.U. does not discard them—it saves them neatly into a")
+        print("  'Digest Store' that you can review during coffee breaks or at the end of the day.")
         print(f"  • {cyan('[1]')} 2 alerts/hour  (Quiet, maximum concentration)")
         print(f"  • {cyan('[2]')} 3 alerts/hour  (Recommended standard)")
         print(f"  • {cyan('[3]')} 5 alerts/hour  (Frequent updates)")
 
-        s2 = input(f"\n  Choose hourly notification limit [1-3, default=2]: ").strip()
+        s2 = input("\n  Choose hourly notification limit [1-3, default=2]: ").strip()
         new_budget = 3
         if s2 == "1":
             new_budget = 2
@@ -307,12 +307,12 @@ class CognitiveTUI:
         # Step 3: Privacy
         print(f"\n{bold('STEP 3: Privacy & Security Level')}")
         print(f"  • {cyan('[1]')} {bold('Hybrid Shield (Recommended)')}")
-        print(f"      All passwords, credit cards, UPI IDs, Aadhaar/PAN, and phone numbers are scrubbed")
-        print(f"      locally on your computer before any AI processing.")
+        print("      All passwords, credit cards, UPI IDs, Aadhaar/PAN, and phone numbers are scrubbed")
+        print("      locally on your computer before any AI processing.")
         print(f"  • {green('[2]')} {bold('Strict Local')}")
-        print(f"      100% on-device. No external cloud calls under any condition.")
+        print("      100% on-device. No external cloud calls under any condition.")
 
-        s3 = input(f"\n  Choose privacy level [1-2, default=1]: ").strip()
+        s3 = input("\n  Choose privacy level [1-2, default=1]: ").strip()
         new_privacy = "HYBRID" if s3 != "2" else "STRICT_LOCAL"
 
         # Apply settings
@@ -345,7 +345,7 @@ class CognitiveTUI:
 
         print(f"{bold('1. Focus Strictness (κ):')} Controls how high the threshold is to interrupt you.")
         print(f"   Current: {yellow(f'{self.knobs.focus_strictness:.2f}')}  (Range: 0.00 = Everything passes, 1.00 = Absolute lock)")
-        opt1 = input(f"   Enter new focus strictness [0.00 to 1.00, Enter=keep]: ").strip()
+        opt1 = input("   Enter new focus strictness [0.00 to 1.00, Enter=keep]: ").strip()
         new_focus = self.knobs.focus_strictness
         if opt1:
             try:
@@ -355,7 +355,7 @@ class CognitiveTUI:
 
         print(f"\n{bold('2. Hourly Alert Budget (B):')} Maximum non-emergency alerts permitted per hour.")
         print(f"   Current: {cyan(str(self.knobs.hourly_budget_max))} alerts/hour  (Range: 1 to 8)")
-        opt2 = input(f"   Enter new hourly limit [1 to 8, Enter=keep]: ").strip()
+        opt2 = input("   Enter new hourly limit [1 to 8, Enter=keep]: ").strip()
         new_budget = self.knobs.hourly_budget_max
         if opt2:
             try:
@@ -365,9 +365,9 @@ class CognitiveTUI:
 
         print(f"\n{bold('3. Privacy Shield Mode:')}")
         print(f"   Current: {magenta(self.knobs.privacy_mode)}")
-        print(f"   [1] HYBRID (Local Scrubber + Cloud AI)")
-        print(f"   [2] STRICT_LOCAL (100% on-device only)")
-        opt3 = input(f"   Select option [1-2, Enter=keep]: ").strip()
+        print("   [1] HYBRID (Local Scrubber + Cloud AI)")
+        print("   [2] STRICT_LOCAL (100% on-device only)")
+        opt3 = input("   Select option [1-2, Enter=keep]: ").strip()
         new_mode = self.knobs.privacy_mode
         if opt3 == "1":
             new_mode = "HYBRID"
@@ -419,10 +419,10 @@ class CognitiveTUI:
         if live["android_online"]:
             rows.append(("Mobile Bridge", "Companion Bridge", green("ONLINE"), "Active companion heartbeat (< 300s)"))
 
-        print(f"┌─ PLATFORM ────────────┬─ CONNECTION TYPE ──┬─ STATUS ───────┬─ DETAILS ──────────────────────────────────────────┐")
+        print("┌─ PLATFORM ────────────┬─ CONNECTION TYPE ──┬─ STATUS ───────┬─ DETAILS ──────────────────────────────────────────┐")
         for plat, conn, st_widget, det in rows:
             print(f"│  {plat:<20} │ {conn:<18} │ {st_widget:<22} │ {det:<50}│")
-        print(f"└───────────────────────┴────────────────────┴────────────────┴────────────────────────────────────────────────────┘")
+        print("└───────────────────────┴────────────────────┴────────────────┴────────────────────────────────────────────────────┘")
 
         if not mgc_pid:
             print(f"\n {yellow('▲')} {bold('MGC Daemon is currently offline.')} Run {cyan('mgc serve')} or {cyan('python run_mgc.py')} to activate streams.")
@@ -446,23 +446,23 @@ class CognitiveTUI:
         commitments = self.engine.get_open_commitments()
         if not commitments:
             print(f" {gray('● No pending commitments currently active.')}\n")
-            print(f" How to create one:")
-            print(f" • Reply in any chat: \"Kal subah 10 baje tak bhej dunga\" (AI catches it automatically).")
-            print(f" • Or add one manually below.")
+            print(" How to create one:")
+            print(" • Reply in any chat: \"Kal subah 10 baje tak bhej dunga\" (AI catches it automatically).")
+            print(" • Or add one manually below.")
         else:
-            print(f"┌─ TYPE ───────────────┬─ COUNTERPARTY ────┬─ DUE IN ─────┬─ TITLE ────────────────────────┐")
+            print("┌─ TYPE ───────────────┬─ COUNTERPARTY ────┬─ DUE IN ─────┬─ TITLE ────────────────────────┐")
             for c in commitments:
                 due_in_h = (c.due_ts - time.time()) / 3600.0
                 due_str = f"{due_in_h:.1f}h" if due_in_h > 0 else red("OVERDUE")
                 type_color = cyan if c.commitment_type == CommitmentType.SELF_PROMISE else yellow
                 print(f"│  {type_color(f'{c.commitment_type.value:<19}')} │ {c.counterparty:<17} │ {due_str:<12} │ {c.title[:30]:<31}│")
-            print(f"└──────────────────────┴───────────────────┴──────────────┴────────────────────────────────┘")
+            print("└──────────────────────┴───────────────────┴──────────────┴────────────────────────────────┘")
 
         print(f"\n{bold('Options:')}")
         print(f"  {cyan('[1]')} Add a commitment / task manually")
         print(f"  {gray('[Enter]')} Return to main menu")
 
-        act = input(f"\n Select option: ").strip()
+        act = input("\n Select option: ").strip()
         if act == "1":
             title = input(" Enter task or promise title: ").strip() or "Review backend PR"
             cparty = input(" For whom (counterparty/colleague): ").strip() or "Colleague"
@@ -547,13 +547,13 @@ class CognitiveTUI:
             print(f"  {cyan('[1]')} Live stream in terminal (auto-refreshes on new events, Ctrl+C to stop)")
             print(f"  {gray('[Enter]')} Return to main menu")
 
-            sub = input(f"\n Select option: ").strip()
+            sub = input("\n Select option: ").strip()
             if sub == "1":
                 clear_screen()
                 watcher.stream_cli(follow=True)
         except Exception as e:
             print(f" {red('Error viewing logs:')} {e}")
-            input(f"\n Press [Enter] to return...")
+            input("\n Press [Enter] to return...")
 
     # ──────────────────────────────────────────────────────────────────────────
     # SCREEN 7: SAVE & RESET CONFIGURATION
@@ -571,7 +571,7 @@ class CognitiveTUI:
         print(f"  {yellow('[2]')} Reset settings to factory defaults (Balanced Work, 3 alerts/hour, Hybrid)")
         print(f"  {gray('[Enter]')} Return to main menu")
 
-        opt = input(f"\n Choose action: ").strip()
+        opt = input("\n Choose action: ").strip()
         if opt == "1":
             p = self.knobs.save_to_file()
             print(f"\n {green('✔')} Successfully saved to {p}")
@@ -587,7 +587,7 @@ class CognitiveTUI:
 # ==============================================================================
 # 3. CLI ENTRY POINT
 # ==============================================================================
-def main(call_watcher: Optional[CallWatcherPort] = None) -> None:
+def main(call_watcher: CallWatcherPort | None = None) -> None:
     if call_watcher is not None:
         try:
             call_watcher.start()

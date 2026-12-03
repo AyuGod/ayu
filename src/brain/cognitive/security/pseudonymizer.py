@@ -23,8 +23,8 @@ Implements hard secret scrubbing and reversible session-scoped contact pseudonym
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Dict, Iterable, List, Optional, Tuple, Union
 
 from brain.cognitive.security.provenance import Prov
 
@@ -141,12 +141,12 @@ _RE_VPA = re.compile(r"\b[\w.\-]{2,}@[a-zA-Z]{2,15}\b(?!\.[a-zA-Z])")
 _RE_PHONE = re.compile(r"(?<!\d)(?:\+91[\s-]?|0)?[6-9]\d{9}(?!\d)")
 
 
-def scrub_secrets(text: str) -> Tuple[str, Dict[str, int]]:
+def scrub_secrets(text: str) -> tuple[str, dict[str, int]]:
     """
     Irreversible removal of secrets with Luhn/Verhoeff validators to minimize false positives.
     Returns: (scrubbed_text, count_by_tag)
     """
-    counts: Dict[str, int] = {}
+    counts: dict[str, int] = {}
 
     def bump(k: str) -> None:
         counts[k] = counts.get(k, 0) + 1
@@ -180,17 +180,17 @@ def scrub_secrets(text: str) -> Tuple[str, Dict[str, int]]:
 class ContactProfile:
     contact_id: str
     primary_name: str
-    aliases: List[str] = field(default_factory=list)
+    aliases: list[str] = field(default_factory=list)
 
 
 class ContactGazetteer:
     """In-memory gazetteer for rapid (< 2ms) contact alias matching."""
     def __init__(self, similarity_threshold: float = 0.92):
         self.similarity_threshold = similarity_threshold
-        self.profiles: Dict[str, ContactProfile] = {}
-        self._all_alias_lookup: Dict[str, str] = {}
+        self.profiles: dict[str, ContactProfile] = {}
+        self._all_alias_lookup: dict[str, str] = {}
 
-    def register_contact(self, contact_id: str, primary_name: str, aliases: Optional[List[str]] = None) -> None:
+    def register_contact(self, contact_id: str, primary_name: str, aliases: list[str] | None = None) -> None:
         alias_list = aliases or []
         profile = ContactProfile(contact_id=contact_id, primary_name=primary_name, aliases=alias_list)
         self.profiles[contact_id] = profile
@@ -199,13 +199,13 @@ class ContactGazetteer:
             if norm:
                 self._all_alias_lookup[norm] = contact_id
 
-    def match_entity(self, text_token: str) -> Optional[str]:
+    def match_entity(self, text_token: str) -> str | None:
         norm = text_token.strip().lower()
         if not norm or len(norm) < 3:
             return None
         if norm in self._all_alias_lookup:
             return self._all_alias_lookup[norm]
-        best_match: Optional[str] = None
+        best_match: str | None = None
         best_score = 0.0
         for alias, cid in self._all_alias_lookup.items():
             score = jaro_winkler(norm, alias)
@@ -224,19 +224,19 @@ class Pseudonymizer:
     """
     def __init__(
         self,
-        aliases_or_gazetteer: Optional[Union[Dict[str, List[str]], ContactGazetteer]] = None,
+        aliases_or_gazetteer: dict[str, list[str]] | ContactGazetteer | None = None,
         jw_threshold: float = 0.92,
         *,
-        gazetteer: Optional[ContactGazetteer] = None,
+        gazetteer: ContactGazetteer | None = None,
     ):
         source_arg = gazetteer if gazetteer is not None else aliases_or_gazetteer
         self.jw = jw_threshold
-        self.vault: Dict[str, str] = {}
-        self._tok_of: Dict[str, str] = {}
+        self.vault: dict[str, str] = {}
+        self._tok_of: dict[str, str] = {}
 
         if isinstance(source_arg, ContactGazetteer):
             self.gazetteer = source_arg
-            raw_aliases: Dict[str, List[str]] = {}
+            raw_aliases: dict[str, list[str]] = {}
             for cid, prof in source_arg.profiles.items():
                 raw_aliases[cid] = [prof.primary_name] + prof.aliases
             self.aliases = raw_aliases
@@ -294,15 +294,15 @@ class Pseudonymizer:
         return t
 
     def scrub_and_pseudonymize(
-        self, text: str, existing_vault: Optional[Dict[str, str]] = None
-    ) -> Tuple[str, Dict[str, str]]:
+        self, text: str, existing_vault: dict[str, str] | None = None
+    ) -> tuple[str, dict[str, str]]:
         if existing_vault:
             self.vault.update(existing_vault)
         out = self.scrub(text)
         return out, dict(self.vault)
 
     @staticmethod
-    def detokenize(scrubbed_text: str, vault_map: Dict[str, str]) -> str:
+    def detokenize(scrubbed_text: str, vault_map: dict[str, str]) -> str:
         res = scrubbed_text
         for token, original in vault_map.items():
             res = res.replace(token, original)
@@ -317,7 +317,7 @@ class Identity:
     key: str
 
     @staticmethod
-    def make(channel: str, key: str) -> "Identity":
+    def make(channel: str, key: str) -> Identity:
         k = key.strip().lower()
         if re.fullmatch(r"\+?[\d\s\-()]{7,}", k):
             k = "+" + re.sub(r"\D", "", k) if k.startswith("+") else re.sub(r"\D", "", k)
@@ -327,8 +327,8 @@ class Identity:
 class AddressBook:
     """Channel-bound contact directory with cryptographic and verified provenance mappings."""
     def __init__(self) -> None:
-        self._bound: Dict[Tuple[str, str], Tuple[str, bool]] = {}
-        self.aliases: Dict[str, List[str]] = {}
+        self._bound: dict[tuple[str, str], tuple[str, bool]] = {}
+        self.aliases: dict[str, list[str]] = {}
 
     def bind(self, contact_id: str, ident: Identity, verified: bool = True, aliases: Iterable[str] = ()) -> None:
         self._bound[(ident.channel, ident.key)] = (contact_id, verified)
@@ -337,7 +337,7 @@ class AddressBook:
             if a not in self.aliases[contact_id]:
                 self.aliases[contact_id].append(a)
 
-    def contact_for(self, ident: Identity) -> Optional[str]:
+    def contact_for(self, ident: Identity) -> str | None:
         hit = self._bound.get((ident.channel, ident.key))
         return hit[0] if hit else None
 

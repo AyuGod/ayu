@@ -17,8 +17,8 @@ import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Dict, Optional, Sequence
 
 from rich.console import Console
 from rich.table import Table
@@ -52,7 +52,7 @@ ensure_global_shims = sys.modules["dts_launcher"].ensure_global_shims  # noqa: E
 
 console = Console()
 
-SERVICE_COLORS: Dict[str, str] = {
+SERVICE_COLORS: dict[str, str] = {
     "cognitive.jsonl": "bright_cyan",
     "whatsapp-mcp": "green",
     "run_mgc": "magenta",
@@ -61,7 +61,7 @@ SERVICE_COLORS: Dict[str, str] = {
     "ayu-boot": "yellow",
 }
 
-TAB_SERVICE_MAP: Dict[int, str] = {
+TAB_SERVICE_MAP: dict[int, str] = {
     0: "cognitive.jsonl",
     1: "whatsapp-mcp",
     2: "run_mgc",
@@ -70,7 +70,7 @@ TAB_SERVICE_MAP: Dict[int, str] = {
 }
 
 
-def _resolve_log_files(service: Optional[str], tab: Optional[int] = None) -> Dict[str, Path]:
+def _resolve_log_files(service: str | None, tab: int | None = None) -> dict[str, Path]:
     if tab is not None:
         service = TAB_SERVICE_MAP[tab]
     elif service is not None and service.isdigit():
@@ -153,9 +153,9 @@ def _print_log_line(name: str, line: str, color: str) -> None:
 
 
 def cmd_logs(
-    service: Optional[str],
+    service: str | None,
     *,
-    tab: Optional[int] = None,
+    tab: int | None = None,
     lines: int = 30,
     follow: bool = False,
 ) -> int:
@@ -166,7 +166,7 @@ def cmd_logs(
         return 2
 
     # Print initial tail for each selected log
-    offsets: Dict[str, int] = {}
+    offsets: dict[str, int] = {}
     for name, path in log_map.items():
         color = SERVICE_COLORS.get(name, "white")
         if not path.is_file():
@@ -199,7 +199,7 @@ def cmd_logs(
                     if size < prev:
                         prev = 0  # file truncated/rotated
                     if size > prev:
-                        with open(path, "r", encoding="utf-8", errors="ignore") as fp:
+                        with open(path, encoding="utf-8", errors="ignore") as fp:
                             fp.seek(prev)
                             chunk = fp.read()
                             offsets[name] = fp.tell()
@@ -342,7 +342,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     raw_args = list(sys.argv[1:] if argv is None else argv)
 
     # Allow `ayu --tabs` / `ayu --no-wt` etc. directly as launch flags when no subcommand is given

@@ -5,8 +5,9 @@ Stores command outputs, text logs, device registry, and media upload metadata.
 
 import sqlite3
 import threading
-from typing import List, Dict, Any, Optional
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+from typing import Any
+
 try:
     from src.core.config import DB_PATH
 except (ImportError, ModuleNotFoundError):
@@ -30,7 +31,7 @@ def init_db():
     with _lock:
         conn = get_connection()
         cursor = conn.cursor()
-        
+
         # Devices table
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS devices (
@@ -109,11 +110,11 @@ def init_db():
 init_db()
 
 
-def upsert_device(device_info: Dict[str, Any], ip_address: Optional[str] = None):
+def upsert_device(device_info: dict[str, Any], ip_address: str | None = None):
     """Registers or updates device telemetry in SQLite DB."""
     device_id = device_info.get("device_id", "UNKNOWN-DEV")
     status = device_info.get("status", "online")
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     with _lock:
         conn = get_connection()
         cursor = conn.cursor()
@@ -153,7 +154,7 @@ def upsert_device(device_info: Dict[str, Any], ip_address: Optional[str] = None)
 
 def set_device_status(device_id: str, status: str):
     """Sets a device's online/offline status."""
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     with _lock:
         conn = get_connection()
         cursor = conn.cursor()
@@ -173,14 +174,14 @@ def log_command_output(
     category: str,
     status: str,
     output_type: str,
-    output_text: Optional[str] = None,
-    media_path: Optional[str] = None,
-    file_name: Optional[str] = None,
-    file_size_bytes: Optional[int] = None,
-    timestamp: Optional[str] = None
+    output_text: str | None = None,
+    media_path: str | None = None,
+    file_name: str | None = None,
+    file_size_bytes: int | None = None,
+    timestamp: str | None = None
 ):
     """Logs command output and text content to the SQLite database."""
-    ts = timestamp or datetime.now(timezone.utc).isoformat()
+    ts = timestamp or datetime.now(UTC).isoformat()
     with _lock:
         conn = get_connection()
         cursor = conn.cursor()
@@ -213,10 +214,10 @@ def record_media_upload(
     file_name: str,
     file_path: str,
     file_size_bytes: int,
-    timestamp: Optional[str] = None
+    timestamp: str | None = None
 ):
     """Records media metadata into the database."""
-    ts = timestamp or datetime.now(timezone.utc).isoformat()
+    ts = timestamp or datetime.now(UTC).isoformat()
     with _lock:
         conn = get_connection()
         cursor = conn.cursor()
@@ -237,7 +238,7 @@ def record_media_upload(
         conn.close()
 
 
-def record_http_receipt(receipt: Dict[str, Any]):
+def record_http_receipt(receipt: dict[str, Any]):
     """Records HTTP dispatch receipts into the database."""
     with _lock:
         conn = get_connection()
@@ -262,13 +263,13 @@ def record_http_receipt(receipt: Dict[str, Any]):
             receipt.get("elapsed_ms"),
             receipt.get("response_body"),
             receipt.get("error"),
-            receipt.get("timestamp") or datetime.now(timezone.utc).isoformat()
+            receipt.get("timestamp") or datetime.now(UTC).isoformat()
         ))
         conn.commit()
         conn.close()
 
 
-def get_all_devices() -> List[Dict[str, Any]]:
+def get_all_devices() -> list[dict[str, Any]]:
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM devices ORDER BY last_seen DESC")
@@ -277,7 +278,7 @@ def get_all_devices() -> List[Dict[str, Any]]:
     return [dict(row) for row in rows]
 
 
-def get_device_logs(device_id: str, limit: int = 100) -> List[Dict[str, Any]]:
+def get_device_logs(device_id: str, limit: int = 100) -> list[dict[str, Any]]:
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute(
@@ -289,7 +290,7 @@ def get_device_logs(device_id: str, limit: int = 100) -> List[Dict[str, Any]]:
     return [dict(row) for row in rows]
 
 
-def get_device_media(device_id: str, limit: int = 100) -> List[Dict[str, Any]]:
+def get_device_media(device_id: str, limit: int = 100) -> list[dict[str, Any]]:
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute(
@@ -301,7 +302,7 @@ def get_device_media(device_id: str, limit: int = 100) -> List[Dict[str, Any]]:
     return [dict(row) for row in rows]
 
 
-def get_recent_http_history(limit: int = 50) -> List[Dict[str, Any]]:
+def get_recent_http_history(limit: int = 50) -> list[dict[str, Any]]:
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute("SELECT * FROM http_history ORDER BY timestamp DESC LIMIT ?", (limit,))
@@ -310,7 +311,7 @@ def get_recent_http_history(limit: int = 50) -> List[Dict[str, Any]]:
     return [dict(row) for row in rows]
 
 
-def get_device_latest_outputs(device_id: str) -> Dict[str, Any]:
+def get_device_latest_outputs(device_id: str) -> dict[str, Any]:
     """Retrieves the most recent command output for each command executed on this device."""
     conn = get_connection()
     cursor = conn.cursor()

@@ -11,7 +11,7 @@ import os
 import re
 from collections import deque
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, Set
+from typing import Any
 
 from helpers.ai.context import get_runtime_context
 
@@ -50,7 +50,7 @@ def scan_directory(
     include_venv: bool = False,
     only_dirs: bool = False,
     only_files: bool = False,
-) -> Tuple[List[Dict[str, Any]], bool]:
+) -> tuple[list[dict[str, Any]], bool]:
     """
     Traverses a directory tree using Breadth-First Search (BFS) and os.scandir.
     Breadth-First ensures shallow, top-level directories and files are found first.
@@ -77,8 +77,8 @@ def scan_directory(
             return fnmatch.fnmatch(name, norm_pattern) or (bool(cleaned_query) and fnmatch.fnmatch(name, cleaned_query))
         return any(p in name for p in target_patterns if p)
 
-    exact_matches: List[Dict[str, Any]] = []
-    partial_matches: List[Dict[str, Any]] = []
+    exact_matches: list[dict[str, Any]] = []
+    partial_matches: list[dict[str, Any]] = []
     queue = deque([(Path(root), 0)])
     truncated = False
 
@@ -151,19 +151,19 @@ def scan_directory(
 LAST_LOCATED_TARGET: str = ""
 
 # Dynamic conversational stopwords across English and Hinglish (used ONLY for lexical candidate scoring)
-_CONVERSATIONAL_STOPWORDS: Set[str] = {
+_CONVERSATIONAL_STOPWORDS: set[str] = {
     "check", "find", "search", "locate", "look", "for", "the", "a", "an", "this",
     "that", "in", "on", "at", "within", "from", "into", "to", "my", "me", "is",
     "are", "where", "what", "which", "can", "you", "please", "drive", "disk",
     "folder", "directory", "dir", "file", "files", "item", "all", "only", "single",
     "workspace", "path", "it", "there", "not", "no", "yes", "do", "does", "did",
     "dhundo", "dhoondho", "dekho", "dekh", "karo", "hai", "hain", "kahan", "kidhar",
-    "kya", "mere", "meri", "mera", "pe", "par", "me", "mein", "se", "wo", "woh",
+    "kya", "mere", "meri", "mera", "pe", "par", "mein", "se", "wo", "woh",
     "ye", "yeh", "wahan", "yahan", "wala", "wali", "wale",
 }
 
 
-def get_available_system_drives() -> List[str]:
+def get_available_system_drives() -> list[str]:
     """Dynamically probes all mounted physical and logical drives on the host OS."""
     drives = []
     for d in range(65, 91):
@@ -176,9 +176,9 @@ def get_available_system_drives() -> List[str]:
 
 def _dynamic_extract_drive_and_scope(
     text: str,
-    workspace_root: Optional[str] = None,
-    available_drives: Optional[List[str]] = None,
-) -> Tuple[Optional[str], str]:
+    workspace_root: str | None = None,
+    available_drives: list[str] | None = None,
+) -> tuple[str | None, str]:
     """
     Dynamically identifies if any mounted OS drive or workspace root is referenced.
     Returns (detected_drive_root, cleaned_text_without_drive).
@@ -209,7 +209,7 @@ def _dynamic_extract_drive_and_scope(
     return None, text
 
 
-def _dynamic_extract_candidates(text: str) -> List[Dict[str, Any]]:
+def _dynamic_extract_candidates(text: str) -> list[dict[str, Any]]:
     """
     Extracts potential entity candidates from natural language text using lexical features:
     - Quoted names ('a.bat', "ayu")
@@ -252,9 +252,9 @@ def _dynamic_extract_candidates(text: str) -> List[Dict[str, Any]]:
 
 def _dynamic_ground_candidate_on_filesystem(
     candidate: str,
-    search_root: Optional[str] = None,
-    workspace_root: Optional[str] = None,
-) -> Optional[Dict[str, Any]]:
+    search_root: str | None = None,
+    workspace_root: str | None = None,
+) -> dict[str, Any] | None:
     """
     Tests candidate against the live filesystem (search root and workspace root)
     using fast shallow inspection (<5ms). Returns match metadata if physically verified on disk.
@@ -303,11 +303,11 @@ def _dynamic_ground_candidate_on_filesystem(
 
 def parse_locator_query(
     query: str,
-    workspace_root: Optional[str] = None,
-    search_root: Optional[str] = None,
-    context: Optional[Dict[str, Any]] = None,
-    last_target: Optional[str] = None,
-) -> Dict[str, Any]:
+    workspace_root: str | None = None,
+    search_root: str | None = None,
+    context: dict[str, Any] | None = None,
+    last_target: str | None = None,
+) -> dict[str, Any]:
     """
     100% Dynamic File Locator Query Parser:
     - Tier 1: Dynamic Drive & Live Partition Scope Detection (<1ms)
@@ -382,12 +382,12 @@ def parse_locator_query(
 
 def locate_file_hierarchy(
     query: str,
-    workspace_root: Optional[str] = None,
+    workspace_root: str | None = None,
     search_user_folders: bool = True,
-    search_root: Optional[str] = None,
+    search_root: str | None = None,
     search_drive_fallback: bool = True,
     max_results: int = 10,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     r"""
     Hierarchical ultra-fast native file and directory locator:
     Stage 0: Explicit Search Root or Detected Drive (<25ms)
@@ -488,7 +488,7 @@ def locate_file_hierarchy(
         }
 
     # Stage 2: User Directories (Desktop, Downloads, Documents)
-    user_matches: List[Dict[str, Any]] = []
+    user_matches: list[dict[str, Any]] = []
     user_trunc = False
     if search_user_folders:
         for folder_key in ("desktop", "downloads", "documents"):

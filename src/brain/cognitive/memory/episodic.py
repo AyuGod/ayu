@@ -20,13 +20,16 @@ import math
 import re
 import sqlite3
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any
 
 import numpy as np
 
 from brain.cognitive.memory.embedder import (
     HashingEmbedder as HashingEmbedder,
+)
+from brain.cognitive.memory.embedder import (
     create_embedder,
 )
 from brain.cognitive.memory.schema import init_database
@@ -89,7 +92,7 @@ class HotIndex:
         s_max_s: float = 720 * H,
         tau0_s: float = 72 * H,
     ):
-        self.items: Dict[int, HotItem] = {}
+        self.items: dict[int, HotItem] = {}
         self.max_items = max_items
         self.eps = eps_evict
         self.max_pinned = max_pinned
@@ -104,7 +107,7 @@ class HotIndex:
         I = clamp(importance, 0.0, 1.0)
         self.items[rid] = HotItem(rid, unit(vec.astype(np.float32)), I, self.tau0 * (1 + 3 * I), now, pinned)
 
-    def touch(self, rid: int, now: float, vec: Optional[np.ndarray] = None, importance: float = 0.5) -> None:
+    def touch(self, rid: int, now: float, vec: np.ndarray | None = None, importance: float = 0.5) -> None:
         it = self.items.get(rid)
         if it is None:
             if vec is not None:
@@ -114,7 +117,7 @@ class HotIndex:
         it.stability_s = min(self.s_max, it.stability_s * (1 + self.eta * (1 - r)))
         it.last_access = now
 
-    def evict(self, now: float) -> List[int]:
+    def evict(self, now: float) -> list[int]:
         gone = [rid for rid, it in self.items.items() if not it.pinned and self.retention(it, now) < self.eps]
         for rid in gone:
             del self.items[rid]
@@ -139,7 +142,7 @@ class HotIndex:
 
         return gone
 
-    def query(self, vec: np.ndarray, k: int = 5) -> List[Tuple[int, float]]:
+    def query(self, vec: np.ndarray, k: int = 5) -> list[tuple[int, float]]:
         if not self.items:
             return []
         rids = list(self.items)
@@ -161,8 +164,8 @@ class ColdArchive:
     """
     def __init__(
         self,
-        con: Optional[sqlite3.Connection] = None,
-        embedder: Optional[Any] = None,
+        con: sqlite3.Connection | None = None,
+        embedder: Any | None = None,
     ):
         self.con = con or init_database()
         self.emb = embedder if embedder is not None else create_embedder()
@@ -189,10 +192,10 @@ class ColdArchive:
         salience: float = 0.0,
         importance: float = 0.5,
         sensitivity: float = 0.0,
-        vec: Optional[np.ndarray] = None,
+        vec: np.ndarray | None = None,
         pinned: bool = False,
-        pin_reason: Optional[str] = None,
-    ) -> Optional[int]:
+        pin_reason: str | None = None,
+    ) -> int | None:
         key = self.dedupe_key(source, thread_id, ts, content)
         if self.has(key):
             return None
@@ -237,11 +240,11 @@ class ColdArchive:
         self,
         query: str,
         k: int = 5,
-        since: Optional[float] = None,
-        until: Optional[float] = None,
-        actor: Optional[str] = None,
+        since: float | None = None,
+        until: float | None = None,
+        actor: str | None = None,
         rrf_k: int = 60,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """Score-aware RRF search fusing BM25 (FTS5) and INT8 vector cosine."""
         where, args = ["1=1"], []
         if since is not None:
@@ -256,10 +259,10 @@ class ColdArchive:
 
         w = " AND ".join(where)
         toks = [t for t in re.findall(r"\w+", norm(query)) if len(t) >= 2]
-        fts_rank: List[int] = []
+        fts_rank: list[int] = []
         w_fts = 1.0
 
-        fts_specificity: Dict[int, float] = {}
+        fts_specificity: dict[int, float] = {}
         if toks:
             q = " OR ".join('"%s"' % t.replace('"', "") for t in toks)
             rows = self.con.execute(
@@ -293,7 +296,7 @@ class ColdArchive:
             f"SELECT e.rid, m.vec_int8 FROM embeddings m JOIN events e ON e.rid=m.rid WHERE m.dim=? AND {w}",
             [int(len(qv))] + args,
         ).fetchall()
-        vec_rank: List[int] = []
+        vec_rank: list[int] = []
 
         if rows:
             mat = np.stack([np.frombuffer(b, np.int8) for _, b in rows]).astype(np.float32) / 127.0
@@ -301,7 +304,7 @@ class ColdArchive:
             order = np.argsort(-sims)[:200]
             vec_rank = [rows[i][0] for i in order]
 
-        score: Dict[int, float] = dict(fts_specificity)
+        score: dict[int, float] = dict(fts_specificity)
         for ranks, wt in ((fts_rank, w_fts), (vec_rank, 1.0)):
             for i, rid in enumerate(ranks):
                 score[rid] = score.get(rid, 0.0) + wt / (rrf_k + i + 1)
@@ -328,7 +331,7 @@ class ColdArchive:
                 )
         return out
 
-    def get_vec(self, rid: int) -> Optional[np.ndarray]:
+    def get_vec(self, rid: int) -> np.ndarray | None:
         r = self.con.execute("SELECT vec_int8 FROM embeddings WHERE rid=?", (rid,)).fetchone()
         return dequantize(r[0]) if r else None
 
@@ -378,10 +381,10 @@ class ColdArchive:
     def erase(
         self,
         now: float,
-        actor: Optional[str] = None,
-        thread_id: Optional[str] = None,
-        source: Optional[str] = None,
-        before_ts: Optional[float] = None,
+        actor: str | None = None,
+        thread_id: str | None = None,
+        source: str | None = None,
+        before_ts: float | None = None,
         note: str = "",
     ) -> int:
         """Cascading erasure across FTS, vectors, and fact lineage (P-21)."""
@@ -455,16 +458,16 @@ class EpisodicRecord:
     stability_hours: float = 72.0
     access_count: int = 0
     last_access: float = field(default_factory=time.time)
-    pad_affect: Tuple[float, float, float] = (0.0, 0.0, 0.0)
-    linked_fact_id: Optional[str] = None
+    pad_affect: tuple[float, float, float] = (0.0, 0.0, 0.0)
+    linked_fact_id: str | None = None
     archived: bool = False
     provenance: Provenance = Provenance.EXTERNAL_UNTRUSTED
     in_hot_index: bool = True
     pinned: bool = False
-    pin_reason: Optional[str] = None
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    pin_reason: str | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
 
-    def current_retention(self, now: Optional[float] = None) -> float:
+    def current_retention(self, now: float | None = None) -> float:
         curr_time = now if now is not None else time.time()
         dt_hours = max(0.0, (curr_time - self.last_access) / 3600.0)
         decay = math.exp(-dt_hours / max(0.1, self.stability_hours))
@@ -479,7 +482,7 @@ class EpisodicMemoryManager:
         alpha_recon: float = 0.35,
         forget_threshold: float = 0.02,
         initial_stability_hours: float = 72.0,
-        embedder: Optional[Any] = None,
+        embedder: Any | None = None,
     ):
         self.conn = conn
         self.cold = ColdArchive(con=conn, embedder=embedder)
@@ -487,18 +490,18 @@ class EpisodicMemoryManager:
         self.alpha_recon = alpha_recon
         self.forget_threshold = forget_threshold
         self.init_stability_h = initial_stability_hours
-        self._cache: Dict[str, EpisodicRecord] = {}
-        self._id_to_rid: Dict[str, int] = {}
+        self._cache: dict[str, EpisodicRecord] = {}
+        self._id_to_rid: dict[str, int] = {}
 
-    def search_fts(self, query: str, limit: int = 20) -> List[Dict[str, Any]]:
+    def search_fts(self, query: str, limit: int = 20) -> list[dict[str, Any]]:
         return self.cold.search(query, k=limit)
 
     def search_similar(
         self,
         query_vector: np.ndarray,
         top_k: int = 20,
-        now: Optional[float] = None,
-    ) -> List[Tuple[EpisodicRecord, float]]:
+        now: float | None = None,
+    ) -> list[tuple[EpisodicRecord, float]]:
         """
         Retrieves top-K similar episodic memories from the HotIndex,
         rehydrating them into full EpisodicRecord objects.
@@ -508,7 +511,7 @@ class EpisodicMemoryManager:
         if not hot_matches:
             return []
 
-        results: List[Tuple[EpisodicRecord, float]] = []
+        results: list[tuple[EpisodicRecord, float]] = []
         for rid, sim in hot_matches:
             if str(rid) in self._cache:
                 rec = self._cache[str(rid)]
@@ -597,11 +600,11 @@ class EpisodicMemoryManager:
         source: str,
         actor: str,
         content: str,
-        vector: Optional[np.ndarray],
+        vector: np.ndarray | None,
         salience: float,
-        provenance: Union[int, Provenance] = 0,
+        provenance: int | Provenance = 0,
         sensitivity: float = 0.0,
-        now: Optional[float] = None,
+        now: float | None = None,
         thread_id: str = "",
     ) -> EpisodicRecord:
         curr = now if now is not None else time.time()
@@ -648,7 +651,7 @@ class EpisodicMemoryManager:
             self._cache[str(rid)] = rec
         return rec
 
-    def run_hot_index_eviction(self, now: Optional[float] = None) -> int:
+    def run_hot_index_eviction(self, now: float | None = None) -> int:
         curr = now if now is not None else time.time()
         evicted_set = set(self.hot.evict(curr))
         for rec in list(self._cache.values()):
@@ -667,13 +670,13 @@ class EpisodicMemoryManager:
 
     prune_active_forgetting = run_hot_index_eviction
 
-    def reconsolidate(self, record_id: str, now: Optional[float] = None) -> Optional[EpisodicRecord]:
+    def reconsolidate(self, record_id: str, now: float | None = None) -> EpisodicRecord | None:
         """
         Reactivates and strengthens an episodic memory upon retrieval/working-prompt injection.
         Supports both string event IDs (e.g. 'ep_deploy') and numeric row IDs.
         """
         curr = now if now is not None else time.time()
-        rid: Optional[int] = None
+        rid: int | None = None
         if record_id.isdigit():
             rid = int(record_id)
         elif record_id in self._id_to_rid:

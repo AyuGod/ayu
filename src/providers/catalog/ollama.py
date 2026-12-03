@@ -8,8 +8,6 @@ Default URL: http://localhost:11434/v1
 
 from __future__ import annotations
 
-from typing import List, Optional
-
 from providers.base import OpenAICompatibleProvider, read_env_var
 
 
@@ -18,9 +16,9 @@ class OllamaProvider(OpenAICompatibleProvider):
 
     def __init__(
         self,
-        base_url: Optional[str] = None,
-        default_models: Optional[List[str]] = None,
-        escalation_models: Optional[List[str]] = None,
+        base_url: str | None = None,
+        default_models: list[str] | None = None,
+        escalation_models: list[str] | None = None,
     ) -> None:
         url = base_url or read_env_var("OLLAMA_BASE_URL", "http://localhost:11434/v1")
         models = default_models or [

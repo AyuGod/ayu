@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import io
 import struct
-from typing import Iterator, Union, Sequence
 import wave
+from collections.abc import Iterator, Sequence
+
 import numpy as np
 
 MIC_RATE = 16_000
@@ -35,7 +36,7 @@ def convert_pcm16_to_float32(pcm: bytes) -> np.ndarray:
     return raw_samples.astype(np.float32) * (1.0 / _FLOAT32_NORM)
 
 
-def convert_float32_to_pcm16(samples: Union[np.ndarray, Sequence[float]]) -> bytes:
+def convert_float32_to_pcm16(samples: np.ndarray | Sequence[float]) -> bytes:
     """Convert normalized float samples in range [-1.0, 1.0] to 16-bit signed little-endian PCM bytes."""
     data = np.asarray(samples, dtype=np.float32)
     if data.size == 0:

@@ -18,8 +18,9 @@ import shutil
 import subprocess
 import sys
 import urllib.request
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any
 
 if __package__ in (None, ""):
     _here = Path(__file__).resolve().parent
@@ -27,19 +28,21 @@ if __package__ in (None, ""):
     for _p in (str(_here), str(_src)):
         if _p not in sys.path:
             sys.path.insert(0, _p)
-    from core.config import MODELS_DIR, PROJECT_ROOT
-    from core.daemon_manager import ProcessManager
     from global_shim import ensure_global_shims
     from wt_tabs import WindowLauncher
+
+    from core.config import MODELS_DIR, PROJECT_ROOT
+    from core.daemon_manager import ProcessManager
 else:
     from core.config import MODELS_DIR, PROJECT_ROOT
     from core.daemon_manager import ProcessManager
+
     from .global_shim import ensure_global_shims
     from .wt_tabs import WindowLauncher
 
 DEFAULT_SERVICES: tuple[str, ...] = ("whatsapp-mcp", "run_mgc", "instagram-mcp", "pc-monitor")
 
-_ACTIVE_MANAGER: Optional[ProcessManager] = None
+_ACTIVE_MANAGER: ProcessManager | None = None
 
 
 def shutdown_headless_services() -> None:
@@ -122,7 +125,7 @@ def bootstrap_dts_services(
 
 # ── First-Run Onboarding, .env Initialization & Local Model Bootstrap ────────
 
-_MEDIAPIPE_URLS: Dict[str, str] = {
+_MEDIAPIPE_URLS: dict[str, str] = {
     "mediapipe/face_landmarker.task": (
         "https://storage.googleapis.com/mediapipe-models/"
         "face_landmarker/face_landmarker/float16/latest/face_landmarker.task"
@@ -133,7 +136,7 @@ _MEDIAPIPE_URLS: Dict[str, str] = {
     ),
 }
 
-_HF_SINGLE_FILE_MODELS: Dict[str, tuple[str, str]] = {
+_HF_SINGLE_FILE_MODELS: dict[str, tuple[str, str]] = {
     "silero_vad.onnx": ("onnx-community/silero-vad", "onnx/model.onnx"),
     "voxceleb_CAM2B_LM.onnx": ("Wespeaker/wespeaker-voxceleb-campplus-LM", "voxceleb_CAM++_LM.onnx"),
 }
@@ -141,7 +144,7 @@ _HF_SINGLE_FILE_MODELS: Dict[str, tuple[str, str]] = {
 _EMBEDDER_REPO_ID = "intfloat/multilingual-e5-small"
 
 
-def ensure_env_initialized(project_root: Optional[Path] = None) -> Dict[str, Any]:
+def ensure_env_initialized(project_root: Path | None = None) -> dict[str, Any]:
     """Ensure `.env` exists (copying `.env.example` if needed) and check LLM keys."""
     root = Path(project_root or PROJECT_ROOT)
     env_file = root / ".env"
@@ -156,7 +159,7 @@ def ensure_env_initialized(project_root: Optional[Path] = None) -> Dict[str, Any
 
     frontend_key = bool(read_env_var("GEMINI_API_KEY_MAIN", "").strip())
 
-    configured_providers: List[str] = []
+    configured_providers: list[str] = []
     try:
         from providers.catalog import get_catalog_provider, list_catalog_provider_names
 
@@ -193,18 +196,18 @@ def _download_hf_single_file(repo_id: str, filename: str, dest_path: Path) -> No
 
 def ensure_all_models(
     *,
-    models_dir: Optional[Path] = None,
+    models_dir: Path | None = None,
     download: bool = True,
     quiet: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Verify (and optionally download) all required local AI models under `.config/models/`."""
     mdir = Path(models_dir or MODELS_DIR)
     mdir.mkdir(parents=True, exist_ok=True)
 
-    present: List[str] = []
-    downloaded: List[str] = []
-    missing: List[str] = []
-    errors: Dict[str, str] = {}
+    present: list[str] = []
+    downloaded: list[str] = []
+    missing: list[str] = []
+    errors: dict[str, str] = {}
 
     def _log(msg: str) -> None:
         if not quiet:
@@ -275,7 +278,7 @@ def ensure_all_models(
     }
 
 
-def has_enrolled_voiceprint(project_root: Optional[Path] = None) -> bool:
+def has_enrolled_voiceprint(project_root: Path | None = None) -> bool:
     """Return True if at least one `.npz` speaker voiceprint exists."""
     root = project_root or PROJECT_ROOT
     vp_dir = root / "src" / "speech" / "filters" / ".voiceprints"
@@ -286,10 +289,10 @@ def has_enrolled_voiceprint(project_root: Optional[Path] = None) -> bool:
 
 def ensure_voice_enrolled(
     *,
-    project_root: Optional[Path] = None,
+    project_root: Path | None = None,
     launch_gui: bool = True,
     quiet: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Launch `src/speech/filters/enroll_gui.py` when no voiceprint is enrolled yet."""
     root = project_root or PROJECT_ROOT
     if has_enrolled_voiceprint(root):
@@ -323,12 +326,12 @@ def ensure_voice_enrolled(
 
 def run_onboarding_preflight(
     *,
-    project_root: Optional[Path] = None,
+    project_root: Path | None = None,
     download_models: bool = True,
     check_only: bool = False,
     enroll_voice: bool = True,
     quiet: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Run first-time `.env` initialization, model verification/download, and user guidance."""
     env_info = ensure_env_initialized(project_root)
     model_info = ensure_all_models(download=(download_models and not check_only), quiet=quiet)

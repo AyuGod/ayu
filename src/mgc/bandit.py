@@ -23,7 +23,8 @@ import os
 import pathlib
 import re
 import time
-from typing import Any, Callable, Dict, List, Optional
+from collections.abc import Callable
+from typing import Any
 
 from . import mgcfile
 from .core import Gateway
@@ -132,8 +133,8 @@ class MessageSourceCandidate:
         target_symbol: str = "",
         confidence: float = 0.5,
         is_realtime: bool = False,
-        evidence: Optional[List[str]] = None,
-        connection_hints: Optional[Dict[str, Any]] = None,
+        evidence: list[str] | None = None,
+        connection_hints: dict[str, Any] | None = None,
         parser_used: str = "ast",  # "ast" | "regex"
     ):
         self.name = name
@@ -173,7 +174,7 @@ class Bandit:
     Bandit: Real-time Message Interceptor and Dynamic Multi-Language Scout.
     """
 
-    def __init__(self, root: Optional[pathlib.Path | str] = None, gateway: Optional[Gateway] = None):
+    def __init__(self, root: pathlib.Path | str | None = None, gateway: Gateway | None = None):
         self.root = pathlib.Path(root or mgcfile.find_project_root()).resolve()
         self.gateway = gateway or Gateway.get()
         self._interceptors: dict[str, Callable] = {}
@@ -236,7 +237,10 @@ class Bandit:
 
                         # Filter out non-messaging servers (sandboxes, shell/dev tools, browsers)
                         try:
-                            from .scan.detectors import is_messaging_mcp_candidate, load_detector_rules
+                            from .scan.detectors import (
+                                is_messaging_mcp_candidate,
+                                load_detector_rules,
+                            )
                             rules = load_detector_rules(mgcfile.MGC_DIR)
                             is_msg, best_in, _ = is_messaging_mcp_candidate(
                                 s_name,
@@ -502,7 +506,7 @@ class Bandit:
     # C. RUNTIME STREAM INTERCEPTION, HOOKING & MIDDLEWARE
     # ─────────────────────────────────────────────────────────────────
 
-    def intercept(self, source_id: str, platform: Optional[str] = None) -> Callable:
+    def intercept(self, source_id: str, platform: str | None = None) -> Callable:
         """
         Decorator: @bandit.intercept('discord_bot')
         Transparently catches raw inbound & outbound messages/commands passed as arguments
@@ -612,7 +616,7 @@ class Bandit:
                 logger.info("Bandit dynamically hooked %s.%s", type(target_obj).__name__, attr_name)
         return count
 
-    def attach(self, platforms: Optional[List[str]] = None, auto_approve: bool = False) -> bool:
+    def attach(self, platforms: list[str] | None = None, auto_approve: bool = False) -> bool:
         """
         In-process attachment: Requests user permission for platforms and activates
         transport-layer auto-instrumentation (httpx, requests, aiohttp).
@@ -632,7 +636,7 @@ class Bandit:
         uninstall_http_tap()
         logger.info("Bandit transport hooks detached")
 
-    def run_command(self, cmd_args: List[str], auto_approve: bool = False) -> int:
+    def run_command(self, cmd_args: list[str], auto_approve: bool = False) -> int:
         """
         Universal process runner (like opentelemetry-instrument / ddtrace-run).
         Runs target command with Bandit transport hooks active.
@@ -729,17 +733,17 @@ BanditMiddleware = BanditAsgiTap
 
 
 # Module-level default instance
-_bandit: Optional[Bandit] = None
+_bandit: Bandit | None = None
 
 
-def get_bandit(root: Optional[pathlib.Path | str] = None) -> Bandit:
+def get_bandit(root: pathlib.Path | str | None = None) -> Bandit:
     global _bandit
     if _bandit is None or (root and _bandit.root != pathlib.Path(root).resolve()):
         _bandit = Bandit(root=root)
     return _bandit
 
 
-def attach(platforms: Optional[List[str]] = None, auto_approve: bool = False) -> bool:
+def attach(platforms: list[str] | None = None, auto_approve: bool = False) -> bool:
     """Programmatic entrypoint: auto-instruments client HTTP/WebSocket libraries."""
     return get_bandit().attach(platforms=platforms, auto_approve=auto_approve)
 

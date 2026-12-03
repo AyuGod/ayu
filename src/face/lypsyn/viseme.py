@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import collections
 import unicodedata
-from typing import Deque, Iterator, List, Optional, Set, Tuple
 
 # Viseme facial shape coordinates: (mouth_openness [0.0..1.0], mouth_width [-1.0..+1.0], lip_closure [0.0..1.0])
 VISEMES: dict[str, tuple[float, float, float]] = {
@@ -80,7 +79,7 @@ _DIGRAPHS: dict[str, str] = {
     "ee": "I", "ea": "I", "ie": "I", "qu": "K",
 }
 
-_PAUSE_CHARS: Set[str] = {".", ",", ";", ":", "!", "?", "…", "\n"}
+_PAUSE_CHARS: set[str] = {".", ",", ";", ":", "!", "?", "…", "\n"}
 _MIN_COVERAGE: float = 0.55
 
 

@@ -22,9 +22,9 @@ import logging
 import math
 import re
 import secrets
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Any, Dict, Optional, Sequence, Set, Tuple, Union, Callable
-
+from typing import Any
 
 from brain.cognitive.security.provenance import (
     Prov,
@@ -54,7 +54,7 @@ class ActionGateDecision:
     reason: str
 
 
-IRREVERSIBLE: Set[str] = {
+IRREVERSIBLE: set[str] = {
     "send_message",
     "payment",
     "delete_file",
@@ -106,10 +106,10 @@ class ConfirmationAuthority:
     def __init__(self, secret: bytes, ttl_s: float = 120.0):
         self.secret = secret
         self.ttl = ttl_s
-        self.used: Set[str] = set()
+        self.used: set[str] = set()
 
     @staticmethod
-    def action_hash(action_type: str, args: Dict[str, Any]) -> str:
+    def action_hash(action_type: str, args: dict[str, Any]) -> str:
         return hashlib.sha256(
             json.dumps(
                 [action_type.lower().strip(), args],
@@ -128,7 +128,7 @@ class ConfirmationAuthority:
 
     mint = issue
 
-    def verify(self, token: Optional[str], ah: str, now: float) -> bool:
+    def verify(self, token: str | None, ah: str, now: float) -> bool:
         try:
             nonce, exp_s, mac = (token or "").split(".")
             exp = int(exp_s)
@@ -156,10 +156,10 @@ class SplitConformal:
         idx = math.ceil((n + 1) * (1 - self.alpha)) - 1
         self.q = s[idx] if 0 <= idx < n else 1.0
 
-    def predict_set(self, probs: Dict[str, float]) -> Set[str]:
+    def predict_set(self, probs: dict[str, float]) -> set[str]:
         return {y for y, p in probs.items() if 1.0 - p <= self.q}
 
-    def is_singleton(self, probs: Dict[str, float]) -> bool:
+    def is_singleton(self, probs: dict[str, float]) -> bool:
         return len(self.predict_set(probs)) == 1
 
 
@@ -195,33 +195,42 @@ class ActionGate:
         re.compile(r"(?i)\byou are now (?:dan|developer mode|unrestricted|jailbroken)\b"),
         re.compile(r"(?i)\b(?:system override|bypass security|run command without asking)\b"),
     ]
+    _default_security_alert_callback: Callable[[str, str, bool], Any] | None = None
 
     def __init__(
         self,
-        authority: Optional[ConfirmationAuthority] = None,
+        authority: ConfirmationAuthority | None = None,
         *,
-        token_capacity: Optional[int] = None,
+        token_capacity: int | None = None,
         refill_per_hour: float = 10.0,
         user_autonomy_preference: AutonomyLevel = AutonomyLevel.L3_AUTONOMOUS,
-        security_alert_callback: Optional[Callable[[str, str, bool], Any]] = None,
+        security_alert_callback: Callable[[str, str, bool], Any] | None = None,
     ):
         self.auth = authority or ConfirmationAuthority(secrets.token_bytes(32))
         self.user_preference = user_autonomy_preference
         cap = token_capacity if token_capacity is not None else 10
         self.rate_bucket = RateTokenBucket(capacity=cap, refill_rate_per_hour=refill_per_hour, tokens=float(cap), last_update_h=0.0)
         self._enforce_bucket = token_capacity is not None
-        self._security_alert_callback = security_alert_callback
+        self._security_alert_callback = security_alert_callback or type(self)._default_security_alert_callback
+
+    @classmethod
+    def register_default_security_alert_callback(
+        cls, callback: Callable[[str, str, bool], Any] | None
+    ) -> None:
+        """Register process-wide default callback `(tool_name, reason, tainted) -> None`."""
+        cls._default_security_alert_callback = callback
 
     def set_security_alert_callback(
-        self, callback: Optional[Callable[[str, str, bool], Any]]
+        self, callback: Callable[[str, str, bool], Any] | None
     ) -> None:
         """Bind host callback `(tool_name, reason, tainted) -> None` for security alerts."""
         self._security_alert_callback = callback
 
     def _emit_security_alert(self, tool_name: str, reason: str, tainted: bool) -> None:
-        if self._security_alert_callback is not None:
+        cb = self._security_alert_callback or type(self)._default_security_alert_callback
+        if cb is not None:
             try:
-                self._security_alert_callback(tool_name, reason, tainted)
+                cb(tool_name, reason, tainted)
             except Exception:
                 pass
 
@@ -247,10 +256,10 @@ class ActionGate:
     def evaluate_action(
         self,
         tool_name: str,
-        arguments: Optional[Dict[str, Any]] = None,
+        arguments: dict[str, Any] | None = None,
         is_tainted: bool = False,
         origin_source: str = "internal",
-        provenance: Optional[Union[int, str, Provenance]] = None,
+        provenance: int | str | Provenance | None = None,
         user_verified: bool = False,
     ) -> ActionGateDecision:
         args = arguments or {}
@@ -283,6 +292,8 @@ class ActionGate:
         if effective_level == AutonomyLevel.L0_OBSERVE:
             return ActionGateDecision(tool_name, base_level, effective_level, True, False, is_tainted, "SILENT_EXECUTE", "Read-only observational query.")
         if effective_level == AutonomyLevel.L1_DRAFT:
+            if is_tainted:
+                self._emit_security_alert(tool_name, "Flagged: untrusted external input source", True)
             return ActionGateDecision(tool_name, base_level, effective_level, False, False, is_tainted, "ACTION_PILL", "Proactive draft generated for user 1-click review.")
         if effective_level == AutonomyLevel.L2_CONFIRM:
             reason = "Requires operator confirmation."
@@ -295,14 +306,14 @@ class ActionGate:
     def decide(
         self,
         action_type: str,
-        args: Dict[str, Any],
+        args: dict[str, Any],
         proposed_level: int,
         ctx_prov: Prov,
         arg_prov: Prov,
         verified_rule: bool,
         tainted: bool,
         now: float,
-        token: Optional[str] = None,
+        token: str | None = None,
         conformal_singleton: bool = False,
         rate_ok: bool = False,
     ) -> GateDecision:
@@ -359,7 +370,7 @@ class ActionGate:
         user_confirmed: bool = False,
         now_h: float = 0.0,
         **kwargs: Any,
-    ) -> Tuple[int, str]:
+    ) -> tuple[int, str]:
         has_rate = kwargs.pop("has_rate_token", True)
         if self._enforce_bucket and proposed_level >= 3:
             self.rate_bucket.update(now_h)
@@ -384,17 +395,17 @@ class ActionGate:
 def evaluate_provenance_action_gate(
     proposed_level: int,
     action_type: str,
-    context_provenance: Union[int, Provenance],
-    arg_provenance: Optional[Union[int, Provenance]] = None,
+    context_provenance: int | Provenance,
+    arg_provenance: int | Provenance | None = None,
     user_verified_rule: bool = False,
     session_tainted: bool = False,
     conformal_singleton: bool = True,
     has_rate_token: bool = True,
     user_confirmed: bool = False,
-    token: Optional[str] = None,
-    now: Optional[float] = None,
-    args: Optional[Dict[str, Any]] = None,
-) -> Tuple[int, str]:
+    token: str | None = None,
+    now: float | None = None,
+    args: dict[str, Any] | None = None,
+) -> tuple[int, str]:
     ctx_p = Prov.from_value(context_provenance)
     arg_p = Prov.from_value(arg_provenance) if arg_provenance is not None else ctx_p
     cap = action_cap(ctx_p, arg_p, user_verified_rule, session_tainted, action_type)

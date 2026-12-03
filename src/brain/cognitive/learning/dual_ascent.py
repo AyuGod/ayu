@@ -18,8 +18,7 @@ import collections
 import logging
 import time
 from dataclasses import dataclass
-from typing import Any, Deque, Dict, Optional
-
+from typing import Any
 
 from brain.cognitive.core.knobs import CompiledParams, Params, compile_knobs
 from brain.cognitive.utils import clamp as _clamp
@@ -36,7 +35,7 @@ class DualController:
 
     def __init__(
         self,
-        p: Optional[CompiledParams | Params] = None,
+        p: CompiledParams | Params | None = None,
         eta: float = 0.005,
         lam_max: float = 0.15,
         rho: float = 0.05,
@@ -117,14 +116,14 @@ class DualAscentCalibrator:
         self.theta_max = theta_max
         self.target_annoy = target_annoyance_rate
         self.target_miss = target_miss_rate
-        self.observations: Deque[FeedbackObservation] = collections.deque(maxlen=window_size)
+        self.observations: collections.deque[FeedbackObservation] = collections.deque(maxlen=window_size)
 
     def record_feedback(
         self,
         kind: str,
         situation_id: str = "",
         decision_id: str = "",
-        now: Optional[float] = None,
+        now: float | None = None,
     ):
         obs = FeedbackObservation(
             timestamp=now if now is not None else time.time(),
@@ -153,7 +152,7 @@ class DualAscentCalibrator:
     def effective_threshold(self) -> float:
         return self.controller.theta_eff()
 
-    def get_stats(self) -> Dict[str, Any]:
+    def get_stats(self) -> dict[str, Any]:
         return {
             "theta_eff": self.effective_threshold,
             "theta_base": self.theta_base,

@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import datetime
 import time
-from typing import List, Optional
 
 from brain.awareness.proactive.contracts import (
     ModalityTier,
@@ -30,7 +29,7 @@ class TemporalRhythmSignals:
         self,
         *,
         break_after_work_s: float = 5400.0,
-        routine_store: Optional[DailyRoutineStore] = None,
+        routine_store: DailyRoutineStore | None = None,
     ) -> None:
         self.break_after_work_s = break_after_work_s
         self.routine_store = routine_store or get_daily_routine_store()
@@ -60,9 +59,9 @@ class TemporalRhythmSignals:
         except (TypeError, ValueError):
             pass
 
-    def poll(self, sit: SituationSnapshot, now: Optional[float] = None) -> List[ProactiveEvent]:
+    def poll(self, sit: SituationSnapshot, now: float | None = None) -> list[ProactiveEvent]:
         curr = time.time() if now is None else now
-        events: List[ProactiveEvent] = []
+        events: list[ProactiveEvent] = []
         dt = datetime.datetime.fromtimestamp(curr)
         today = dt.strftime("%Y-%m-%d")
 
@@ -223,7 +222,7 @@ class TemporalRhythmSignals:
 
         return events
 
-    def confirm_delivered(self, events: List[ProactiveEvent], now: Optional[float] = None) -> None:
+    def confirm_delivered(self, events: list[ProactiveEvent], now: float | None = None) -> None:
         """Mark daily temporal flags only after downstream policy & reasoning confirm delivery."""
         curr = time.time() if now is None else now
         today = datetime.datetime.fromtimestamp(curr).strftime("%Y-%m-%d")

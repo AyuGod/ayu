@@ -58,20 +58,24 @@ def auto_wire(force: bool = False) -> bool:
 
     register_fns = []
     try:
-        from ..sinks import register_on_message_hook, register_sink, Sink
+        from ..sinks import Sink, register_on_message_hook, register_sink
         register_fns.append((register_on_message_hook, register_sink, Sink))
     except (ImportError, ValueError):
         pass
 
     try:
-        from src.mgc.sinks import register_on_message_hook as r_hook, register_sink as r_sink, Sink as S_cls
+        from src.mgc.sinks import Sink as S_cls
+        from src.mgc.sinks import register_on_message_hook as r_hook
+        from src.mgc.sinks import register_sink as r_sink
         if not any(rf[0] is r_hook for rf in register_fns):
             register_fns.append((r_hook, r_sink, S_cls))
     except (ImportError, ValueError):
         pass
 
     try:
-        from mgc.sinks import register_on_message_hook as r_hook, register_sink as r_sink, Sink as S_cls
+        from mgc.sinks import Sink as S_cls
+        from mgc.sinks import register_on_message_hook as r_hook
+        from mgc.sinks import register_sink as r_sink
         if not any(rf[0] is r_hook for rf in register_fns):
             register_fns.append((r_hook, r_sink, S_cls))
     except (ImportError, ValueError):

@@ -246,7 +246,7 @@ def setup_persistence(boot_available: bool) -> None:
 
     existing_content = ""
     if os.path.exists(bashrc_path):
-        with open(bashrc_path, "r", encoding="utf-8") as f:
+        with open(bashrc_path, encoding="utf-8") as f:
             existing_content = f.read()
 
     if marker not in existing_content:

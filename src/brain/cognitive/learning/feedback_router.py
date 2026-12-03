@@ -17,12 +17,14 @@ from __future__ import annotations
 
 import math
 import random
+from collections.abc import Sequence
 from dataclasses import dataclass
 from statistics import NormalDist
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any
 
 from brain.cognitive.attention.salience import SalienceEngine
-from brain.cognitive.utils import clamp as _clamp, sigmoid as _sigmoid
+from brain.cognitive.utils import clamp as _clamp
+from brain.cognitive.utils import sigmoid as _sigmoid
 
 INF = float("inf")
 EXPLORE_BAND = 0.10
@@ -30,8 +32,8 @@ EXPLORE_BAND = 0.10
 
 @dataclass
 class Labels:
-    y_rel: Optional[float]
-    y_time: Optional[float]
+    y_rel: float | None
+    y_time: float | None
     weight: float
 
     @property
@@ -62,7 +64,7 @@ def route_feedback(interaction: str, r_soft: float) -> Labels:
 def route_feedback_labels(
     interaction: str,
     r_soft_at_delivery: float,
-) -> Tuple[Optional[float], Optional[float], float]:
+) -> tuple[float | None, float | None, float]:
     """Compatibility tuple return."""
     lbl = route_feedback(interaction, r_soft_at_delivery)
     return lbl.y_rel, lbl.y_time, lbl.w_fb
@@ -73,7 +75,7 @@ def delivery_propensity(
     theta_eff: float,
     stakes: float,
     band: float = EXPLORE_BAND,
-) -> Tuple[float, bool]:
+) -> tuple[float, bool]:
     """
     Exploration with EXACT logged propensity [P-30].
       in band (|p - theta| <= 0.10, stakes < 0.85):
@@ -87,11 +89,11 @@ def delivery_propensity(
 
 
 def select_uplift_cards(
-    cands: List[Dict[str, Any]],
+    cands: list[dict[str, Any]],
     theta_eff: float,
     rng: random.Random,
     max_cards: int = 5,
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """
     Selects cards for uplift review [P-34]:
     3 top-pi suppressed (ips_valid False) + 2 random in-band randomized-out probes (ips_valid True).
@@ -111,8 +113,8 @@ def select_uplift_cards(
     )
 
 
-def uplift_labels(button: str) -> Dict[str, Optional[float]]:
-    table: Dict[str, Dict[str, Optional[float]]] = {
+def uplift_labels(button: str) -> dict[str, float | None]:
+    table: dict[str, dict[str, float | None]] = {
         "PING": {"y_rel": 1.0, "y_time": None, "y_uplift": 1.0},
         "DIGEST_OK": {"y_rel": 0.7, "y_time": 0.0, "y_uplift": 0.0},
         "NOISE": {"y_rel": 0.0, "y_time": 0.0, "y_uplift": -1.0},
@@ -122,8 +124,8 @@ def uplift_labels(button: str) -> Dict[str, Optional[float]]:
 
 @dataclass(frozen=True)
 class FeatureSnapshot:
-    rel: Dict[str, float]     # N,U,D,E,Sp (+UD computed) frozen at decision time t0
-    time: Dict[str, float]    # R_soft, R_circ, b_hat
+    rel: dict[str, float]     # N,U,D,E,Sp (+UD computed) frozen at decision time t0
+    time: dict[str, float]    # R_soft, R_circ, b_hat
 
 
 class SplitHeadLearner:
@@ -159,8 +161,8 @@ class SplitHeadLearner:
     def update(
         self,
         snap: FeatureSnapshot,
-        y_rel: Optional[float],
-        y_time: Optional[float],
+        y_rel: float | None,
+        y_time: float | None,
         w_fb: float,
         propensity: float = 1.0,
     ) -> None:

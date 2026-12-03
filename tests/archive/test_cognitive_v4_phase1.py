@@ -37,7 +37,7 @@ from brain.cognitive.memory.episodic import EpisodicMemoryManager
 from brain.cognitive.memory.semantic import SemanticMemoryManager
 from brain.cognitive.attention.situations import SituationTracker
 from brain.cognitive.attention.resolution import ResolutionEngine
-from brain.cognitive.execution.action_gate import ActionGate, AutonomyLevel
+from brain.cognitive.security.action_gate import ActionGate, AutonomyLevel
 from brain.cognitive.core.engine import CognitiveEngineV35, get_cognitive_engine
 
 

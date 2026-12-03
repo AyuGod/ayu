@@ -17,10 +17,10 @@ import contextlib
 import logging
 import sqlite3
 import threading
+from collections.abc import Generator
 from pathlib import Path
-from typing import Generator, Optional, Union
 
-from core.config import LEARNING_DB_DIR, LEARNING_DB_PATH
+from core.config import LEARNING_DB_PATH
 
 logger = logging.getLogger("AYU.Helpers.AI.Learning.DB")
 
@@ -28,17 +28,17 @@ logger = logging.getLogger("AYU.Helpers.AI.Learning.DB")
 class LearningDBManager:
     """Thread-safe SQLite manager for the isolated Learning & Mistake Vault."""
 
-    _instance: Optional["LearningDBManager"] = None
+    _instance: LearningDBManager | None = None
     _singleton_lock = threading.RLock()
 
-    def __init__(self, db_path: Optional[Union[str, Path]] = None):
+    def __init__(self, db_path: str | Path | None = None):
         self.db_path = Path(db_path) if db_path else LEARNING_DB_PATH
         self._lock = threading.RLock()
         self._local = threading.local()
         self._initialize_database()
 
     @classmethod
-    def get_instance(cls, db_path: Optional[Union[str, Path]] = None) -> "LearningDBManager":
+    def get_instance(cls, db_path: str | Path | None = None) -> LearningDBManager:
         with cls._singleton_lock:
             if cls._instance is None:
                 cls._instance = cls(db_path)

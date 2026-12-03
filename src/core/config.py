@@ -17,7 +17,7 @@ import json
 import os
 import sys
 from pathlib import Path
-from typing import Any, Optional, Union
+from typing import Any
 
 # ---------------------------------------------------------------------------
 # Project & Directory Resolution
@@ -190,16 +190,16 @@ INSTA_STORY_CACHE_PATH = INSTA_CACHE_DIR / "ig_seen_stories.json"
 # ---------------------------------------------------------------------------
 # Dashboard & Overseer Paths
 # ---------------------------------------------------------------------------
-DASHBOARD_DIR = SRC_DIR / "dashboard"
-DASHBOARD_TS_DIR = SRC_DIR / "dashboard.ts"
+DASHBOARD_DIR = SRC_DIR / "dashboard.ts"
+DASHBOARD_TS_DIR = DASHBOARD_DIR
 DASHBOARD_WEB_DIR = DASHBOARD_DIR / "web"
 DASHBOARD_CHAT_DIR = DASHBOARD_DIR / "chat"
 DASHBOARD_OVERSEER_DIR = DASHBOARD_DIR / ".overseer"
 DASHBOARD_COMPILED_DIR = DASHBOARD_DIR / "compiled"
-DASHBOARD_TS_WEB_DIR = DASHBOARD_TS_DIR / "web"
-DASHBOARD_TS_CHAT_DIR = DASHBOARD_TS_DIR / "chat"
-DASHBOARD_TS_OVERSEER_DIR = DASHBOARD_TS_DIR / ".overseer"
-DASHBOARD_TS_COMPILED_DIR = DASHBOARD_TS_DIR / "compiled"
+DASHBOARD_TS_WEB_DIR = DASHBOARD_WEB_DIR
+DASHBOARD_TS_CHAT_DIR = DASHBOARD_CHAT_DIR
+DASHBOARD_TS_OVERSEER_DIR = DASHBOARD_OVERSEER_DIR
+DASHBOARD_TS_COMPILED_DIR = DASHBOARD_COMPILED_DIR
 
 # ---------------------------------------------------------------------------
 # Assets & Globe Paths
@@ -301,7 +301,7 @@ def get_user_config_dir(ensure: bool = True) -> Path:
     return USER_CONFIG_DIR
 
 
-def get_config_path(*subpaths: Union[str, Path], ensure_parent: bool = False) -> Path:
+def get_config_path(*subpaths: str | Path, ensure_parent: bool = False) -> Path:
     """
     Resolve a relative path inside .config/config.
     
@@ -326,8 +326,8 @@ def ensure_config_dirs() -> None:
 # ---------------------------------------------------------------------------
 
 def load_json_config(
-    path_or_subpath: Union[str, Path],
-    default: Optional[Any] = None
+    path_or_subpath: str | Path,
+    default: Any | None = None
 ) -> Any:
     """
     Load JSON from a file located either by relative subpath within .config/config
@@ -340,14 +340,14 @@ def load_json_config(
         return default
 
     try:
-        with open(p, "r", encoding="utf-8") as f:
+        with open(p, encoding="utf-8") as f:
             return json.load(f)
     except Exception:
         return default
 
 
 def save_json_config(
-    path_or_subpath: Union[str, Path],
+    path_or_subpath: str | Path,
     data: Any,
     indent: int = 2
 ) -> bool:

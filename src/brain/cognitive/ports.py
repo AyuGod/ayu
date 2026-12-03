@@ -10,7 +10,8 @@ from __future__ import annotations
 import logging
 import os
 import time
-from typing import Any, Callable, Dict, Optional, Protocol, runtime_checkable
+from collections.abc import Callable
+from typing import Any, Protocol, runtime_checkable
 
 from brain.cognitive.arbitration.timing import HwSnapshot, SharedHwState
 
@@ -21,14 +22,14 @@ logger = logging.getLogger("AYU.Cognitive.Ports")
 class SensorPort(Protocol):
     """Provides hardware & host-activity telemetry snapshots without Win32 coupling."""
 
-    def read_hw_snapshot(self, now: Optional[float] = None) -> HwSnapshot: ...
+    def read_hw_snapshot(self, now: float | None = None) -> HwSnapshot: ...
 
     def set_voice_state(
         self,
         *,
-        is_speaking: Optional[bool] = None,
-        vad: Optional[float] = None,
-        focus_mode: Optional[bool] = None,
+        is_speaking: bool | None = None,
+        vad: float | None = None,
+        focus_mode: bool | None = None,
     ) -> None: ...
 
 
@@ -36,7 +37,7 @@ class SensorPort(Protocol):
 class DeliveryPort(Protocol):
     """Receives cognitive deliveries (voice interrupt, HUD notice, aura pulse, digest)."""
 
-    def deliver(self, payload: Dict[str, Any]) -> None: ...
+    def deliver(self, payload: dict[str, Any]) -> None: ...
 
 
 @runtime_checkable
@@ -46,10 +47,10 @@ class ConfirmationPort(Protocol):
     def request_confirmation(
         self,
         action_type: str,
-        args: Dict[str, Any],
+        args: dict[str, Any],
         reason: str,
-        why_card: Optional[Dict[str, Any]] = None,
-        token: Optional[str] = None,
+        why_card: dict[str, Any] | None = None,
+        token: str | None = None,
     ) -> bool: ...
 
 
@@ -70,20 +71,20 @@ class DefaultLocalSensorPort:
     - Safe on Linux, macOS, Windows, and headless CI.
     """
 
-    def __init__(self, shared_hw_state: Optional[SharedHwState] = None):
+    def __init__(self, shared_hw_state: SharedHwState | None = None):
         self.shared_hw_state = shared_hw_state
         self._is_speaking = False
         self._vad = 0.0
         self._focus_mode = False
-        self._call_override: Optional[bool] = None
+        self._call_override: bool | None = None
 
     def set_voice_state(
         self,
         *,
-        is_speaking: Optional[bool] = None,
-        vad: Optional[float] = None,
-        focus_mode: Optional[bool] = None,
-        is_active_call: Optional[bool] = None,
+        is_speaking: bool | None = None,
+        vad: float | None = None,
+        focus_mode: bool | None = None,
+        is_active_call: bool | None = None,
     ) -> None:
         if is_speaking is not None:
             self._is_speaking = bool(is_speaking)
@@ -102,9 +103,9 @@ class DefaultLocalSensorPort:
     def is_focus_mode(self) -> bool:
         return self._focus_mode
 
-    def read_hw_snapshot(self, now: Optional[float] = None) -> HwSnapshot:
+    def read_hw_snapshot(self, now: float | None = None) -> HwSnapshot:
         curr = now if now is not None else time.time()
-        snap: Optional[HwSnapshot] = None
+        snap: HwSnapshot | None = None
         if self.shared_hw_state is not None:
             try:
                 candidate = self.shared_hw_state.read(curr)
@@ -165,10 +166,10 @@ class DefaultLocalSensorPort:
 class CallbackDeliveryPort:
     """Adapts a simple callable `(payload: dict) -> None` to DeliveryPort."""
 
-    def __init__(self, callback: Optional[Callable[[Dict[str, Any]], Any]] = None):
+    def __init__(self, callback: Callable[[dict[str, Any]], Any] | None = None):
         self._callback = callback
 
-    def deliver(self, payload: Dict[str, Any]) -> None:
+    def deliver(self, payload: dict[str, Any]) -> None:
         if self._callback is not None:
             self._callback(payload)
 
@@ -178,7 +179,7 @@ class CallbackConfirmationPort:
 
     def __init__(
         self,
-        callback: Optional[Callable[[str, Dict[str, Any], str, Optional[Dict[str, Any]], Optional[str]], bool]] = None,
+        callback: Callable[[str, dict[str, Any], str, dict[str, Any] | None, str | None], bool] | None = None,
         *,
         default_allow: bool = False,
     ):
@@ -188,10 +189,10 @@ class CallbackConfirmationPort:
     def request_confirmation(
         self,
         action_type: str,
-        args: Dict[str, Any],
+        args: dict[str, Any],
         reason: str,
-        why_card: Optional[Dict[str, Any]] = None,
-        token: Optional[str] = None,
+        why_card: dict[str, Any] | None = None,
+        token: str | None = None,
     ) -> bool:
         if self._callback is not None:
             return bool(self._callback(action_type, args, reason, why_card, token))

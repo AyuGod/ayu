@@ -16,8 +16,9 @@ import logging
 import os
 import re
 import sys
+from collections.abc import Iterable
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any
 
 from core.config import PROJECT_ROOT
 
@@ -67,12 +68,12 @@ def redact_secrets(text: str, *, strip_ansi: bool = False) -> str:
 
 
 def build_scrubbed_env(
-    extra: Optional[Dict[str, str]] = None,
+    extra: dict[str, str] | None = None,
     *,
     pythonpath_entries: Iterable[str] = (),
-) -> Dict[str, str]:
+) -> dict[str, str]:
     """Copy ``os.environ`` omitting API keys/secrets and prepend optional PYTHONPATH entries."""
-    env: Dict[str, str] = {}
+    env: dict[str, str] = {}
     for k, v in os.environ.items():
         ku = k.upper()
         if ku in SCRUB_ENV_EXACT or ku.endswith(SCRUB_ENV_SUFFIXES):
@@ -94,14 +95,14 @@ def build_scrubbed_env(
     return env
 
 
-def load_tools_config_section(section: str, config_path: Optional[Path] = None) -> Any:
+def load_tools_config_section(section: str, config_path: Path | None = None) -> Any:
     """Load ``config.yaml -> tools.<section>`` safely, returning ``None`` if absent/invalid."""
     target = config_path or (PROJECT_ROOT / "config.yaml")
     try:
         if target.is_file():
             import yaml  # pyrefly: ignore[untyped-import]
 
-            with open(target, "r", encoding="utf-8") as fh:
+            with open(target, encoding="utf-8") as fh:
                 parsed = yaml.safe_load(fh) or {}
             if isinstance(parsed, dict):
                 tools_sec = parsed.get("tools")
@@ -112,7 +113,7 @@ def load_tools_config_section(section: str, config_path: Optional[Path] = None) 
     return None
 
 
-def build_shell_command(command: str, *, text_stdin: bool = False) -> List[str]:
+def build_shell_command(command: str, *, text_stdin: bool = False) -> list[str]:
     """Return platform-appropriate non-interactive shell command argv."""
     if _IS_WINDOWS:
         cmd = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass"]
@@ -123,7 +124,7 @@ def build_shell_command(command: str, *, text_stdin: bool = False) -> List[str]:
     return ["/bin/bash", "-c", command]
 
 
-def resolve_workspace_root(start_dir: Optional[Path] = None) -> Path:
+def resolve_workspace_root(start_dir: Path | None = None) -> Path:
     """Resolve active workspace/project root cleanly, falling back to ``PROJECT_ROOT``."""
     if start_dir is None:
         cwd = Path.cwd().resolve()

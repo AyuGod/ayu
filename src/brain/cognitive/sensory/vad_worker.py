@@ -17,7 +17,7 @@ import multiprocessing as mp
 import time
 from collections import deque
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any
 
 import numpy as np
 
@@ -90,12 +90,12 @@ class AcousticCoherenceAnalyzer:
 
     def evaluate(
         self,
-        mic_pcm_chunk: Optional[np.ndarray],
+        mic_pcm_chunk: np.ndarray | None,
         system_audio_has_speech: bool = False,
         user_idle_seconds: float = 10.0,
         pitch_variance: float = 30.0,
-        mic_speech_prob: Optional[float] = None,
-        now: Optional[float] = None,
+        mic_speech_prob: float | None = None,
+        now: float | None = None,
     ) -> AcousticStateSnapshot:
         current_time = now if now is not None else time.time()
 
@@ -190,7 +190,7 @@ class StandaloneAcousticSensor:
     Provides atomic shared-memory access for other processes.
     """
 
-    def __init__(self, shared_value: Optional[Any] = None):
+    def __init__(self, shared_value: Any | None = None):
         # Shared double value representing current receptivity [0.0, 1.0]
         self.shared_receptivity = shared_value if shared_value is not None else mp.Value("d", 1.0)
         self.analyzer = AcousticCoherenceAnalyzer()

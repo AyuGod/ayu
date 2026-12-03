@@ -14,11 +14,11 @@ import copy
 import json
 import logging
 import math
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple
+from typing import Any
 
-from core.config import PROJECT_ROOT
 from tools.registry.arg_validator import parse_bridge_calls, validate_bridge_call_args
 from tools.registry.catalog_index import (
     BRIDGE_TOOL_NAMES,
@@ -59,7 +59,7 @@ DEV_HARNESS_TOOLS: frozenset[str] = frozenset({
     "workspace_checkpoint",
 })
 
-_MCP_PREFIXES: Tuple[str, ...] = ("windows_mcp__", "windows_", "whatsapp__", "nasa__", "rea__")
+_MCP_PREFIXES: tuple[str, ...] = ("windows_mcp__", "windows_", "whatsapp__", "nasa__", "rea__")
 _TRI_STATE_ALIASES = {"true": "on", "1": "on", "yes": "on", "false": "off", "0": "off", "no": "off"}
 
 
@@ -100,10 +100,10 @@ class ToolDeferralConfig:
     keep_all_voice_tools: bool = True
     defer_private: bool = False
     never_defer: frozenset[str] = field(default_factory=frozenset)
-    defer: Optional[frozenset[str]] = None
+    defer: frozenset[str] | None = None
 
     @classmethod
-    def from_raw(cls, raw: Any) -> "ToolDeferralConfig":
+    def from_raw(cls, raw: Any) -> ToolDeferralConfig:
         if not isinstance(raw, dict):
             return cls(enabled="off" if raw is False else "auto")
         max_lim = _clamped_int(raw.get("max_search_limit"), 25, 1, 50)
@@ -131,7 +131,7 @@ class ToolDeferralConfig:
         )
 
 
-def load_deferral_config(config_path: Optional[Path] = None) -> ToolDeferralConfig:
+def load_deferral_config(config_path: Path | None = None) -> ToolDeferralConfig:
     """Load ``tools.tool_search`` settings from ``config.yaml`` (fails safe to defaults)."""
     from tools.registry.runtime_utils import load_tools_config_section
 
@@ -139,13 +139,13 @@ def load_deferral_config(config_path: Optional[Path] = None) -> ToolDeferralConf
     return ToolDeferralConfig.from_raw(raw) if raw is not None else ToolDeferralConfig()
 
 
-def _fn_block(td: Dict[str, Any]) -> Dict[str, Any]:
+def _fn_block(td: dict[str, Any]) -> dict[str, Any]:
     if td.get("type") == "function" and isinstance(td.get("function"), dict):
         return td["function"]
     return td
 
 
-def _tool_matches_scope(td: Dict[str, Any], clean_scope: str) -> bool:
+def _tool_matches_scope(td: dict[str, Any], clean_scope: str) -> bool:
     """Scope semantics: ``all`` gets everything; ``voice`` gets ``voice``+``all`` (never ``dev``/``rea__``);
     ``dev`` gets ``dev``+``all`` (never ``voice``)."""
     name = str(_fn_block(td).get("name") or "").strip()
@@ -161,7 +161,7 @@ def _tool_matches_scope(td: Dict[str, Any], clean_scope: str) -> bool:
     return tool_scope == clean_scope
 
 
-def is_deferrable_spec(td: Dict[str, Any], config: ToolDeferralConfig) -> bool:
+def is_deferrable_spec(td: dict[str, Any], config: ToolDeferralConfig) -> bool:
     """Determine whether canonical spec *td* should sit behind ``tool_search``."""
     fn = _fn_block(td)
     name = str(fn.get("name") or "").strip()
@@ -187,17 +187,17 @@ def is_deferrable_spec(td: Dict[str, Any], config: ToolDeferralConfig) -> bool:
 
 
 def partition_tool_specs(
-    tool_defs: Iterable[Dict[str, Any]],
+    tool_defs: Iterable[dict[str, Any]],
     *,
     scope: str = "all",
-    config: Optional[ToolDeferralConfig] = None,
-) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    config: ToolDeferralConfig | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Filter by scope and split into ``(visible, deferrable)`` (bridge tools stripped)."""
     cfg = config or load_deferral_config()
     clean_scope = (scope or "all").lower().strip()
-    visible: List[Dict[str, Any]] = []
-    deferrable: List[Dict[str, Any]] = []
-    seen: Set[str] = set()
+    visible: list[dict[str, Any]] = []
+    deferrable: list[dict[str, Any]] = []
+    seen: set[str] = set()
 
     for td in tool_defs:
         if not isinstance(td, dict):
@@ -220,9 +220,9 @@ def partition_tool_specs(
 def _canonical_bridge_spec(
     name: str,
     description: str,
-    properties: Dict[str, Any],
-    required: List[str],
-) -> Dict[str, Any]:
+    properties: dict[str, Any],
+    required: list[str],
+) -> dict[str, Any]:
     return {
         "name": name,
         "description": description,
@@ -237,7 +237,7 @@ def _canonical_bridge_spec(
     }
 
 
-def _build_search_description(deferred_count: int, listing: Optional[str], listing_form: str) -> str:
+def _build_search_description(deferred_count: int, listing: str | None, listing_form: str) -> str:
     desc = (
         f"Search {deferred_count} on-demand tools (external MCP integrations and specialized extensions). "
         "Pass one query per distinct capability in `queries`. Returns matching tool names plus "
@@ -265,9 +265,9 @@ def _build_search_description(deferred_count: int, listing: Optional[str], listi
 
 def bridge_tool_declarations(
     deferred_count: int,
-    listing: Optional[str] = None,
+    listing: str | None = None,
     listing_form: str = "none",
-) -> List[Dict[str, Any]]:
+) -> list[dict[str, Any]]:
     """Return the 3 compact canonical bridge declarations in A.Y.U. format."""
     return [
         _canonical_bridge_spec(
@@ -331,9 +331,9 @@ def bridge_tool_declarations(
 class ScopedAssemblyResult:
     """Outcome of assembling visible + bridge tools for a requested scope."""
 
-    tool_defs: List[Dict[str, Any]]
-    visible_defs: List[Dict[str, Any]]
-    deferrable_defs: List[Dict[str, Any]]
+    tool_defs: list[dict[str, Any]]
+    visible_defs: list[dict[str, Any]]
+    deferrable_defs: list[dict[str, Any]]
     activated: bool
     deferred_count: int = 0
     deferred_tokens: int = 0
@@ -341,7 +341,7 @@ class ScopedAssemblyResult:
     listing_form: str = "none"
 
 
-def estimate_schema_tokens(tool_defs: Iterable[Dict[str, Any]]) -> int:
+def estimate_schema_tokens(tool_defs: Iterable[dict[str, Any]]) -> int:
     total_chars = 0
     for td in tool_defs:
         try:
@@ -351,7 +351,7 @@ def estimate_schema_tokens(tool_defs: Iterable[Dict[str, Any]]) -> int:
     return math.ceil(total_chars / CHARS_PER_TOKEN)
 
 
-def listing_token_budget(config: ToolDeferralConfig, context_length: Optional[int] = None) -> int:
+def listing_token_budget(config: ToolDeferralConfig, context_length: int | None = None) -> int:
     pct_leg = (
         int(context_length * (config.threshold_pct / 100.0))
         if context_length and context_length > 0
@@ -361,12 +361,12 @@ def listing_token_budget(config: ToolDeferralConfig, context_length: Optional[in
 
 
 def assemble_scoped_tools(
-    canonical_defs: Iterable[Dict[str, Any]],
+    canonical_defs: Iterable[dict[str, Any]],
     *,
     scope: str = "all",
-    context_length: Optional[int] = None,
-    config: Optional[ToolDeferralConfig] = None,
-    force_defer: Optional[bool] = None,
+    context_length: int | None = None,
+    config: ToolDeferralConfig | None = None,
+    force_defer: bool | None = None,
 ) -> ScopedAssemblyResult:
     """Build final canonical tool declarations for *scope*, activating bridge when enabled & deferrable."""
     cfg = config or load_deferral_config()
@@ -387,7 +387,7 @@ def assemble_scoped_tools(
         )
 
     budget = listing_token_budget(cfg, context_length)
-    listing: Optional[str] = None
+    listing: str | None = None
     listing_form = "none"
     if cfg.listing != "off":
         listing, listing_form = render_deferred_manifest(deferrable, max_tokens=budget)
@@ -411,18 +411,18 @@ def assemble_scoped_tools(
 
 
 def _string_list_arg(
-    args: Dict[str, Any],
+    args: dict[str, Any],
     key: str,
     *,
     dedupe: bool,
     max_items: int,
-) -> Tuple[Optional[List[str]], Optional[str]]:
+) -> tuple[list[str] | None, str | None]:
     raw = args.get(key)
     if isinstance(raw, str):
         raw = [raw]
     if not isinstance(raw, list):
         return None, f"'{key}' is required and must be an array of strings."
-    out: List[str] = []
+    out: list[str] = []
     for item in raw:
         s = str(item or "").strip()
         if s and (not dedupe or s not in out):
@@ -438,11 +438,11 @@ def _clip_description(text: str, cap: int = 500) -> str:
     return text if len(text) <= cap else text[:cap] + "…"
 
 
-def _catalog_record(entry: RegistryCatalogEntry) -> Dict[str, Any]:
+def _catalog_record(entry: RegistryCatalogEntry) -> dict[str, Any]:
     fn = _fn_block(entry.schema)
     params = fn.get("parameters") or {}
     req = params.get("required") if isinstance(params, dict) else []
-    record: Dict[str, Any] = {
+    record: dict[str, Any] = {
         "source": entry.source,
         "group": entry.source_name,
         "description": _clip_description(entry.description),
@@ -460,12 +460,12 @@ def _catalog_record(entry: RegistryCatalogEntry) -> Dict[str, Any]:
 
 
 def handle_tool_search(
-    args: Dict[str, Any],
+    args: dict[str, Any],
     *,
-    deferrable_defs: List[Dict[str, Any]],
+    deferrable_defs: list[dict[str, Any]],
     scope: str = "all",
-    config: Optional[ToolDeferralConfig] = None,
-) -> Dict[str, Any]:
+    config: ToolDeferralConfig | None = None,
+) -> dict[str, Any]:
     """Execute ``tool_search`` against scoped deferrable definitions."""
     cfg = config or load_deferral_config()
     queries, err = _string_list_arg(args, "queries", dedupe=False, max_items=_MAX_QUERIES_PER_CALL)
@@ -480,19 +480,19 @@ def handle_tool_search(
     )
 
     catalog = build_tool_catalog(deferrable_defs)
-    groups_summary: Dict[str, int] = {}
+    groups_summary: dict[str, int] = {}
     for entry in catalog:
         groups_summary[entry.source_name] = groups_summary.get(entry.source_name, 0) + 1
     available_sources = [{"name": k, "tool_count": groups_summary[k]} for k in sorted(groups_summary)]
 
-    results: List[Dict[str, Any]] = []
-    tools_map: Dict[str, Dict[str, Any]] = {}
+    results: list[dict[str, Any]] = []
+    tools_map: dict[str, dict[str, Any]] = {}
     for q in queries:
         hits = search_tool_catalog(catalog, q, limit=limit)
         matches = [h.name for h in hits]
         for h in hits:
             tools_map.setdefault(h.name, _catalog_record(h))
-        group: Dict[str, Any] = {"query": q, "matches": matches}
+        group: dict[str, Any] = {"query": q, "matches": matches}
         if not matches and catalog:
             group["available_sources"] = available_sources
             group["hint"] = (
@@ -516,11 +516,11 @@ def handle_tool_search(
 
 
 def handle_tool_describe(
-    args: Dict[str, Any],
+    args: dict[str, Any],
     *,
-    deferrable_defs: List[Dict[str, Any]],
-    visible_defs: Optional[List[Dict[str, Any]]] = None,
-) -> Dict[str, Any]:
+    deferrable_defs: list[dict[str, Any]],
+    visible_defs: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     """Execute ``tool_describe`` returning normalized schemas for exact deferred tool names."""
     names, err = _string_list_arg(args, "names", dedupe=True, max_items=_MAX_DESCRIBE_NAMES_PER_CALL)
     if err or names is None:
@@ -531,9 +531,9 @@ def handle_tool_describe(
     defer_map = {str(_fn_block(td).get("name") or ""): _fn_block(td) for td in deferrable_defs}
     visible_names = {str(_fn_block(td).get("name") or "") for td in (visible_defs or [])}
 
-    tools_out: Dict[str, Dict[str, Any]] = {}
-    not_found: List[str] = []
-    errors: Dict[str, str] = {}
+    tools_out: dict[str, dict[str, Any]] = {}
+    not_found: list[str] = []
+    errors: dict[str, str] = {}
 
     for name in names:
         fn = defer_map.get(name)
@@ -549,7 +549,7 @@ def handle_tool_describe(
         else:
             not_found.append(name)
 
-    payload: Dict[str, Any] = {"tools": tools_out}
+    payload: dict[str, Any] = {"tools": tools_out}
     if not_found:
         payload["not_found"] = not_found
         payload["hint"] = "Unknown or out-of-scope tool name. Re-run tool_search to inspect available tools."
@@ -564,12 +564,12 @@ def handle_tool_describe(
 
 
 def resolve_bridge_calls(
-    args: Dict[str, Any],
+    args: dict[str, Any],
     *,
-    allowed_deferrable_names: Set[str],
-    schema_lookup: Callable[[str], Optional[Dict[str, Any]]],
-    visible_names: Optional[Set[str]] = None,
-) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+    allowed_deferrable_names: set[str],
+    schema_lookup: Callable[[str], dict[str, Any] | None],
+    visible_names: set[str] | None = None,
+) -> tuple[list[dict[str, Any]], str | None]:
     """Parse and validate all ``tool_call`` entries against scope and JSON Schema."""
     entries, parse_err = parse_bridge_calls(args)
     if parse_err:

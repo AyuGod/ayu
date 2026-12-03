@@ -5,12 +5,11 @@ third-party noise suppression (httpx, httpcore, duplicate uvicorn WS frames),
 and clean component tagging.
 """
 
+import logging
 import os
 import sys
-import logging
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Dict
 
 try:
     from src.core.config import SERVER_DIR
@@ -22,7 +21,7 @@ LOG_DIR.mkdir(parents=True, exist_ok=True)
 LOG_FILE = LOG_DIR / "dronzer.log"
 
 # Map internal logger names to clean 6-char industrial component tags
-_COMPONENT_MAP: Dict[str, str] = {
+_COMPONENT_MAP: dict[str, str] = {
     "dronzer_main": "CORE",
     "dronzer_api": "SERVER",
     "dronzer_http": "HTTP",
@@ -41,7 +40,7 @@ _COMPONENT_MAP: Dict[str, str] = {
 _ANSI_RESET = "\033[0m"
 _ANSI_DIM = "\033[90m"
 _ANSI_BOLD = "\033[1m"
-_LEVEL_COLORS: Dict[int, str] = {
+_LEVEL_COLORS: dict[int, str] = {
     logging.DEBUG: "\033[36m",     # Cyan
     logging.INFO: "\033[32m",      # Green
     logging.WARNING: "\033[33m",   # Yellow
@@ -68,7 +67,7 @@ def _enable_windows_ansi() -> bool:
     return sys.stdout.isatty()
 
 
-_LEVEL_SHORT: Dict[int, str] = {
+_LEVEL_SHORT: dict[int, str] = {
     logging.DEBUG: "DEBUG",
     logging.INFO: "INFO ",
     logging.WARNING: "WARN ",

@@ -14,7 +14,7 @@ import json
 import logging
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from core.config import LOGS_DIR
 from core.sqlite_safe import open_resilient_sqlite
@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS agent_runs (
 class AgentRunJournal:
     """Resilient SQLite journal for persisting and resuming `DevAgent` runs."""
 
-    def __init__(self, db_path: Optional[Path] = None) -> None:
+    def __init__(self, db_path: Path | None = None) -> None:
         self.db_path = Path(db_path) if db_path else DEFAULT_JOURNAL_DB
         self._init_schema()
 
@@ -65,9 +65,9 @@ class AgentRunJournal:
         *,
         goal: str,
         status: str,
-        transcript: List[Dict[str, Any]],
-        checklist: Optional[List[Dict[str, Any]]] = None,
-        step_log: Optional[List[Dict[str, Any]]] = None,
+        transcript: list[dict[str, Any]],
+        checklist: list[dict[str, Any]] | None = None,
+        step_log: list[dict[str, Any]] | None = None,
     ) -> None:
         """Persist current run state atomically."""
         conn = self._connect()
@@ -98,7 +98,7 @@ class AgentRunJournal:
         finally:
             conn.close()
 
-    def load_for_resume(self, run_id: str) -> Optional[Dict[str, Any]]:
+    def load_for_resume(self, run_id: str) -> dict[str, Any] | None:
         """Load and repair a persisted run snapshot for clean continuation."""
         conn = self._connect()
         try:

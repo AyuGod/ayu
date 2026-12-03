@@ -57,19 +57,12 @@ Timing:
 from __future__ import annotations
 
 import asyncio
-from collections import OrderedDict, deque
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import AsyncExitStack, asynccontextmanager
-from copy import deepcopy
-from datetime import datetime, timezone
-from functools import lru_cache, partial
 import inspect
 import io
 import json
 import logging
 import math
 import os
-from pathlib import Path
 import platform
 import queue
 import random
@@ -79,13 +72,16 @@ import sys
 import tempfile
 import threading
 import time
+from collections import OrderedDict, deque
+from collections.abc import AsyncGenerator, Callable, Coroutine, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import AsyncExitStack, asynccontextmanager
+from copy import deepcopy
+from datetime import UTC, datetime
+from functools import lru_cache, partial
+from pathlib import Path
 from typing import (
     Any,
-    AsyncGenerator,
-    Callable,
-    Coroutine,
-    Optional,
-    Sequence,
     TypeVar,
 )
 
@@ -95,7 +91,6 @@ from google import genai
 from google.genai import types
 from google.genai.live import AsyncSession
 
-
 # ---------------------------------------------------------------------------
 # Paths and logging
 # ---------------------------------------------------------------------------
@@ -104,8 +99,14 @@ _LOG = logging.getLogger("live_session_engine")
 
 from core.config import (
     ENV_FILE as _ENV_PATH,
+)
+from core.config import (
     LIVE_SESSION_STATE_FILE,
+)
+from core.config import (
     PROJECT_ROOT as _WORKSPACE_ROOT,
+)
+from core.config import (
     SRC_DIR as _SRC,
 )
 
@@ -947,7 +948,7 @@ def _drain_thread_queue(target: queue.Queue[Any]) -> None:
 
 def _atomic_write_json(path: Path, payload: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary: Optional[str] = None
+    temporary: str | None = None
 
     try:
         with tempfile.NamedTemporaryFile(
@@ -1006,7 +1007,7 @@ def _bounded_tool_result(value: Any) -> Any:
 
 
 
-def evaluate_focus_intent(sentence: str) -> Optional[bool]:
+def evaluate_focus_intent(sentence: str) -> bool | None:
     """
     Analyzes natural language utterances for user intent to toggle AI Focus Mode.
 
@@ -1056,13 +1057,11 @@ def evaluate_focus_intent(sentence: str) -> Optional[bool]:
 class LiveSessionEngine:
     def __init__(
         self,
-        ui: Optional[Any] = None,
+        ui: Any | None = None,
         *,
-        ui_dispatch: Optional[
-            Callable[[Callable[[], None]], None]
-        ] = None,
-        service_hooks: Optional[dict[str, Callable[..., Any]]] = None,
-        assume_headphones: Optional[bool] = None,
+        ui_dispatch: Callable[[Callable[[], None]], None] | None = None,
+        service_hooks: dict[str, Callable[..., Any]] | None = None,
+        assume_headphones: bool | None = None,
     ) -> None:
         self.ui = ui if ui is not None else HeadlessSessionUI()
         self._ui_dispatch = ui_dispatch
@@ -1089,7 +1088,7 @@ class LiveSessionEngine:
             maxsize=max(0, PLAYBACK_QUEUE_SIZE)
         )
 
-        self._turn_done_event: Optional[asyncio.Event] = None
+        self._turn_done_event: asyncio.Event | None = None
         self._reconnect_trigger = asyncio.Event()
         self._reconnect_keep_context = True
         self._reconnect_reason = ""
@@ -1097,14 +1096,14 @@ class LiveSessionEngine:
         self._echo = EchoGuard()
         self._visemes = VisemeStream()
 
-        self._thread_pool: Optional[ThreadPoolExecutor] = None
-        self._loop: Optional[asyncio.AbstractEventLoop] = None
-        self._runner_task: Optional[asyncio.Task[Any]] = None
-        self._task_group: Optional[asyncio.TaskGroup] = None
+        self._thread_pool: ThreadPoolExecutor | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._runner_task: asyncio.Task[Any] | None = None
+        self._task_group: asyncio.TaskGroup | None = None
         self._send_lock = asyncio.Lock()
         self._vision_lock = asyncio.Lock()
 
-        self.session: Optional[AsyncSession] = None
+        self.session: AsyncSession | None = None
         self._running = False
         self._session_generation = 0
 
@@ -1115,8 +1114,8 @@ class LiveSessionEngine:
         self._interrupted = False
         self._playback_generation = 0
 
-        self._resume_handle: Optional[str] = None
-        self._resume_model: Optional[str] = None
+        self._resume_handle: str | None = None
+        self._resume_model: str | None = None
         self._connection_was_resumed = False
         self._fresh_session_serial = 0
 
@@ -1138,9 +1137,7 @@ class LiveSessionEngine:
         self._tail_until = 0.0
         self._play_cursor = 0.0
 
-        self._pending_vision: Optional[
-            tuple[bytes, str, str, str]
-        ] = None
+        self._pending_vision: tuple[bytes, str, str, str] | None = None
         self._vision_busy = False
         self._vision_cam_active = False
         self._vision_close_pending = False
@@ -1148,14 +1145,14 @@ class LiveSessionEngine:
 
         self._phone_active = False
         self._briefing_sent = False
-        self._tone_engine: Optional[Any] = None
-        self._tone_sync_bridge: Optional[Any] = None
+        self._tone_engine: Any | None = None
+        self._tone_sync_bridge: Any | None = None
 
         # Neural Voice Activity Detection (Focus Mode)
         self._focus_mode = False
         try:
             from speech.vad import SileroVADFilter
-            self._vad: Optional[SileroVADFilter] = SileroVADFilter()
+            self._vad: SileroVADFilter | None = SileroVADFilter()
         except Exception as vad_err:
             _LOG.warning("Neural Silero VAD failed to initialize: %s", vad_err)
             self._vad = None
@@ -1169,13 +1166,13 @@ class LiveSessionEngine:
         self._wake_triggered_this_turn: bool = False
         self._turn_vad_speech_detected: bool = False
         self._addressee_eval_pending: bool = False
-        self._addressee_eval_task: Optional[asyncio.Task[Any]] = None
+        self._addressee_eval_task: asyncio.Task[Any] | None = None
         self._last_authorized_time: float = 0.0
         self._is_authorized_turn: bool = False
         self._text_turn_active: bool = False
         self._text_prompt_authorized: bool = False
-        self._authorized_voice_id: Optional[str] = None
-        self._last_authorized_voice_id: Optional[str] = None
+        self._authorized_voice_id: str | None = None
+        self._last_authorized_voice_id: str | None = None
         self._turn_audio_needs_reset: bool = True
         self._active_turn_serial: int = 0
         self._turn_complete_received: bool = False
@@ -1534,7 +1531,7 @@ class LiveSessionEngine:
             allow_tools=allow_tools,
         )
 
-    def _get_tone_engine(self) -> Optional[Any]:
+    def _get_tone_engine(self) -> Any | None:
         eng = getattr(self, "_tone_engine", None)
         if eng is not None:
             return eng
@@ -1962,7 +1959,7 @@ class LiveSessionEngine:
             return
 
         with self._addressee_audio_lock:
-            audio_samples: Optional[np.ndarray] = None
+            audio_samples: np.ndarray | None = None
             if self._addressee_turn_audio:
                 try:
                     audio_samples = np.concatenate(list(self._addressee_turn_audio))
@@ -2016,11 +2013,11 @@ class LiveSessionEngine:
     async def _async_evaluate_addressee(
         self,
         user_text: str,
-        audio_samples: Optional[np.ndarray],
+        audio_samples: np.ndarray | None,
         recent_turns: list[dict[str, str]],
         wake_detected: bool,
         vad_confirmed: bool,
-        eval_context: Optional[dict[str, Any]] = None,
+        eval_context: dict[str, Any] | None = None,
     ) -> None:
         loop = asyncio.get_running_loop()
         ctx = eval_context if eval_context is not None else {"recent_turns": recent_turns}
@@ -2047,11 +2044,11 @@ class LiveSessionEngine:
     def _sync_evaluate_addressee(
         self,
         user_text: str,
-        audio_samples: Optional[np.ndarray],
+        audio_samples: np.ndarray | None,
         recent_turns: list[dict[str, str]],
         wake_detected: bool,
         vad_confirmed: bool,
-        eval_context: Optional[dict[str, Any]] = None,
+        eval_context: dict[str, Any] | None = None,
     ) -> None:
         ctx = eval_context if eval_context is not None else {"recent_turns": recent_turns}
         try:
@@ -2075,7 +2072,7 @@ class LiveSessionEngine:
         self,
         result: Any,
         user_text: str,
-        audio_samples: Optional[np.ndarray] = None,
+        audio_samples: np.ndarray | None = None,
     ) -> None:
         from speech.filters import ArbiterDecisionType
         self._last_arbiter_result = result
@@ -2306,7 +2303,7 @@ class LiveSessionEngine:
 
     async def persist_session_summary(self) -> None:
         snapshot = {
-            "saved_at": datetime.now(timezone.utc).isoformat(),
+            "saved_at": datetime.now(UTC).isoformat(),
             "model": self._active_model,
             "messages": list(self._conversation),
             "tool_outcomes": list(self._tool_outcomes),
@@ -2551,7 +2548,7 @@ class LiveSessionEngine:
         self,
         calls: Sequence[Any],
         reason: str = "Turn suppressed",
-        session: Optional[AsyncSession] = None,
+        session: AsyncSession | None = None,
     ) -> None:
         """Sends FunctionResponse cancellations back to Gemini with terminal resolution."""
         conn = session if session is not None else getattr(self, "session", None)
@@ -2567,8 +2564,13 @@ class LiveSessionEngine:
                     id=call_id,
                     name=call_name,
                     response={
-                        "status": "aborted",
-                        "result": f"Action cancelled: {reason}.",
+                        "status": "not_executed",
+                        "executed": False,
+                        "error": (
+                            f"Tool '{call_name}' was NOT executed ({reason}). "
+                            "Do NOT claim this action succeeded. If the user repeats the request, "
+                            f"you MUST invoke '{call_name}' again."
+                        ),
                     },
                 )
             )
@@ -2604,8 +2606,8 @@ class LiveSessionEngine:
         self,
         f_calls: list[Any],
         *,
-        session: Optional[AsyncSession] = None,
-        turn_serial: Optional[int] = None,
+        session: AsyncSession | None = None,
+        turn_serial: int | None = None,
     ) -> None:
         connection = session if session is not None else self._require_session()
         responses_to_send: list[types.FunctionResponse] = []
@@ -3830,7 +3832,7 @@ class LiveSessionEngine:
         if not self._awake or self._briefing_sent:
             return
 
-        prompt: Optional[str] = None
+        prompt: str | None = None
         hooks = getattr(self, "service_hooks", None)
         hook = hooks.get("build_startup_greeting") if isinstance(hooks, dict) else None
         if hook is not None:
@@ -3919,7 +3921,7 @@ class LiveSessionEngine:
             if isinstance(wakeup, asyncio.Event):
                 try:
                     await asyncio.wait_for(wakeup.wait(), timeout=4.0)
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     pass
                 wakeup.clear()
             else:
@@ -3992,7 +3994,7 @@ class LiveSessionEngine:
         self,
         allow_resume: bool = True,
         *,
-        model: Optional[str] = None,
+        model: str | None = None,
     ) -> types.LiveConnectConfig:
         target_model = model or self._active_model or LIVE_MODEL
         active_tools = fetch_active_tool_declarations()
@@ -4148,8 +4150,8 @@ class LiveSessionEngine:
                 dict.fromkeys((live_model_endpoint, *LIVE_MODELS))
             )
         stack = AsyncExitStack()
-        connected: Optional[AsyncSession] = None
-        last_error: Optional[Exception] = None
+        connected: AsyncSession | None = None
+        last_error: Exception | None = None
 
         try:
             for index, model in enumerate(candidates):
@@ -4346,7 +4348,7 @@ class LiveSessionEngine:
 
         try:
             while self._running:
-                connected_at: Optional[float] = None
+                connected_at: float | None = None
 
                 self._reconnect_trigger.clear()
                 self._reconnect_keep_context = True

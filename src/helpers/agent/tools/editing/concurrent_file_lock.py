@@ -12,12 +12,12 @@ import os
 import threading
 import time
 from collections import defaultdict
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Callable, Dict, Iterator, Optional, Tuple
 
 # (mtime, read_ts, is_partial)
-ReadStamp = Tuple[float, float, bool]
+ReadStamp = tuple[float, float, bool]
 
 _MAX_PATHS_PER_AGENT = 4096
 _MAX_GLOBAL_WRITERS = 4096
@@ -35,7 +35,7 @@ def _norm_key(path_str: str) -> str:
     return os.path.normcase(resolved)
 
 
-def _mtime_or_none(path_str: str) -> Optional[float]:
+def _mtime_or_none(path_str: str) -> float | None:
     try:
         return os.path.getmtime(path_str)
     except OSError:
@@ -58,10 +58,10 @@ class WorkspaceFileGuard:
     """Thread-safe per-process coordinator tracking file read stamps and last writers."""
 
     def __init__(self) -> None:
-        self._reads: Dict[str, Dict[str, ReadStamp]] = defaultdict(dict)
-        self._last_writer: Dict[str, Tuple[str, float]] = {}
-        self._path_locks: Dict[str, threading.Lock] = {}
-        self._path_lock_refs: Dict[str, int] = {}
+        self._reads: dict[str, dict[str, ReadStamp]] = defaultdict(dict)
+        self._last_writer: dict[str, tuple[str, float]] = {}
+        self._path_locks: dict[str, threading.Lock] = {}
+        self._path_lock_refs: dict[str, int] = {}
         self._meta_lock = threading.Lock()
         self._state_lock = threading.Lock()
         self._last_stamp: float = 0.0
@@ -120,7 +120,7 @@ class WorkspaceFileGuard:
             _evict_oldest(self._last_writer, _MAX_GLOBAL_WRITERS)
             self._put_stamp(tid, key, mtime, now, False)
 
-    def detect_stale_write(self, task_id: str, path_str: str, *, require_prior_read: bool = False) -> Optional[str]:
+    def detect_stale_write(self, task_id: str, path_str: str, *, require_prior_read: bool = False) -> str | None:
         """Return a clear blocking warning if writing *path_str* would clobber unseen changes, else ``None``.
 
         Files with zero prior stamp/writer pass cleanly unless ``require_prior_read=True`` so
@@ -174,7 +174,7 @@ class WorkspaceFileGuard:
         return None
 
 
-_FILE_GUARD: Optional[WorkspaceFileGuard] = None
+_FILE_GUARD: WorkspaceFileGuard | None = None
 _GUARD_LOCK = threading.Lock()
 
 
@@ -188,13 +188,13 @@ def get_file_guard() -> WorkspaceFileGuard:
 
 def run_guarded_write(
     target_path: Path,
-    writer_fn: Callable[[], Dict],
+    writer_fn: Callable[[], dict],
     *,
     task_id: str = "default",
-    checkpoint_root: Optional[str] = None,
+    checkpoint_root: str | None = None,
     reason: str = "pre-write",
     check_stale: bool = True,
-) -> Dict:
+) -> dict:
     """Coordinate stale-read check, security audit, LSP delta baseline, checkpoint, and proof tracking."""
     guard = get_file_guard()
     if check_stale and target_path.is_file():

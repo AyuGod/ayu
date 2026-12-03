@@ -6,8 +6,6 @@ Provides direct API access to OpenAI flagship models (gpt-4o, gpt-4o-mini, o3-mi
 
 from __future__ import annotations
 
-from typing import List, Optional
-
 from providers.base import OpenAICompatibleProvider
 
 
@@ -17,8 +15,8 @@ class OpenAIProvider(OpenAICompatibleProvider):
     def __init__(
         self,
         base_url: str = "https://api.openai.com/v1",
-        default_models: Optional[List[str]] = None,
-        escalation_models: Optional[List[str]] = None,
+        default_models: list[str] | None = None,
+        escalation_models: list[str] | None = None,
     ) -> None:
         models = default_models or [
             "gpt-4o",

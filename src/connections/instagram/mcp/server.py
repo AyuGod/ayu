@@ -10,7 +10,7 @@ import json
 import os
 import sys
 import time
-from typing import Any, Dict
+from typing import Any
 
 from ..service import InstagramService
 from .schemas import MCP_TOOLS
@@ -29,7 +29,7 @@ def run_mcp_stdio() -> None:
                 time.sleep(1)
                 continue
             break
-        req: Dict[str, Any] = {}
+        req: dict[str, Any] = {}
         try:
             req = json.loads(line)
             req_id = req.get("id")
@@ -37,7 +37,7 @@ def run_mcp_stdio() -> None:
             params = req.get("params", {})
 
             if method == "initialize":
-                resp: Dict[str, Any] = {
+                resp: dict[str, Any] = {
                     "jsonrpc": "2.0",
                     "id": req_id,
                     "result": {
@@ -49,7 +49,7 @@ def run_mcp_stdio() -> None:
             elif method == "notifications/initialized":
                 continue
             elif method == "tools/list":
-                resp: Dict[str, Any] = {
+                resp: dict[str, Any] = {
                     "jsonrpc": "2.0",
                     "id": req_id,
                     "result": {"tools": MCP_TOOLS},

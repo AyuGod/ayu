@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Any, Dict, Optional, Tuple
+from typing import Any
 
 from brain.cognitive.arbitration.timing import HwSnapshot, SharedHwState
 from brain.cognitive.daemon.app_profiler import AppProfile, get_app_profiler, load_app_map
@@ -35,7 +35,7 @@ from brain.cognitive.daemon.win32_sensors import (
 logger = logging.getLogger("AYU.Proactive.Hooks.Hardware")
 
 
-_CACHED_SHM_STATE: Optional[Tuple[SharedHwState, Any]] = None
+_CACHED_SHM_STATE: tuple[SharedHwState, Any] | None = None
 
 
 def read_live_hw_snapshot(
@@ -103,7 +103,7 @@ def read_live_hw_snapshot(
         )
 
 
-def read_active_window_profile() -> Dict[str, Any]:
+def read_active_window_profile() -> dict[str, Any]:
     """Return enriched active foreground window metadata using `app_profiler`."""
     try:
         info = get_foreground_window_info()
@@ -123,7 +123,7 @@ def read_active_window_profile() -> Dict[str, Any]:
         }
 
 
-def read_hardware_call_state(fg_info: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def read_hardware_call_state(fg_info: dict[str, Any] | None = None) -> dict[str, Any]:
     """Detect active calls strictly via OS microphone/audio capability probes (no broken scripts)."""
     try:
         return dict(detect_active_calls(fg_info) or {})
@@ -134,7 +134,7 @@ def read_hardware_call_state(fg_info: Optional[Dict[str, Any]] = None) -> Dict[s
             return {"active_call": False, "app": "", "reason": "unavailable"}
 
 
-def probe_hardware_hooks_health() -> Dict[str, Any]:
+def probe_hardware_hooks_health() -> dict[str, Any]:
     """Quick diagnostics for Win32 & hardware probe hooks."""
     return {
         "idle_probe": callable(get_idle_seconds),

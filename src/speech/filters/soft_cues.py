@@ -18,7 +18,7 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass
-from typing import Any, Dict, Optional
+from typing import Any
 
 from .dynamic_model import contains_phrase_tokens, tokenize_words
 
@@ -44,7 +44,7 @@ class SoftCuesEvaluation:
     workstation_active: bool
     interlocutor_penalty: bool
     peer_penalty: bool
-    details: Dict[str, float]
+    details: dict[str, float]
 
 
 class SoftCuesEngine:
@@ -79,7 +79,7 @@ class SoftCuesEngine:
     def evaluate(
         self,
         transcript: str,
-        context: Optional[Dict[str, Any]] = None,
+        context: dict[str, Any] | None = None,
     ) -> SoftCuesEvaluation:
         """
         Calculates net soft-cue probability adjustments [-0.60 to +0.60].
@@ -88,7 +88,7 @@ class SoftCuesEngine:
         """
         now = time.monotonic()
         clean = (transcript or "").lower()
-        details: Dict[str, float] = {}
+        details: dict[str, float] = {}
 
         # 1. Direct Assistant Name Mention (token/phrase boundary match)
         words = tokenize_words(clean)

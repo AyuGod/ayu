@@ -16,8 +16,9 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any
 
 import numpy as np
 
@@ -49,9 +50,9 @@ class Proposal:
 
     def __init__(
         self,
-        pid: Optional[str] = None,
-        vec: Optional[np.ndarray] = None,
-        pi: Optional[float] = None,
+        pid: str | None = None,
+        vec: np.ndarray | None = None,
+        pi: float | None = None,
         cost: float = 1.0,
         lane: str = "ROUTINE",
         stakes: float = 0.0,
@@ -59,12 +60,12 @@ class Proposal:
         expires_ts: float = INF,
         scam_warning: bool = False,
         payload: Any = None,
-        id: Optional[str] = None,
-        situation_id: Optional[str] = None,
-        title: Optional[str] = None,
-        content: Optional[str] = None,
-        priority: Optional[float] = None,
-        is_critical: Optional[bool] = None,
+        id: str | None = None,
+        situation_id: str | None = None,
+        title: str | None = None,
+        content: str | None = None,
+        priority: float | None = None,
+        is_critical: bool | None = None,
         **kwargs: Any,
     ) -> None:
         self.pid = pid or id or f"prop_{time.time()}"
@@ -113,18 +114,18 @@ class Proposal:
 
 @dataclass
 class Arbitration:
-    critical: List[Proposal]
-    commitment: List[Proposal]
-    chosen: List[Proposal]
-    digest: List[Proposal]
-    dropped: List[Proposal]
-    demoted: List[str]
+    critical: list[Proposal]
+    commitment: list[Proposal]
+    chosen: list[Proposal]
+    digest: list[Proposal]
+    dropped: list[Proposal]
+    demoted: list[str]
 
 
 # =============================================================================
 # 2. EXACT SUBMODULAR KNAPSACK (P-23)
 # =============================================================================
-def knapsack_exact(routine: List[Proposal], budget: float, gamma_inh: float) -> List[Proposal]:
+def knapsack_exact(routine: list[Proposal], budget: float, gamma_inh: float) -> list[Proposal]:
     """
     x* = argmax_{x in F} x.pi - 1/2 x' S x, F = {x in {0,1}^n : x.c <= B},
     S_ij = gamma * max(0, cos(v_i, v_j)) (i != j), unit-normalized vectors.
@@ -201,14 +202,14 @@ class DigestItem:
     priority: float = 0.50
     created_at: float = field(default_factory=time.time)
     source: str = "workspace"
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 class DigestStore:
     """Unified Digest store with TTL: routine items expire in 24h; commitment items never expire."""
     def __init__(self, max_capacity: int = 100, **kwargs: Any) -> None:
         self.max_capacity = max_capacity
-        self.items: Dict[str, Tuple[Proposal, float]] = {}
+        self.items: dict[str, tuple[Proposal, float]] = {}
 
     def add(self, p: Proposal, now: float) -> None:
         if len(self.items) >= self.max_capacity and p.pid not in self.items:
@@ -232,7 +233,7 @@ class DigestStore:
         self.add(p, item.created_at)
         return item.id
 
-    def add_from_proposal(self, p: Proposal, category: str = "Routine", now: Optional[float] = None) -> str:
+    def add_from_proposal(self, p: Proposal, category: str = "Routine", now: float | None = None) -> str:
         curr = now if now is not None else time.time()
         self.add(p, curr)
         return p.pid
@@ -246,8 +247,8 @@ class DigestStore:
         self.items.clear()
         return n
 
-    def get_items(self, category: Optional[str] = None) -> List[DigestItem]:
-        out: List[DigestItem] = []
+    def get_items(self, category: str | None = None) -> list[DigestItem]:
+        out: list[DigestItem] = []
         for p, ts in self.items.values():
             cat = str((p.payload or {}).get("category", p.lane))
             if category and cat.lower() != category.lower():
@@ -270,7 +271,7 @@ class DigestStore:
             del self.items[k]
         return len(dead)
 
-    def flush(self, now: float, max_items: int = 7) -> List[Proposal]:
+    def flush(self, now: float, max_items: int = 7) -> list[Proposal]:
         ranked = sorted(self.items.values(), key=lambda pt: (pt[0].lane != "COMMITMENT", -pt[0].pi))
         out = [p for p, _ in ranked[:max_items]]
         for p in out:
@@ -291,7 +292,7 @@ class DigestStore:
             lines.append(f"- [{p.lane}] {label} (priority: {p.pi:.2f})")
         return "\n".join(lines)
 
-    def pending(self) -> List[Proposal]:
+    def pending(self) -> list[Proposal]:
         """Returns list of all pending proposals currently held in digest."""
         return [p for p, _ in self.items.values()]
 
@@ -309,16 +310,16 @@ class AttentionWorkspace:
         self.commit_bucket = TokenBucket(2.0 / 3600.0, 2, time.time())
         self.budget_bucket = TokenBucket(hourly_budget / 3600.0, float(hourly_budget), time.time())
         self.digest = DigestStore()
-        self._proposals: Dict[str, Proposal] = {}
+        self._proposals: dict[str, Proposal] = {}
 
     def submit_proposal(self, proposal: Proposal) -> str:
         self._proposals[proposal.pid] = proposal
         return proposal.pid
 
-    def remove_proposal(self, proposal_id: str) -> Optional[Proposal]:
+    def remove_proposal(self, proposal_id: str) -> Proposal | None:
         return self._proposals.pop(proposal_id, None)
 
-    def purge_situation(self, situation_id: str) -> List[Proposal]:
+    def purge_situation(self, situation_id: str) -> list[Proposal]:
         purged = [p for p in self._proposals.values() if getattr(p, "situation_id", None) == situation_id or p.payload.get("situation_id") == situation_id]
         for p in purged:
             self._proposals.pop(p.pid, None)
@@ -326,10 +327,10 @@ class AttentionWorkspace:
 
     def solve(
         self,
-        budget: Optional[float] = None,
-        now: Optional[float] = None,
-        digest_threshold: Optional[float] = None,
-    ) -> Tuple[List[Proposal], List[Proposal]]:
+        budget: float | None = None,
+        now: float | None = None,
+        digest_threshold: float | None = None,
+    ) -> tuple[list[Proposal], list[Proposal]]:
         curr = now if now is not None else time.time()
         b = budget if budget is not None else self.budget_bucket.peek(curr)
         arb = arbitrate(

@@ -88,7 +88,7 @@ from .user_and_focus_hooks import (
 )
 
 
-def probe_all_hooks_health() -> Dict[str, Any]:
+def probe_all_hooks_health() -> dict[str, Any]:
     """Return health diagnostics for all proactive hook subsystems."""
     return {
         "cognitive": probe_cognitive_hooks_health(),

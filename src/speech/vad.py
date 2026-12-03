@@ -19,12 +19,14 @@ import collections
 import logging
 import threading
 from pathlib import Path
-from typing import List, Optional, Tuple, Any
+from typing import Any
 
 import numpy as np
 
 from core.config import (
     SILERO_VAD_MODEL_PATH as _CANONICAL_MODEL_PATH,
+)
+from core.config import (
     SPEECH_LEGACY_VAD_MODEL_PATH as _LEGACY_MODEL_PATH,
 )
 
@@ -46,7 +48,7 @@ class SileroVADFilter:
 
     def __init__(
         self,
-        model_path: Optional[Path] = None,
+        model_path: Path | None = None,
         threshold: float = _DEFAULT_THRESHOLD,
         pre_roll_chunks: int = _PRE_ROLL_CHUNKS,
         hangover_chunks: int = _HANGOVER_CHUNKS,
@@ -57,7 +59,7 @@ class SileroVADFilter:
         self.hangover_chunks = max(0, hangover_chunks)
 
         self._lock = threading.Lock()
-        self._session: Optional[Any] = None
+        self._session: Any | None = None
         self._state: np.ndarray = np.zeros((2, 1, 128), dtype=np.float32)
         self._context: np.ndarray = np.zeros((1, _CONTEXT_SIZE_SAMPLES), dtype=np.float32)
         self._sr_tensor: np.ndarray = np.array(_SAMPLE_RATE, dtype=np.int64)
@@ -67,6 +69,7 @@ class SileroVADFilter:
         self._hangover_remaining: int = 0
         self._is_speech_active: bool = False
         self._available: bool = False
+        self._closed: bool = False
 
         self._init_model()
 
@@ -99,7 +102,14 @@ class SileroVADFilter:
     @property
     def is_available(self) -> bool:
         """Indicates whether the neural model is loaded and ready for inference."""
-        return self._available and self._session is not None
+        return not self._closed and self._available and self._session is not None
+
+    def close(self) -> None:
+        """Marks the VAD filter closed and releases the ONNX session under lock."""
+        with self._lock:
+            self._closed = True
+            self._available = False
+            self._session = None
 
     def reset_state(self) -> None:
         """Resets recurrent state and internal audio buffers."""
@@ -112,27 +122,27 @@ class SileroVADFilter:
 
     def _infer_subchunk(self, subchunk_float: np.ndarray) -> float:
         """Runs inference on exactly 512 samples with 64 samples of recurrent context."""
-        if not self._session:
+        if self._closed or not self._session:
             return 0.0
 
         # Input shape: [1, 64 + 512] = [1, 576]
-        x = np.concatenate([self._context, subchunk_float], axis=1)
+        x = np.ascontiguousarray(np.concatenate([self._context, subchunk_float], axis=1), dtype=np.float32)
         inputs = {
             "input": x,
-            "state": self._state,
+            "state": np.ascontiguousarray(self._state, dtype=np.float32),
             "sr": self._sr_tensor,
         }
         outs = self._session.run(None, inputs)
         prob = float(outs[0][0, 0])
-        self._state = outs[1]
-        self._context = x[:, -_CONTEXT_SIZE_SAMPLES:]
+        self._state = np.ascontiguousarray(outs[1], dtype=np.float32)
+        self._context = np.ascontiguousarray(x[:, -_CONTEXT_SIZE_SAMPLES:], dtype=np.float32)
         return prob
 
     def process_chunk(
         self,
         samples_int16: np.ndarray,
         raw_pcm: bytes,
-    ) -> Tuple[bool, float, List[bytes]]:
+    ) -> tuple[bool, float, list[bytes]]:
         """
         Processes a single input chunk (expected 1024 samples @ 16 kHz int16).
 
@@ -154,7 +164,7 @@ class SileroVADFilter:
 
             # Handle 1024 samples by running two 512-sample sub-chunks
             total_samples = len(audio_float)
-            probs: List[float] = []
+            probs: list[float] = []
 
             for offset in range(0, total_samples, _WINDOW_SIZE_SAMPLES):
                 sub = audio_float[offset : offset + _WINDOW_SIZE_SAMPLES]
@@ -165,7 +175,7 @@ class SileroVADFilter:
             peak_prob = max(probs) if probs else 0.0
             is_above_threshold = peak_prob >= self.threshold
 
-            chunks_to_send: List[bytes] = []
+            chunks_to_send: list[bytes] = []
 
             if is_above_threshold:
                 # Active speech confirmed by neural vocal analysis

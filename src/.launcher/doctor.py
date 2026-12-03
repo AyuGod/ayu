@@ -10,14 +10,12 @@ import os
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
-from typing import List, Optional
 
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
 from core.daemon_manager import (
-    LOGS_DIR,
     PROJECT_ROOT,
     VENV_PYTHON,
     ProcessManager,
@@ -37,14 +35,14 @@ class DiagnosticItem:
 class AyuDoctor:
     """Diagnostic suite to detect crashed daemons, configuration gaps, and environment health."""
 
-    def __init__(self, manager: Optional[ProcessManager] = None):
+    def __init__(self, manager: ProcessManager | None = None):
         self.manager = manager or ProcessManager()
         self.specs = get_daemon_specs()
         self.console = Console()
 
-    def run_diagnostics(self) -> List[DiagnosticItem]:
+    def run_diagnostics(self) -> list[DiagnosticItem]:
         """Runs all diagnostic checks and returns the list of results."""
-        items: List[DiagnosticItem] = []
+        items: list[DiagnosticItem] = []
 
         # 1. Environment & Python checks
         uv_exe = shutil.which("uv") or (

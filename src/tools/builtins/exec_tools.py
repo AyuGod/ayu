@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any
 
 from tools.registry.registry import registry
 from tools.registry.runtime_utils import resolve_workspace_root
 
 
-def _observe_verification(task_id: str, cmd_or_code: str, res: Dict[str, Any], workspace_root: Path) -> None:
+def _observe_verification(task_id: str, cmd_or_code: str, res: dict[str, Any], workspace_root: Path) -> None:
     try:
         from helpers.agent.tools.diagnostics.verification_ledger import get_verification_ledger
         get_verification_ledger().observe_command_run(
@@ -23,7 +23,7 @@ def _observe_verification(task_id: str, cmd_or_code: str, res: Dict[str, Any], w
         pass
 
 
-async def _handle_bash_run_script(args: Dict[str, Any], context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+async def _handle_bash_run_script(args: dict[str, Any], context: dict[str, Any] | None = None) -> dict[str, Any]:
     ctx = context or {}
     task_id = str(ctx.get("task_id") or "default")
     sandbox = ctx.get("sandbox")
@@ -35,7 +35,7 @@ async def _handle_bash_run_script(args: Dict[str, Any], context: Optional[Dict[s
     if bool(args.get("background", False)):
         from tools.registry.bg_process_registry import get_bg_process_registry
 
-        def _default_event_cb(evt: Dict[str, Any]) -> None:
+        def _default_event_cb(evt: dict[str, Any]) -> None:
             user_cb = ctx.get("on_process_event")
             if callable(user_cb):
                 user_cb(evt)
@@ -74,7 +74,7 @@ async def _handle_bash_run_script(args: Dict[str, Any], context: Optional[Dict[s
     return res
 
 
-async def _handle_python_run_script(args: Dict[str, Any], context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+async def _handle_python_run_script(args: dict[str, Any], context: dict[str, Any] | None = None) -> dict[str, Any]:
     ctx = context or {}
     task_id = str(ctx.get("task_id") or "default")
     sandbox = ctx.get("sandbox")
@@ -93,12 +93,12 @@ async def _handle_python_run_script(args: Dict[str, Any], context: Optional[Dict
     return res
 
 
-async def _handle_manage_process(args: Dict[str, Any], context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+async def _handle_manage_process(args: dict[str, Any], context: dict[str, Any] | None = None) -> dict[str, Any]:
     from tools.registry.bg_process_registry import execute_manage_process
     return await asyncio.to_thread(execute_manage_process, args, context or {})
 
 
-async def _handle_ayu_exec_code(args: Dict[str, Any], context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+async def _handle_ayu_exec_code(args: dict[str, Any], context: dict[str, Any] | None = None) -> dict[str, Any]:
     from helpers.agent.tools.execution.stateful_kernel import execute_in_ayu_kernel
     ctx = context or {}
     task_id = str(ctx.get("task_id") or "default")

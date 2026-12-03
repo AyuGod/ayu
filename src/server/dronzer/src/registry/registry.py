@@ -3,15 +3,15 @@ Master Registry of all 48 DRONZER Commands, schemas, and metadata.
 """
 
 import os
-from typing import Dict
+
 try:
-    from src.core.models import CommandCategory, OutputType, DronzerCommandDefinition
+    from src.core.models import CommandCategory, DronzerCommandDefinition, OutputType
 except (ImportError, ModuleNotFoundError):
-    from core.models import CommandCategory, OutputType, DronzerCommandDefinition  # type: ignore
+    from core.models import CommandCategory, DronzerCommandDefinition, OutputType  # type: ignore
 
 _DEFAULT_VPS_IP = os.environ.get("DRONZER_VPS_IP", "<VPS_IP>")
 
-COMMAND_REGISTRY: Dict[str, DronzerCommandDefinition] = {
+COMMAND_REGISTRY: dict[str, DronzerCommandDefinition] = {
     # [ 1. TARGET MANAGEMENT ]
     "devices": DronzerCommandDefinition(
         name="devices",

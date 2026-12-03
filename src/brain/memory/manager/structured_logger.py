@@ -10,16 +10,16 @@ from __future__ import annotations
 import datetime
 import json
 import logging
-from typing import Any, Dict, Optional
+from typing import Any
 
 
 class StructuredFormatter(logging.Formatter):
     """Formats log records as single-line JSON objects for machine parsing."""
 
     def format(self, record: logging.LogRecord) -> str:
-        log_entry: Dict[str, Any] = {
+        log_entry: dict[str, Any] = {
             "timestamp": datetime.datetime.fromtimestamp(
-                record.created, tz=datetime.timezone.utc
+                record.created, tz=datetime.UTC
             ).isoformat(),
             "level": record.levelname,
             "logger": record.name,
@@ -27,7 +27,7 @@ class StructuredFormatter(logging.Formatter):
         }
 
         # Include extra fields passed via the `extra` kwarg
-        extra: Dict[str, Any] = {}
+        extra: dict[str, Any] = {}
         for key, val in record.__dict__.items():
             if key not in (
                 "name", "msg", "args", "created", "relativeCreated",

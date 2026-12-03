@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import os
 import time
-from typing import Any, List, Optional
+from typing import Any
 
 from brain.awareness.proactive.contracts import (
     ModalityTier,
@@ -46,7 +46,7 @@ def _resolve_counterparty_name(cog: Any, raw_counterparty: str) -> str:
 class MemoryCognitiveSignals:
     """Surfaces commitment SLAs and associative task-triggered memory nudges."""
 
-    def __init__(self, cognitive_adapter: Optional[Any] = None) -> None:
+    def __init__(self, cognitive_adapter: Any | None = None) -> None:
         self._cog = cognitive_adapter
         self._last_doc_checked: str = ""
         self._last_assoc_ts: float = 0.0
@@ -54,9 +54,9 @@ class MemoryCognitiveSignals:
     def bind_cognitive(self, cognitive_adapter: Any) -> None:
         self._cog = cognitive_adapter
 
-    def poll(self, sit: SituationSnapshot, now: Optional[float] = None) -> List[ProactiveEvent]:
+    def poll(self, sit: SituationSnapshot, now: float | None = None) -> list[ProactiveEvent]:
         curr = time.time() if now is None else now
-        events: List[ProactiveEvent] = []
+        events: list[ProactiveEvent] = []
         if self._cog is None:
             return events
 

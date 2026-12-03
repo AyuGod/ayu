@@ -4,11 +4,11 @@ Bridges WebSocket devices, SQLite telemetry persistence, per-device dynamic medi
 HTTP output forwarding, and industrial middleware layers.
 """
 
-import sys
 import asyncio
 import logging
-from pathlib import Path
+import sys
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
@@ -27,19 +27,20 @@ for _p in (
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from src.core.config import LOOT_DIR, ASSETS_DIR, API_SECRET_KEY  # noqa: E402
-from src.core.logger_config import setup_logging  # noqa: E402
-from src.core.forwarder import http_forwarder  # noqa: E402
-from src.core.websocket_manager import ws_manager  # noqa: E402
-from src.vault import db  # noqa: E402
 from middleware import register_middlewares  # noqa: E402
 from routes import (  # noqa: E402
     commands_router,
-    devices_router,
-    ws_router,
     dashboard_router,
+    devices_router,
     dispatch_single_command_flow,
+    ws_router,
 )
+from src.core.forwarder import http_forwarder  # noqa: E402
+from src.core.logger_config import setup_logging  # noqa: E402
+from src.core.websocket_manager import ws_manager  # noqa: E402
+from src.vault import db  # noqa: E402
+
+from src.core.config import API_SECRET_KEY, ASSETS_DIR, LOOT_DIR  # noqa: E402
 
 setup_logging()
 logger = logging.getLogger("dronzer_api")

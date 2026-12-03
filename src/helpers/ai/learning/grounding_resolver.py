@@ -21,9 +21,9 @@ import logging
 import os
 import re
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Protocol, Set, Tuple
+from typing import Protocol
 
-from helpers.ai.learning.mistake_vault import MistakeVault, ResolvedEntity
+from helpers.ai.learning.mistake_vault import MistakeVault
 
 logger = logging.getLogger("AYU.Helpers.AI.Learning.Grounding")
 
@@ -41,7 +41,7 @@ class GroundingResult:
     resolved_target: str
     confidence: float
     entity_type: str
-    candidates: List[Tuple[str, float]]
+    candidates: list[tuple[str, float]]
     explanation: str
 
     def __init__(
@@ -51,7 +51,7 @@ class GroundingResult:
         resolved_target: str,
         confidence: float,
         entity_type: str,
-        candidates: Optional[List[Tuple[str, float]]] = None,
+        candidates: list[tuple[str, float]] | None = None,
         explanation: str = "",
     ):
         self.decision = decision
@@ -114,14 +114,14 @@ def compute_similarity(s1: str, s2: str) -> float:
 # ── Pluggable Domain Grounding Providers ──────────────────────────────────────
 
 class GroundingProvider(Protocol):
-    def can_ground(self, target: str, entity_type: Optional[str] = None) -> bool: ...
-    def ground(self, target: str, entity_type: Optional[str] = None) -> GroundingResult: ...
+    def can_ground(self, target: str, entity_type: str | None = None) -> bool: ...
+    def ground(self, target: str, entity_type: str | None = None) -> GroundingResult: ...
 
 
 class PathGroundingProvider:
     """Dynamic Filesystem and Directory Grounding Provider."""
 
-    def can_ground(self, target: str, entity_type: Optional[str] = None) -> bool:
+    def can_ground(self, target: str, entity_type: str | None = None) -> bool:
         if entity_type in ("DIRECTORY", "FILE", "PATH"):
             return True
         clean = (target or "").strip()
@@ -129,7 +129,7 @@ class PathGroundingProvider:
             return True
         return False
 
-    def ground(self, target: str, entity_type: Optional[str] = None) -> GroundingResult:
+    def ground(self, target: str, entity_type: str | None = None) -> GroundingResult:
         raw_target = (target or "").strip()
         raw_path = Path(raw_target)
 
@@ -173,7 +173,7 @@ class PathGroundingProvider:
         # 3. Step through missing parts from existing parent
         current_dir = parent
         accumulated_confidence = 1.0
-        final_candidates: List[Tuple[str, float]] = []
+        final_candidates: list[tuple[str, float]] = []
 
         for part in missing_parts:
             try:
@@ -270,7 +270,7 @@ class PathGroundingProvider:
 class AppGroundingProvider:
     """Dynamic Application, Process, and Executable Grounding Provider."""
 
-    def can_ground(self, target: str, entity_type: Optional[str] = None) -> bool:
+    def can_ground(self, target: str, entity_type: str | None = None) -> bool:
         if entity_type in ("APP", "PROCESS", "EXECUTABLE"):
             return True
         clean = (target or "").strip().lower()
@@ -278,7 +278,7 @@ class AppGroundingProvider:
             return True
         return False
 
-    def ground(self, target: str, entity_type: Optional[str] = None) -> GroundingResult:
+    def ground(self, target: str, entity_type: str | None = None) -> GroundingResult:
         raw_target = (target or "").strip()
         clean = raw_target.lower()
         if clean.endswith(".exe"):
@@ -352,9 +352,9 @@ class AppGroundingProvider:
 class GroundingResolver:
     """Master Grounding Coordinator with pluggable domain providers and vault cache."""
 
-    def __init__(self, vault: Optional[MistakeVault] = None):
+    def __init__(self, vault: MistakeVault | None = None):
         self.vault = vault or MistakeVault()
-        self.providers: List[GroundingProvider] = [
+        self.providers: list[GroundingProvider] = [
             PathGroundingProvider(),
             AppGroundingProvider(),
         ]
@@ -366,7 +366,7 @@ class GroundingResolver:
     def resolve(
         self,
         raw_target: str,
-        entity_type: Optional[str] = None,
+        entity_type: str | None = None,
     ) -> GroundingResult:
         """
         Main entry point for resolving any target entity:

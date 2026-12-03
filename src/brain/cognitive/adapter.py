@@ -22,9 +22,10 @@ import sqlite3
 import threading
 import time
 import uuid
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Union
+from typing import Any
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -89,9 +90,9 @@ class ToolAuthorization:
     verdict: str
     effective_level: int
     reason: str = ""
-    token: Optional[str] = None
+    token: str | None = None
     requires_confirmation: bool = False
-    why_card: Optional[Dict[str, Any]] = None
+    why_card: dict[str, Any] | None = None
 
 
 class CognitiveAdapter:
@@ -102,12 +103,12 @@ class CognitiveAdapter:
 
     def __init__(
         self,
-        config: Optional[CognitiveConfig] = None,
+        config: CognitiveConfig | None = None,
         *,
-        embedder: Optional[EmbedderProtocol] = None,
-        sensor: Optional[SensorPort] = None,
-        delivery: Optional[DeliveryPort] = None,
-        confirmation: Optional[ConfirmationPort] = None,
+        embedder: EmbedderProtocol | None = None,
+        sensor: SensorPort | None = None,
+        delivery: DeliveryPort | None = None,
+        confirmation: ConfirmationPort | None = None,
     ):
         self.config = config or get_cognitive_config()
         if str(self.config.db_path) != ":memory:":
@@ -187,7 +188,7 @@ class CognitiveAdapter:
 
         # 5. Ports
         self.sensor: SensorPort = sensor or DefaultLocalSensorPort(self.engine.shared_hw_state)
-        self.delivery: Optional[DeliveryPort] = (
+        self.delivery: DeliveryPort | None = (
             delivery
             if (delivery is None or isinstance(delivery, DeliveryPort) or hasattr(delivery, "deliver"))
             else CallbackDeliveryPort(delivery)
@@ -198,14 +199,14 @@ class CognitiveAdapter:
             self.confirmation = confirmation
         else:
             self.confirmation = CallbackConfirmationPort(confirmation)
-        self._proposal_meta: Dict[str, Dict[str, Any]] = {}
+        self._proposal_meta: dict[str, dict[str, Any]] = {}
 
     @classmethod
     def from_config(
         cls,
-        config: Optional[CognitiveConfig | str | Path] = None,
+        config: CognitiveConfig | str | Path | None = None,
         **overrides: Any,
-    ) -> "CognitiveAdapter":
+    ) -> CognitiveAdapter:
         if isinstance(config, (str, Path)):
             cfg = CognitiveConfig.from_file(config, **overrides)
         elif isinstance(config, CognitiveConfig):
@@ -217,11 +218,11 @@ class CognitiveAdapter:
     def mount(
         self,
         *,
-        sensor: Optional[SensorPort] = None,
-        delivery: Optional[DeliveryPort | Callable[[Dict[str, Any]], Any]] = None,
-        confirmation: Optional[ConfirmationPort | Callable[..., bool]] = None,
-        trusted_contacts: Optional[Dict[str, Dict[str, Any]]] = None,
-    ) -> "CognitiveAdapter":
+        sensor: SensorPort | None = None,
+        delivery: DeliveryPort | Callable[[dict[str, Any]], Any] | None = None,
+        confirmation: ConfirmationPort | Callable[..., bool] | None = None,
+        trusted_contacts: dict[str, dict[str, Any]] | None = None,
+    ) -> CognitiveAdapter:
         """Plug-and-use attachment of host capabilities & trusted contacts."""
         with self._lock:
             if sensor is not None:
@@ -269,7 +270,7 @@ class CognitiveAdapter:
                 self.knobs.save_to_file(self.config.config_file)
             return self.params
 
-    def _is_owner(self, sender: str, metadata: Dict[str, Any]) -> bool:
+    def _is_owner(self, sender: str, metadata: dict[str, Any]) -> bool:
         direction = str(metadata.get("direction") or "").lower().strip()
         if direction == "outgoing":
             return True
@@ -283,8 +284,8 @@ class CognitiveAdapter:
         ts: float,
         trust: float,
         sender_key: str,
-        novelty_override: Optional[float] = None,
-    ) -> Dict[str, float]:
+        novelty_override: float | None = None,
+    ) -> dict[str, float]:
         low = (text or "").lower()
         lex = BoundedTrustSalienceEngine.extract_lexical_features(text)
         # Merge dynamic config keywords
@@ -313,7 +314,7 @@ class CognitiveAdapter:
             "p_spam": float(lex.get("p_spam", 0.0)),
         }
 
-    def on_message(self, envelope: Dict[str, Any]) -> Dict[str, Any]:
+    def on_message(self, envelope: dict[str, Any]) -> dict[str, Any]:
         """
         Ingests a normalized MGC/generic message envelope handling both incoming
         and outgoing directions dynamically without hardcoded channel logic.
@@ -481,14 +482,14 @@ class CognitiveAdapter:
                 "scam_warning": outcome.scam_warning,
             }
 
-    def tick(self, now: Optional[float] = None) -> List[Dict[str, Any]]:
+    def tick(self, now: float | None = None) -> list[dict[str, Any]]:
         """Runs timing arbitration over pending proposals & overdue expectations, emitting via DeliveryPort."""
         with self._lock:
             curr = now if now is not None else time.time()
             hw = self.sensor.read_hw_snapshot(curr)
             overdue = self.expectation_monitor.check_overdue_expectations(now=curr)
-            deliveries: List[Delivery] = self.engine.tick(now=curr, hw=hw)
-            emitted: List[Dict[str, Any]] = []
+            deliveries: list[Delivery] = self.engine.tick(now=curr, hw=hw)
+            emitted: list[dict[str, Any]] = []
 
             veto = veto_class(hw)
             r_soft, _ = receptivity(hw, 0.6)
@@ -544,15 +545,15 @@ class CognitiveAdapter:
     def authorize_tool(
         self,
         tool_name: str,
-        args: Dict[str, Any],
+        args: dict[str, Any],
         *,
-        context_provenance: Union[int, Prov, Provenance] = Prov.USER_EXPLICIT,
-        arg_provenance: Optional[Union[int, Prov, Provenance]] = None,
+        context_provenance: int | Prov | Provenance = Prov.USER_EXPLICIT,
+        arg_provenance: int | Prov | Provenance | None = None,
         proposed_level: int = 2,
         user_verified_rule: bool = False,
         tainted: bool = False,
-        token: Optional[str] = None,
-        now: Optional[float] = None,
+        token: str | None = None,
+        now: float | None = None,
     ) -> ToolAuthorization:
         """
         Enforces Provenance + HMAC ConfirmationAuthority + Layer-6 SelfCheckValidator
@@ -673,12 +674,12 @@ class CognitiveAdapter:
         self,
         query: str = "",
         *,
-        entities: Optional[Set[str]] = None,
+        entities: set[str] | None = None,
         token_budget: int = 1200,
         sanitize_for_cloud: bool = True,
     ) -> str:
         """Builds a compact, privacy-scrubbed context injection block for any LLM prompt."""
-        parts: List[str] = []
+        parts: list[str] = []
         hw = self.sensor.read_hw_snapshot(time.time())
         parts.append(
             f"[Cognitive Telemetry] idle={hw.idle_s:.1f}s | focus_dnd={hw.dnd} | call={hw.call} | screen_share={hw.screen_share}"
@@ -716,7 +717,7 @@ class CognitiveAdapter:
             return scrubbed
         return scrub_secrets(block)[0]
 
-    def record_feedback(self, decision_id: str, feedback_label: str, now: Optional[float] = None) -> Dict[str, Any]:
+    def record_feedback(self, decision_id: str, feedback_label: str, now: float | None = None) -> dict[str, Any]:
         """Routes user feedback (ACTED / DISMISS_FAST / SNOOZED / MUTED / MISSED / helpful / noisy) to AyuEngine."""
         with self._lock:
             curr = now if now is not None else time.time()
@@ -751,7 +752,7 @@ class CognitiveAdapter:
                     )
             return len(rows)
 
-    def nightly(self, candidate_rules: Optional[List[Dict[str, Any]]] = None, now: Optional[float] = None) -> Dict[str, Any]:
+    def nightly(self, candidate_rules: list[dict[str, Any]] | None = None, now: float | None = None) -> dict[str, Any]:
         """Runs Ebbinghaus hot eviction, digest expiration, situation expiry & anti-hallucination sleep consolidation."""
         with self._lock:
             curr = now if now is not None else time.time()
@@ -785,7 +786,7 @@ class CognitiveAdapter:
                 lines.append(f"- [{ch}] {title}: {body}")
             return "\n".join(lines)
 
-    def get_why_explanation(self, decision_id: str) -> Optional[str]:
+    def get_why_explanation(self, decision_id: str) -> str | None:
         """Returns a human-readable explanation for a past cognitive decision."""
         with self._lock:
             card = self.why_reporter.get_card(decision_id) if hasattr(self.why_reporter, "get_card") else None

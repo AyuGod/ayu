@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, Optional
+from typing import Any
 
 from tools.registry.registry import registry
 
@@ -11,9 +11,9 @@ logger = logging.getLogger("AYU.Tools.Globe")
 
 
 async def execute_map_imagery(
-    args: Dict[str, Any],
-    context: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    args: dict[str, Any],
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Fetches sub-meter satellite / street imagery via Mapbox and persists it to .config/.mcp."""
     try:
         from actions.map import fetch_map_image
@@ -38,9 +38,9 @@ async def execute_map_imagery(
 
 
 def execute_open_globe(
-    args: Dict[str, Any],
-    context: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    args: dict[str, Any],
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Opens the A.Y.U. WebGL 2 3D/2D Globe window."""
     try:
         from actions.globe import open_globe
@@ -52,9 +52,9 @@ def execute_open_globe(
 
 
 def execute_track_satellites(
-    args: Dict[str, Any],
-    context: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    args: dict[str, Any],
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Tracks up to 5 real-time NASA satellites on the Globe or lists the catalog."""
     try:
         from actions.globe import open_globe
@@ -129,9 +129,9 @@ def execute_track_satellites(
 
 
 def execute_globe_control(
-    args: Dict[str, Any],
-    context: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    args: dict[str, Any],
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Executes any full-window control command on the A.Y.U. WebGL 2 Globe."""
     try:
         from actions.globe import control_globe
@@ -166,9 +166,9 @@ def execute_globe_control(
 
 
 def execute_focus_satellite(
-    args: Dict[str, Any],
-    context: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    args: dict[str, Any],
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Focuses (2D lock) or chases (3D cockpit cam) a specific NASA satellite."""
     try:
         from actions.globe import control_globe, focus_satellite_on_globe

@@ -16,7 +16,7 @@ import sqlite3
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any
 
 import numpy as np
 
@@ -27,7 +27,7 @@ logger = logging.getLogger("AYU.Cognitive.Memory.Prospective")
 class Intention:
     id: str
     content: str
-    triggers: Dict[str, Any]            # {"time": ..., "person": ..., "app": ..., "topic_vec": ...}
+    triggers: dict[str, Any]            # {"time": ..., "person": ..., "app": ..., "topic_vec": ...}
     p0: float                           # Initial base priority in [0, 1]
     created_ts: float
     expires_ts: float
@@ -35,7 +35,7 @@ class Intention:
     snooze_count: int = 0
     confidence: float = 0.90
     next_ts: float = field(default_factory=time.time)
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 class ProspectiveMemoryManager:
@@ -59,7 +59,7 @@ class ProspectiveMemoryManager:
         self.base_snooze_sec = base_snooze_delay_sec
         self.max_snoozes = max_snooze_count
 
-        self._intentions: Dict[str, Intention] = {}
+        self._intentions: dict[str, Intention] = {}
         self._load_intentions()
 
     def _load_intentions(self):
@@ -84,10 +84,10 @@ class ProspectiveMemoryManager:
     def register_intention(
         self,
         content: str,
-        triggers: Dict[str, Any],
+        triggers: dict[str, Any],
         base_priority: float = 0.60,
         expires_in_hours: float = 48.0,
-        now: Optional[float] = None,
+        now: float | None = None,
     ) -> Intention:
         """
         Creates a new prospective memory intention.
@@ -128,19 +128,19 @@ class ProspectiveMemoryManager:
 
     def evaluate_triggers(
         self,
-        active_entities: Optional[Set[str]] = None,
+        active_entities: set[str] | None = None,
         active_app: str = "",
-        focus_vector: Optional[np.ndarray] = None,
+        focus_vector: np.ndarray | None = None,
         breakpoint_detected: bool = False,
-        now: Optional[float] = None,
-    ) -> List[Tuple[Intention, float]]:
+        now: float | None = None,
+    ) -> list[tuple[Intention, float]]:
         """
         Checks all active intentions against the current operational context.
         Returns: list of (triggered_intention, escalated_priority)
         """
         curr_time = now if now is not None else time.time()
         ents = {e.lower().strip() for e in active_entities} if active_entities else set()
-        triggered: List[Tuple[Intention, float]] = []
+        triggered: list[tuple[Intention, float]] = []
 
         for it in list(self._intentions.values()):
             if it.status not in ("PENDING", "SNOOZED"):
@@ -208,7 +208,7 @@ class ProspectiveMemoryManager:
         triggered.sort(key=lambda x: x[1], reverse=True)
         return triggered
 
-    def snooze(self, intention_id: str, now: Optional[float] = None) -> Optional[Intention]:
+    def snooze(self, intention_id: str, now: float | None = None) -> Intention | None:
         """
         Snoozes an intention with exponential backoff:
           t_next = now + delta_0 * 2^{snooze_count}

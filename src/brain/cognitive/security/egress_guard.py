@@ -17,8 +17,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+from collections.abc import Awaitable
 from dataclasses import dataclass, field
-from typing import Awaitable, Dict, List, Optional
 
 from brain.cognitive.security.pseudonymizer import Pseudonymizer
 
@@ -30,11 +30,11 @@ class EgressResult:
     """Outcome of evaluating egress guard."""
     egress_permitted: bool
     sanitized_prompt: str
-    vault_map: Dict[str, str]
+    vault_map: dict[str, str]
     fallback_to_local: bool
     reason: str
     execution_time_ms: float
-    detected_entities: List[str] = field(default_factory=list)
+    detected_entities: list[str] = field(default_factory=list)
 
 
 class OutputSanitizer:
@@ -73,7 +73,7 @@ class EgressGuard:
 
     def __init__(
         self,
-        pseudonymizer: Optional[Pseudonymizer] = None,
+        pseudonymizer: Pseudonymizer | None = None,
         ner_timeout_s: float = 0.150,  # 150ms fail-closed barrier
     ):
         self.pseudonymizer = pseudonymizer or Pseudonymizer()
@@ -84,8 +84,8 @@ class EgressGuard:
         self,
         raw_prompt: str,
         privacy_mode: str = "HYBRID",
-        async_ner_task: Optional[Awaitable[List[str]]] = None,
-        existing_vault: Optional[Dict[str, str]] = None,
+        async_ner_task: Awaitable[list[str]] | None = None,
+        existing_vault: dict[str, str] | None = None,
     ) -> EgressResult:
         """
         Executes synchronous scrubbing and the 150ms async NER barrier.
@@ -114,7 +114,7 @@ class EgressGuard:
         sync_scrubbed, vault = self.pseudonymizer.scrub_and_pseudonymize(raw_prompt, existing_vault)
 
         # 3. 150ms Async NER Barrier (if an async NER task is provided)
-        detected_entities: List[str] = []
+        detected_entities: list[str] = []
         if async_ner_task is not None:
             try:
                 # Enforce fail-closed 150ms timeout
@@ -140,7 +140,7 @@ class EgressGuard:
                     detected_entities=detected_entities,
                 )
 
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 # FAIL-CLOSED: Egress timeout exceeded 150ms
                 dur_ms = (time.perf_counter() - t_start) * 1000.0
                 logger.warning(
@@ -179,7 +179,7 @@ class EgressGuard:
             execution_time_ms=dur_ms,
         )
 
-    def detokenize_response(self, model_response: str, vault_map: Dict[str, str]) -> str:
+    def detokenize_response(self, model_response: str, vault_map: dict[str, str]) -> str:
         """Detokenizes model response and defangs any suspicious output links."""
         sanitized = self.output_sanitizer.sanitize_output(model_response)
         return self.pseudonymizer.detokenize(sanitized, vault_map)

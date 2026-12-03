@@ -21,8 +21,7 @@ from __future__ import annotations
 import logging
 import platform
 import threading
-import time
-from typing import Any, Callable, Optional
+from collections.abc import Callable
 
 logger = logging.getLogger("AYU.Speech.Filters.InputMonitor")
 
@@ -43,7 +42,7 @@ class InputActivityMonitor:
 
     def __init__(
         self,
-        on_input_detected: Optional[Callable[[], None]] = None,
+        on_input_detected: Callable[[], None] | None = None,
         poll_interval: float = 2.0,
         idle_threshold: float = 30.0,
     ):
@@ -57,15 +56,15 @@ class InputActivityMonitor:
         self._callback = on_input_detected
         self._poll_interval = max(0.5, float(poll_interval))
         self._idle_threshold = float(idle_threshold)
-        self._thread: Optional[threading.Thread] = None
+        self._thread: threading.Thread | None = None
         self._stop_event = threading.Event()
         self._running = False
         self._last_reported_idle = True
         self._lastinputinfo_size = 8  # Default; overwritten by _init_windows_api
 
         # Windows-specific: GetLastInputInfo
-        self._get_last_input_info: Optional[Callable] = None
-        self._get_tick_count: Optional[Callable] = None
+        self._get_last_input_info: Callable | None = None
+        self._get_tick_count: Callable | None = None
         if _IS_WINDOWS:
             self._init_windows_api()
 

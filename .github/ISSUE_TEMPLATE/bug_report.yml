@@ -16,7 +16,7 @@ body:
         - Proactive Awareness (src/brain/awareness/proactive/)
         - Memory Vault (src/brain/memory/)
         - Speech & Filters (src/speech/)
-        - Desktop Studio / Launcher (src/dashboard/)
+        - Desktop Studio / Launcher (src/dashboard.ts/)
         - 3D Face / Lip-Sync (src/face/)
         - MCP Bridge / Tools (src/tools/)
         - Providers / Routers (src/providers/)

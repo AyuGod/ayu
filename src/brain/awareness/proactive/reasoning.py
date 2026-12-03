@@ -16,7 +16,7 @@ or hold silently until a better moment).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List
+from typing import Any
 
 from brain.awareness.proactive.contracts import (
     ModalityTier,
@@ -35,9 +35,9 @@ class ReasoningTrace:
     chosen_tier: ModalityTier
     tone_directive: str         # calm_direct | warm_brief | gentle_care | upbeat_note | quiet_card
     inner_thought: str
-    reason_tags: List[str] = field(default_factory=list)
+    reason_tags: list[str] = field(default_factory=list)
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "should_deliver": self.should_deliver,
             "chosen_tier": self.chosen_tier.name,
@@ -60,7 +60,7 @@ class PreSpeechReasoner:
         events = decision.events
         is_critical = any(e.severity >= 0.85 for e in events)
         types = [e.event_type for e in events]
-        tags: List[str] = [affect.care_stance.value, sit.flow_state.value]
+        tags: list[str] = [affect.care_stance.value, sit.flow_state.value]
 
         # 1. Critical Emergency Path -> Calm, crisp anchor (even under DND unless ABSOLUTE lock)
         if is_critical:

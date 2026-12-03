@@ -22,11 +22,19 @@ for _p in (
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from src.core.config import LOOT_DIR, ASSETS_DIR, DB_PATH, SERVER_HOST, SERVER_PORT, DEFAULT_TARGET_SERVER_URL  # noqa: E402
+from app import app, dispatch_single_command_flow, http_forwarder  # type: ignore  # noqa: E402
 from src.core.websocket_manager import ws_manager  # noqa: E402
 from src.registry import COMMAND_REGISTRY  # noqa: E402
 from src.vault import db, storage_manager  # noqa: E402
-from app import app, http_forwarder, dispatch_single_command_flow  # type: ignore  # noqa: E402
+
+from src.core.config import (  # noqa: E402
+    ASSETS_DIR,
+    DB_PATH,
+    DEFAULT_TARGET_SERVER_URL,
+    LOOT_DIR,
+    SERVER_HOST,
+    SERVER_PORT,
+)
 
 __all__ = [
     "LOOT_DIR",

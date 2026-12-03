@@ -5,6 +5,7 @@ A.Y.U Brain Package.
 from __future__ import annotations
 
 from brain.memory import (
+    MEMORY_TOOL_SPECS,
     DatabaseManager,
     MemoryManager,
     VaultManager,
@@ -12,7 +13,6 @@ from brain.memory import (
     handle_memory_tool,
     recall_memory,
     save_memory,
-    MEMORY_TOOL_SPECS,
 )
 
 __all__ = [

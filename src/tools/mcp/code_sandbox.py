@@ -12,18 +12,18 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 
 class CodeSandboxTool:
     """Executes arbitrary code or shell scripts in a workspace-isolated sandbox."""
 
-    def __init__(self, workspace_root: Optional[Path] = None, timeout: float = 30.0):
+    def __init__(self, workspace_root: Path | None = None, timeout: float = 30.0):
         self.workspace_root = workspace_root or Path.cwd()
         self.default_timeout = timeout
 
     @property
-    def tools(self) -> List[Dict[str, Any]]:
+    def tools(self) -> list[dict[str, Any]]:
         """Returns standard MCP-style tool definitions for the code execution capabilities."""
         return [
             {
@@ -73,9 +73,9 @@ class CodeSandboxTool:
     async def execute_bash(
         self,
         command: str,
-        cwd: Optional[str] = None,
-        timeout: Optional[float] = None,
-    ) -> Dict[str, Any]:
+        cwd: str | None = None,
+        timeout: float | None = None,
+    ) -> dict[str, Any]:
         """Runs a shell command asynchronously and returns structured logs."""
         t_limit = timeout or self.default_timeout
         start_time = time.monotonic()
@@ -100,7 +100,7 @@ class CodeSandboxTool:
                     proc.communicate(),
                     timeout=t_limit,
                 )
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 reaper.terminate_tree(proc.pid)
                 duration = time.monotonic() - start_time
                 return {
@@ -150,8 +150,8 @@ class CodeSandboxTool:
     async def execute_python(
         self,
         code: str,
-        timeout: Optional[float] = None,
-    ) -> Dict[str, Any]:
+        timeout: float | None = None,
+    ) -> dict[str, Any]:
         """Runs Python code in a temporary file using the current Python environment."""
         t_limit = timeout or self.default_timeout
         start_time = time.monotonic()
@@ -178,7 +178,7 @@ class CodeSandboxTool:
                     proc.communicate(),
                     timeout=t_limit,
                 )
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 reaper.terminate_tree(proc.pid)
                 duration = round(time.monotonic() - start_time, 2)
                 return {
@@ -231,7 +231,7 @@ class CodeSandboxTool:
                 except Exception:
                     pass
 
-    async def execute_tool(self, name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
+    async def execute_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         """Routes execution to bash or python based on tool name."""
         clean_name = name.lower()
         if "bash" in clean_name or "command" in clean_name or "shell" in clean_name:

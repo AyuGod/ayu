@@ -12,8 +12,6 @@ Ultra-clean pure-black (#000000) window chrome for PySide6 / PyQt6:
 
 from __future__ import annotations
 
-from typing import Optional
-
 try:
     from PySide6.QtCore import QPoint, Qt
     from PySide6.QtWidgets import (
@@ -50,7 +48,7 @@ class CyberTitleBar(QWidget):
         super().__init__(parent)
         self.window = parent
         self.accent_color = accent_color
-        self._drag_pos: Optional[QPoint] = None
+        self._drag_pos: QPoint | None = None
         # Keep a hidden QLabel for API compatibility if callers read title_label
         self.title_label = QLabel(title, self)
         self.title_label.hide()

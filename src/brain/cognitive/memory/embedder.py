@@ -20,8 +20,9 @@ import re
 import shutil
 import threading
 import zlib
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Any, Literal, Optional, Protocol, Sequence, runtime_checkable
+from typing import Any, Literal, Protocol, runtime_checkable
 
 import numpy as np
 
@@ -176,9 +177,9 @@ _ONNX_CACHE_LOCK = threading.Lock()
 
 
 def create_embedder(
-    spec: Optional[EmbedderSpec] = None,
+    spec: EmbedderSpec | None = None,
     *,
-    model_dir: Optional[str | Path] = None,
+    model_dir: str | Path | None = None,
 ) -> EmbedderProtocol:
     """
     Factory creating a semantic OnnxTextEmbedder when model artifacts & ORT/tokenizers
@@ -228,7 +229,7 @@ def download_onnx_model(
     repo_id: str,
     target_dir: str | Path,
     *,
-    onnx_filename: Optional[str] = None,
+    onnx_filename: str | None = None,
     query_prefix: str = "",
     passage_prefix: str = "",
 ) -> Path:

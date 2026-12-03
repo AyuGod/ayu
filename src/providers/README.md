@@ -16,20 +16,21 @@ src/
 │   ├── circuit_breaker.py   # Circuit breaker with 0ms in-memory availability checks
 │   ├── health_monitor.py    # Async parallel pings, diagnostics, and latency measurement
 │   ├── __init__.py          # Public package interface re-exporting llm_router
-│   └── catalog/             # Modular provider implementations
-    ├── gemini.py        # Native Google GenAI SDK (3.8-flash, 3.1-flash-lite)
-    ├── anthropic.py     # Native Anthropic Messages SDK (Claude 3.7 / 3.5)
-    ├── cohere.py        # Native Cohere Command V2 Chat API
-    ├── groq.py          # Groq LPU Ultra-Low Latency Inference
-    ├── openrouter.py    # OpenRouter Multi-Model Aggregator
-    ├── edenai.py        # Eden AI V3 Multi-Model Aggregator
-    ├── openai.py        # Direct OpenAI API (GPT-4o, o3-mini)
-    ├── deepseek.py      # Direct DeepSeek API (deepseek-chat, reasoner)
-    ├── mistral.py       # Direct Mistral AI API (mistral-large, codestral)
-    ├── together.py      # Together AI Open-Source Cloud
-    ├── xai.py           # xAI Grok API
-    ├── perplexity.py    # Perplexity Sonar Search
-    └── ollama.py        # Local Offline Models (Ollama, vLLM, LMStudio)
+│   └── catalog/             # Modular provider implementations (14 adapters)
+│       ├── anthropic.py     # Native Anthropic Messages SDK (Claude)
+│       ├── cloudflare.py    # Cloudflare Workers AI
+│       ├── cohere.py        # Native Cohere Command V2 Chat API
+│       ├── deepseek.py      # Direct DeepSeek API (deepseek-chat, reasoner)
+│       ├── edenai.py        # Eden AI V3 Multi-Model Aggregator
+│       ├── gemini.py        # Native Google GenAI SDK
+│       ├── groq.py          # Groq LPU Ultra-Low Latency Inference
+│       ├── mistral.py       # Direct Mistral AI API (mistral-large, codestral)
+│       ├── ollama.py        # Local Offline Models (Ollama, vLLM, LMStudio)
+│       ├── openai.py        # Direct OpenAI API (GPT-4o, o3-mini)
+│       ├── openrouter.py    # OpenRouter Multi-Model Aggregator
+│       ├── perplexity.py    # Perplexity Sonar Search
+│       ├── together.py      # Together AI Open-Source Cloud
+│       └── xai.py           # xAI Grok API
 ```
 
 ---

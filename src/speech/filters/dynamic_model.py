@@ -22,11 +22,11 @@ from __future__ import annotations
 import math
 import unicodedata
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from typing import Any
 
-
-_STOPWORDS: Set[str] = {
+_STOPWORDS: set[str] = {
     "the", "is", "a", "an", "and", "or", "in", "on", "at", "to", "for", "of",
     "with", "by", "from", "up", "about", "into", "over", "after", "it", "this",
     "that", "these", "those", "my", "your", "his", "her", "their", "our", "me",
@@ -38,11 +38,11 @@ _STOPWORDS: Set[str] = {
     "ye", "wo", "woh", "ab", "kab", "jab", "bhi", "na", "haan", "nahi",
 }
 
-_SECOND_PERSON_PRONOUNS: Set[str] = {
+_SECOND_PERSON_PRONOUNS: set[str] = {
     "you", "your", "yours", "yourself", "tum", "aap", "tumhara", "aapka",
     "तुम", "आप", "तुम्हें", "आपको", "तुम्हारा", "आपका", "तेरा",
 }
-_ASSISTANT_VERBS: Set[str] = {
+_ASSISTANT_VERBS: set[str] = {
     "check", "find", "locate", "search", "open", "launch", "run", "start",
     "stop", "kill", "close", "show", "tell", "read", "write", "edit",
     "modify", "create", "delete", "remove", "update", "switch", "enable",
@@ -53,7 +53,7 @@ _ASSISTANT_VERBS: Set[str] = {
     "देखो", "बताओ", "खोलो", "चलाओ", "ढूँढो", "ढूंढो", "बंद", "समझाओ", "चेक",
 }
 
-_SEED_AI_EXEMPLARS: Tuple[str, ...] = (
+_SEED_AI_EXEMPLARS: tuple[str, ...] = (
     "can you check why it is rejecting unauthorized request to api devices",
     "check for unauthorized request",
     "check again",
@@ -76,7 +76,7 @@ _SEED_AI_EXEMPLARS: Tuple[str, ...] = (
     "recall what we did earlier",
 )
 
-_SEED_HUMAN_EXEMPLARS: Tuple[str, ...] = (
+_SEED_HUMAN_EXEMPLARS: tuple[str, ...] = (
     "bhai kal milte chai peene",
     "chachu aa gaye ghar pe",
     "did you eat lunch yet",
@@ -101,7 +101,7 @@ _SEED_HUMAN_EXEMPLARS: Tuple[str, ...] = (
 )
 
 
-def tokenize_words(text: str) -> List[str]:
+def tokenize_words(text: str) -> list[str]:
     """
     Unicode-safe word tokenizer without regex keyword matching.
     Splits on whitespace/punctuation while preserving dotted/hyphenated
@@ -109,8 +109,8 @@ def tokenize_words(text: str) -> List[str]:
     """
     if not text:
         return []
-    tokens: List[str] = []
-    buf: List[str] = []
+    tokens: list[str] = []
+    buf: list[str] = []
     lower = text.lower()
     for ch in lower:
         cat = unicodedata.category(ch)
@@ -179,14 +179,14 @@ class DynamicAddresseeModel:
 
     def __init__(self, smoothing: float = 1.0) -> None:
         self.smoothing = float(smoothing)
-        self._ai_counts: Dict[str, float] = {}
-        self._human_counts: Dict[str, float] = {}
+        self._ai_counts: dict[str, float] = {}
+        self._human_counts: dict[str, float] = {}
         self._ai_total: float = 0.0
         self._human_total: float = 0.0
         self._ai_docs: int = 0
         self._human_docs: int = 0
-        self._vocab: Set[str] = set()
-        self._tool_domain_tokens: Set[str] = {
+        self._vocab: set[str] = set()
+        self._tool_domain_tokens: set[str] = {
             "api", "server", "device", "devices", "terminal", "logs", "log",
             "file", "folder", "directory", "memory", "shell", "script", "code",
             "error", "request", "unauthorized", "status", "process", "system",
@@ -200,9 +200,9 @@ class DynamicAddresseeModel:
         for text in _SEED_HUMAN_EXEMPLARS:
             self.update_online(text, "to_human", weight=1.0)
 
-    def register_tool_declarations(self, declarations: Sequence[Dict[str, Any]]) -> None:
+    def register_tool_declarations(self, declarations: Sequence[dict[str, Any]]) -> None:
         """Dynamically indexes words from currently active tools/plugins."""
-        extracted: Set[str] = set()
+        extracted: set[str] = set()
         for decl in declarations or ():
             if not isinstance(decl, dict):
                 continue
@@ -250,8 +250,8 @@ class DynamicAddresseeModel:
     def score(
         self,
         transcript: str,
-        words: Optional[Sequence[str]] = None,
-        recent_turns: Optional[Sequence[Dict[str, Any]]] = None,
+        words: Sequence[str] | None = None,
+        recent_turns: Sequence[dict[str, Any]] | None = None,
         has_active_task_lease: bool = False,
     ) -> DynamicSemanticScore:
         toks = list(words) if words is not None else tokenize_words(transcript)
@@ -307,7 +307,7 @@ class DynamicAddresseeModel:
         discourse_overlap = 0
         discourse_boost = 0.0
         if recent_turns:
-            recent_tokens: Set[str] = set()
+            recent_tokens: set[str] = set()
             last_assistant_asked = False
             recent_list = list(recent_turns)[-3:]
             for idx, turn in enumerate(recent_list):

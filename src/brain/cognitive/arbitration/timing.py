@@ -22,8 +22,9 @@ import math
 import struct
 import time
 import zlib
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import List, Optional, Sequence, Tuple, Any
+from typing import Any
 
 from brain.cognitive.utils import clamp
 
@@ -56,7 +57,7 @@ class SharedHwState:
     FLAG_CALL, FLAG_SCREEN, FLAG_DND, FLAG_PASSWORD, FLAG_BREAKPOINT = 1, 2, 4, 8, 16
     SIZE = 64
 
-    def __init__(self, buf: Optional[memoryview] = None):
+    def __init__(self, buf: memoryview | None = None):
         self.buf = buf if buf is not None else memoryview(bytearray(self.SIZE))
 
     def write(self, ts: float, flags: int, idle_s: float, vad: float, vis: float) -> None:
@@ -110,7 +111,7 @@ def veto_class(hw: HwSnapshot) -> str:
     return "NONE"
 
 
-def receptivity(hw: HwSnapshot, r_circ: float, tau_idle_s: float = 90.0) -> Tuple[float, float]:
+def receptivity(hw: HwSnapshot, r_circ: float, tau_idle_s: float = 90.0) -> tuple[float, float]:
     """
     R_soft = 0.35 R_idle + 0.25 R_vad + 0.20 R_vis + 0.20 R_circ.
     R_t = R_soft * 1[veto == NONE].
@@ -156,7 +157,7 @@ def forecast_slots(
     delta_s: float = 900.0,
     tau_r_s: float = 1800.0,
     n_eff: float = 10.0,
-) -> List[SlotForecast]:
+) -> list[SlotForecast]:
     """Mean-reverting forecast over K slots."""
     out = []
     for k in range(K + 1):
@@ -172,7 +173,7 @@ def forecast_slots(
 class TimingDecision:
     action: str          # ACT_NOW | DEFER | DIGEST
     slot: int
-    eu: List[float]
+    eu: list[float]
     w0: float
     digest_value: float
     receptivity: float = 0.5
@@ -266,7 +267,7 @@ class TimingArbiter:
         breakpoint_detected: bool = False,
         circadian_hour: float = 12.0,
         is_critical: bool = False,
-        now: Optional[float] = None,
+        now: float | None = None,
         **kwargs: Any,
     ) -> TimingDecision:
         curr = now if now is not None else time.time()
@@ -325,8 +326,8 @@ class TimingArbiter:
         p_cal: float,
         benefit: float = 1.0,
         tau_p_s: float = 1800.0,
-        c_eff: Optional[float] = None,
-        fc: Optional[Sequence[SlotForecast]] = None,
+        c_eff: float | None = None,
+        fc: Sequence[SlotForecast] | None = None,
         now: float = 0.0,
         veto: str = "NONE",
         expires_ts: float = INF,

@@ -6,12 +6,10 @@ Hermes / WhatsApp 2FA verification code extraction bridge.
 
 from __future__ import annotations
 
-from typing import Optional
-
 
 def fetch_hermes_whatsapp_2fa_code(
     start_time: float, baseline_id: int = 0
-) -> Optional[str]:
+) -> str | None:
     """
     Extracts an incoming Instagram 2FA verification code received on WhatsApp
     by delegating to Luna's WhatsAppService.

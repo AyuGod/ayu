@@ -10,7 +10,6 @@ showcasing the Neural Chat Panel with:
 
 import os
 import sys
-import time
 from pathlib import Path
 
 # Add project root to sys.path so src.core.config can be imported
@@ -18,12 +17,14 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from src.core.config import PROJECT_ROOT
-
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 
-from dashboard.window import DashWindow
+from src.core.config import DASHBOARD_TS_DIR
+
+if str(DASHBOARD_TS_DIR) not in sys.path:
+    sys.path.insert(0, str(DASHBOARD_TS_DIR))
+from window import DashWindow  # type: ignore[import-not-found]
 
 ARTIFACT_DIR = Path(r"C:\Users\theay\.gemini\antigravity\brain\47ccc3e1-a2ec-4d01-bf2f-cfd671b5ebe7")
 SCREENSHOT_PATH = ARTIFACT_DIR / "dashboard_chat_panel_ss.png"
