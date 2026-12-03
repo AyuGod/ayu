@@ -1128,6 +1128,46 @@ class CallWatcher:
         )
 
         detected: Optional[Dict[str, Any]] = None
+        discord_candidates: List[Tuple[int, str, str]] = []
+
+        def _make_detected(
+            hwnd: int,
+            title: str,
+            pname: str,
+            discord_matched_caller: Optional[str] = None,
+        ) -> Optional[Dict[str, Any]]:
+            call_key = f"{hwnd}_{title}"
+            seen = getattr(self, "_seen_window_call_keys", None)
+            if seen is None:
+                seen = set()
+                setattr(self, "_seen_window_call_keys", seen)
+            if call_key in seen:
+                return None
+            seen.add(call_key)
+            if len(seen) > 200:
+                setattr(self, "_seen_window_call_keys", set(list(seen)[-100:]))
+
+            app_name = "Discord" if discord_matched_caller else _resolve_app_name(raw_text=title, proc_name=pname)
+
+            caller = discord_matched_caller or "Incoming Caller"
+            if not discord_matched_caller:
+                cleaned = title
+                for rem in ("Incoming voice call from", "Incoming video call from", "Incoming call from", "Incoming call", "Call from", "is calling"):
+                    cleaned = cleaned.replace(rem, "").strip()
+                for app_suffix in ("- Discord", "- Brave", "- Google Chrome", "- Microsoft Edge", "- WhatsApp"):
+                    cleaned = cleaned.replace(app_suffix, "").strip()
+                if cleaned and len(cleaned.split()) <= 4:
+                    caller = cleaned
+
+            return {
+                "app": app_name,
+                "caller": caller,
+                "hwnd": hwnd,
+                "process": pname,
+                "title": title,
+                "source": "window_watch",
+                "detected_time": time.time(),
+            }
 
         def enum_cb(hwnd, lparam):
             nonlocal detected
@@ -1158,62 +1198,41 @@ class CallWatcher:
                 if "📞" in title or ("incoming" in title_low and "call" in title_low) or "meet.google" in title_low:
                     has_call_sig = True
 
-            # 3. Discord active calling / DM banner inspection
-            discord_matched_caller: Optional[str] = None
-            if not has_call_sig and "discord" in pname:
-                if title.startswith("@") or "discord" in title_low:
-                    raw_c = title.split("-")[0].replace("@", "").strip() if title.startswith("@") else "Discord Caller"
-                    try:
-                        from pywinauto import Application
-                        d_app = Application(backend="uia").connect(handle=hwnd, timeout=0.3)
-                        d_win = d_app.window(handle=hwnd)
-                        call_btn = d_win.child_window(
-                            title_re=".*(In a call|Join the call|Join Call|Join Voice|Start Voice Call|is calling).*",
-                            control_type="Button",
-                        )
-                        if call_btn.exists(timeout=0.15):
-                            has_call_sig = True
-                            discord_matched_caller = raw_c
-                    except Exception:
-                        pass
-
             if has_call_sig:
-                call_key = f"{hwnd}_{title}"
-                seen = getattr(self, "_seen_window_call_keys", None)
-                if seen is None:
-                    seen = set()
-                    setattr(self, "_seen_window_call_keys", seen)
-                if call_key in seen:
-                    return True
-                seen.add(call_key)
-                if len(seen) > 200:
-                    setattr(self, "_seen_window_call_keys", set(list(seen)[-100:]))
+                detected = _make_detected(hwnd, title, pname)
+                return True
 
-                app_name = "Discord" if discord_matched_caller else _resolve_app_name(raw_text=title, proc_name=pname)
-
-                caller = discord_matched_caller or "Incoming Caller"
-                if not discord_matched_caller:
-                    cleaned = title
-                    for rem in ("Incoming voice call from", "Incoming video call from", "Incoming call from", "Incoming call", "Call from", "is calling"):
-                        cleaned = cleaned.replace(rem, "").strip()
-                    for app_suffix in ("- Discord", "- Brave", "- Google Chrome", "- Microsoft Edge", "- WhatsApp"):
-                        cleaned = cleaned.replace(app_suffix, "").strip()
-                    if cleaned and len(cleaned.split()) <= 4:
-                        caller = cleaned
-
-                detected = {
-                    "app": app_name,
-                    "caller": caller,
-                    "hwnd": hwnd,
-                    "process": pname,
-                    "title": title,
-                    "source": "window_watch",
-                    "detected_time": time.time(),
-                }
+            # 3. Defer Discord UIA inspection until after EnumDesktopWindows returns
+            # (never import pywinauto or initialize COM inside a Win32 enum callback).
+            if "discord" in pname and (title.startswith("@") or "discord" in title_low):
+                discord_candidates.append((int(hwnd), title, pname))
             return True
 
         WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.wintypes.BOOL, ctypes.wintypes.HWND, ctypes.wintypes.LPARAM)
         user32.EnumDesktopWindows(hdesk, WNDENUMPROC(enum_cb), 0)
+
+        if not detected and discord_candidates:
+            from core.com_guard import com_initialized
+            with com_initialized():
+                try:
+                    from pywinauto import Application
+                    for hwnd, title, pname in discord_candidates:
+                        raw_c = title.split("-")[0].replace("@", "").strip() if title.startswith("@") else "Discord Caller"
+                        try:
+                            d_app = Application(backend="uia").connect(handle=hwnd, timeout=0.3)
+                            d_win = d_app.window(handle=hwnd)
+                            call_btn = d_win.child_window(
+                                title_re=".*(In a call|Join the call|Join Call|Join Voice|Start Voice Call|is calling).*",
+                                control_type="Button",
+                            )
+                            if call_btn.exists(timeout=0.15):
+                                detected = _make_detected(hwnd, title, pname, discord_matched_caller=raw_c)
+                                if detected:
+                                    break
+                        except Exception:
+                            continue
+                except Exception:
+                    pass
 
         if detected:
             self._on_incoming_call_detected(detected)
