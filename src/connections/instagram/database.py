@@ -10,14 +10,13 @@ from __future__ import annotations
 import datetime
 import hashlib
 import json
-import logging
 import re
 import sqlite3
 import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any
 
 from .config import INSTA_DB_PATH, logger
 
@@ -32,21 +31,21 @@ class InstagramDB:
     story timeline events, and user profiles (`insta.db`).
     """
 
-    _instance: Optional["InstagramDB"] = None
+    _instance: InstagramDB | None = None
     _singleton_lock = threading.RLock()
 
     @classmethod
-    def get_instance(cls, db_path: Optional[Path] = None) -> "InstagramDB":
+    def get_instance(cls, db_path: Path | None = None) -> InstagramDB:
         with cls._singleton_lock:
             if cls._instance is None:
                 cls._instance = cls(db_path=db_path)
             return cls._instance
 
     @classmethod
-    def instance(cls) -> "InstagramDB":
+    def instance(cls) -> InstagramDB:
         return cls.get_instance()
 
-    def __init__(self, db_path: Optional[Path] = None) -> None:
+    def __init__(self, db_path: Path | None = None) -> None:
         self.db_path: Path = db_path or INSTA_DB_PATH
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
@@ -208,16 +207,16 @@ class InstagramDB:
         self,
         sender: str,
         content: str,
-        message_id: Optional[str] = None,
-        thread_id: Optional[str] = None,
-        sender_id: Optional[str] = None,
-        recipient: Optional[str] = "me",
+        message_id: str | None = None,
+        thread_id: str | None = None,
+        sender_id: str | None = None,
+        recipient: str | None = "me",
         message_type: str = "text",
         direction: str = "incoming",
         is_unread: bool = False,
-        timestamp: Optional[float] = None,
-        metadata: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, Any]:
+        timestamp: float | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         """Records an incoming or outgoing Instagram DM into `insta.db`."""
         ts = float(timestamp or time.time())
         iso_str = _now_iso()
@@ -282,7 +281,7 @@ class InstagramDB:
         self,
         sender: str,
         content: str,
-        thread_id: Optional[str] = None,
+        thread_id: str | None = None,
     ) -> bool:
         """Checks if a message with this sender and content already exists in `insta.db`."""
         clean_sender = str(sender or "").lstrip("@").strip().lower()
@@ -295,7 +294,7 @@ class InstagramDB:
             try:
                 cur = conn.cursor()
                 query = "SELECT 1 FROM messages WHERE LOWER(sender) = ? AND content = ?"
-                params: List[Any] = [clean_sender, clean_content]
+                params: list[Any] = [clean_sender, clean_content]
                 if thread_id:
                     query += " AND thread_id = ?"
                     params.append(str(thread_id))
@@ -305,7 +304,7 @@ class InstagramDB:
             finally:
                 conn.close()
 
-    def get_known_message_hashes(self, thread_id: Optional[str] = None) -> Set[str]:
+    def get_known_message_hashes(self, thread_id: str | None = None) -> set[str]:
         """Returns a fast lookup set of normalized `sender:content` pairs already in `insta.db`."""
         with self._lock:
             conn = self._get_connection()
@@ -321,7 +320,7 @@ class InstagramDB:
                         "SELECT sender, content, thread_id FROM messages"
                     ).fetchall()
 
-                hashes: Set[str] = set()
+                hashes: set[str] = set()
                 for r in rows:
                     raw_sender = str(r[0] or "").strip()
                     content = str(r[1] or "").strip()
@@ -348,7 +347,7 @@ class InstagramDB:
             finally:
                 conn.close()
 
-    def record_messages_batch(self, messages: List[Dict[str, Any]]) -> int:
+    def record_messages_batch(self, messages: list[dict[str, Any]]) -> int:
         """Records multiple messages in a single transaction. Returns count of inserted rows."""
         if not messages:
             return 0
@@ -372,7 +371,7 @@ class InstagramDB:
                     ts = float(m.get("timestamp") or now_ts)
                     mid = m.get("message_id")
                     if not mid:
-                        msg_hash = hashlib.sha1(
+                        msg_hash = hashlib.sha256(
                             f"{tid}_{sender.lower()}_{content}".encode(
                                 "utf-8", errors="replace"
                             )
@@ -412,7 +411,7 @@ class InstagramDB:
 
     # ── Thread Watermarks API ──────────────────────────────────────────────────
 
-    def get_thread_watermark(self, thread_id: str) -> Tuple[Optional[str], float]:
+    def get_thread_watermark(self, thread_id: str) -> tuple[str | None, float]:
         """Returns (last_msg_id, last_timestamp) recorded for the given thread_id."""
         clean_tid = str(thread_id or "").strip()
         if not clean_tid:
@@ -434,9 +433,9 @@ class InstagramDB:
     def set_thread_watermark(
         self,
         thread_id: str,
-        last_msg_id: Optional[str],
+        last_msg_id: str | None,
         last_timestamp: float = 0.0,
-        metadata: Optional[Dict[str, Any]] = None,
+        metadata: dict[str, Any] | None = None,
     ) -> None:
         """Persists the high-watermark (last processed message ID and timestamp) for a thread."""
         clean_tid = str(thread_id or "").strip()
@@ -470,8 +469,8 @@ class InstagramDB:
         self,
         thread_id: str,
         username: str,
-        full_name: Optional[str] = None,
-        user_id: Optional[str] = None,
+        full_name: str | None = None,
+        user_id: str | None = None,
         is_group: bool = False,
     ) -> None:
         """Records or updates thread identity mapping (thread_id <-> username <-> full_name)."""
@@ -500,7 +499,7 @@ class InstagramDB:
             finally:
                 conn.close()
 
-    def get_thread_by_id(self, thread_id: str) -> Optional[Dict[str, Any]]:
+    def get_thread_by_id(self, thread_id: str) -> dict[str, Any] | None:
         """Finds thread info by numeric thread_id."""
         clean_tid = str(thread_id or "").strip()
         if not clean_tid:
@@ -517,7 +516,7 @@ class InstagramDB:
             finally:
                 conn.close()
 
-    def get_thread_by_user(self, username: str) -> Optional[Dict[str, Any]]:
+    def get_thread_by_user(self, username: str) -> dict[str, Any] | None:
         """Finds thread info by username or full_name."""
         clean_u = str(username or "").lstrip("@").strip().lower()
         if not clean_u:
@@ -540,7 +539,7 @@ class InstagramDB:
             finally:
                 conn.close()
 
-    def get_all_threads(self) -> List[Dict[str, Any]]:
+    def get_all_threads(self) -> list[dict[str, Any]]:
         """Returns all cached thread identities."""
         with self._lock:
             conn = self._get_connection()
@@ -558,15 +557,15 @@ class InstagramDB:
     def record_story(
         self,
         username: str,
-        story_id: Optional[str] = None,
-        story_url: Optional[str] = None,
+        story_id: str | None = None,
+        story_url: str | None = None,
         media_type: str = "image",
-        media_url: Optional[str] = None,
-        caption: Optional[str] = None,
+        media_url: str | None = None,
+        caption: str | None = None,
         has_story: bool = True,
-        detected_at: Optional[float] = None,
-        metadata: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, Any]:
+        detected_at: float | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         """Records a detected Instagram story and appends a story timeline event."""
         ts = float(detected_at or time.time())
         iso_str = _now_iso()
@@ -637,18 +636,18 @@ class InstagramDB:
     def record_profile(
         self,
         username: str,
-        full_name: Optional[str] = None,
-        user_id: Optional[str] = None,
-        bio: Optional[str] = None,
+        full_name: str | None = None,
+        user_id: str | None = None,
+        bio: str | None = None,
         followers_count: int = 0,
         following_count: int = 0,
         posts_count: int = 0,
         is_verified: bool = False,
         is_private: bool = False,
-        profile_pic_url: Optional[str] = None,
-        url: Optional[str] = None,
-        metadata: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, Any]:
+        profile_pic_url: str | None = None,
+        url: str | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         """Records or updates an Instagram user profile in `insta.db`."""
         clean_user = str(username or "unknown").lstrip("@").strip().lower()
         now_ts = time.time()
@@ -704,13 +703,13 @@ class InstagramDB:
     def get_recent_messages(
         self,
         limit: int = 50,
-        minutes: Optional[float] = None,
-        sender: Optional[str] = None,
-        thread_id: Optional[str] = None,
-    ) -> List[Dict[str, Any]]:
+        minutes: float | None = None,
+        sender: str | None = None,
+        thread_id: str | None = None,
+    ) -> list[dict[str, Any]]:
         """Retrieves recent messages from `insta.db`, optionally filtered by timeframe, sender, or thread."""
         query = "SELECT * FROM messages WHERE 1=1"
-        params: List[Any] = []
+        params: list[Any] = []
 
         if minutes is not None:
             cutoff = time.time() - (minutes * 60.0)
@@ -751,7 +750,7 @@ class InstagramDB:
             try:
                 cur = conn.cursor()
                 rows = cur.execute(query, params).fetchall()
-                results: List[Dict[str, Any]] = []
+                results: list[dict[str, Any]] = []
                 for r in rows:
                     item = dict(r)
                     if item.get("metadata"):
@@ -767,12 +766,12 @@ class InstagramDB:
     def get_recent_stories(
         self,
         limit: int = 30,
-        minutes: Optional[float] = None,
-        username: Optional[str] = None,
-    ) -> List[Dict[str, Any]]:
+        minutes: float | None = None,
+        username: str | None = None,
+    ) -> list[dict[str, Any]]:
         """Retrieves recent detected stories from `insta.db`."""
         query = "SELECT * FROM stories WHERE 1=1"
-        params: List[Any] = []
+        params: list[Any] = []
 
         if minutes is not None:
             cutoff = time.time() - (minutes * 60.0)
@@ -791,7 +790,7 @@ class InstagramDB:
             try:
                 cur = conn.cursor()
                 rows = cur.execute(query, params).fetchall()
-                results: List[Dict[str, Any]] = []
+                results: list[dict[str, Any]] = []
                 for r in rows:
                     item = dict(r)
                     if item.get("metadata"):
@@ -804,7 +803,7 @@ class InstagramDB:
             finally:
                 conn.close()
 
-    def get_all_story_posters(self, since_hours: float = 24.0) -> List[Dict[str, Any]]:
+    def get_all_story_posters(self, since_hours: float = 24.0) -> list[dict[str, Any]]:
         """Returns distinct users who posted stories in the last N hours."""
         cutoff = time.time() - (since_hours * 3600.0)
         with self._lock:
@@ -825,7 +824,7 @@ class InstagramDB:
             finally:
                 conn.close()
 
-    def search_messages(self, query: str, limit: int = 20) -> List[Dict[str, Any]]:
+    def search_messages(self, query: str, limit: int = 20) -> list[dict[str, Any]]:
         """Full-text search across stored Instagram messages."""
         q = f"%{query.strip()}%"
         with self._lock:
@@ -850,48 +849,48 @@ def get_insta_db() -> InstagramDB:
     return InstagramDB.get_instance()
 
 
-def record_insta_message(**kwargs: Any) -> Dict[str, Any]:
+def record_insta_message(**kwargs: Any) -> dict[str, Any]:
     return get_insta_db().record_message(**kwargs)
 
 
-def record_messages_batch(messages: List[Dict[str, Any]]) -> int:
+def record_messages_batch(messages: list[dict[str, Any]]) -> int:
     return get_insta_db().record_messages_batch(messages)
 
 
-def record_insta_messages_batch(messages: List[Dict[str, Any]]) -> int:
+def record_insta_messages_batch(messages: list[dict[str, Any]]) -> int:
     return get_insta_db().record_messages_batch(messages)
 
 
-def record_insta_story(**kwargs: Any) -> Dict[str, Any]:
+def record_insta_story(**kwargs: Any) -> dict[str, Any]:
     return get_insta_db().record_story(**kwargs)
 
 
-def record_insta_profile(**kwargs: Any) -> Dict[str, Any]:
+def record_insta_profile(**kwargs: Any) -> dict[str, Any]:
     return get_insta_db().record_profile(**kwargs)
 
 
 def is_insta_message_recorded(
-    sender: str, content: str, thread_id: Optional[str] = None
+    sender: str, content: str, thread_id: str | None = None
 ) -> bool:
     return get_insta_db().is_message_recorded(
         sender=sender, content=content, thread_id=thread_id
     )
 
 
-def get_known_insta_message_hashes(thread_id: Optional[str] = None) -> Set[str]:
+def get_known_insta_message_hashes(thread_id: str | None = None) -> set[str]:
     return get_insta_db().get_known_message_hashes(thread_id=thread_id)
 
 
 def normalize_msg_keys(
-    sender: str, content: str, thread_id: Optional[str] = None
-) -> Set[str]:
+    sender: str, content: str, thread_id: str | None = None
+) -> set[str]:
     c = str(content or "").strip()
     s = str(sender or "").strip()
     s_lower = s.lower()
     clean_s = re.sub(r"[\s\u200b-\u200f\ufeff]+", "", s_lower).lstrip("@")
     alpha_s = re.sub(r"[^a-zA-Z0-9_\u0900-\u097F]", "", s_lower)
 
-    keys: Set[str] = {
+    keys: set[str] = {
         f"{s_lower}:{c}",
         f"{clean_s}:{c}",
     }
@@ -904,16 +903,16 @@ def normalize_msg_keys(
     return keys
 
 
-def get_thread_watermark(thread_id: str) -> Tuple[Optional[str], float]:
+def get_thread_watermark(thread_id: str) -> tuple[str | None, float]:
     """Returns (last_msg_id, last_timestamp) for a given thread from `insta.db`."""
     return get_insta_db().get_thread_watermark(thread_id)
 
 
 def set_thread_watermark(
     thread_id: str,
-    last_msg_id: Optional[str],
+    last_msg_id: str | None,
     last_timestamp: float = 0.0,
-    metadata: Optional[Dict[str, Any]] = None,
+    metadata: dict[str, Any] | None = None,
 ) -> None:
     """Updates the high-watermark for a given thread in `insta.db`."""
     get_insta_db().set_thread_watermark(
@@ -927,25 +926,25 @@ def set_thread_watermark(
 def record_thread(
     thread_id: str,
     username: str,
-    full_name: Optional[str] = None,
-    user_id: Optional[str] = None,
+    full_name: str | None = None,
+    user_id: str | None = None,
     is_group: bool = False,
 ) -> None:
     """Records thread mapping (thread_id <-> username <-> full_name) into `insta.db`."""
     get_insta_db().record_thread(thread_id, username, full_name, user_id, is_group)
 
 
-def get_thread_by_id(thread_id: str) -> Optional[Dict[str, Any]]:
+def get_thread_by_id(thread_id: str) -> dict[str, Any] | None:
     """Finds cached thread info by numeric thread_id."""
     return get_insta_db().get_thread_by_id(thread_id)
 
 
-def get_thread_by_user(username: str) -> Optional[Dict[str, Any]]:
+def get_thread_by_user(username: str) -> dict[str, Any] | None:
     """Finds cached thread info by username or full_name."""
     return get_insta_db().get_thread_by_user(username)
 
 
-def get_all_threads() -> List[Dict[str, Any]]:
+def get_all_threads() -> list[dict[str, Any]]:
     """Returns all cached threads."""
     return get_insta_db().get_all_threads()
 

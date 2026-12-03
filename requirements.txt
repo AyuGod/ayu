@@ -47,7 +47,7 @@ pydub
 
 # ── Documents, Data & File Processing ────────────────────────────────────────
 pdfplumber
-PyPDF2
+pypdf
 python-docx
 python-pptx
 pandas

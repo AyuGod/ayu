@@ -4,19 +4,18 @@ Ensures ports are cleared of stale processes before server binding,
 and provides clean socket release and shutdown helpers.
 """
 
+import logging
 import os
 import re
+import socket
+import subprocess
 import sys
 import time
-import socket
-import logging
-import subprocess
-from typing import Optional
 
 logger = logging.getLogger("dronzer_port")
 
 
-def is_port_in_use(port: int, host: str = "0.0.0.0") -> bool:
+def is_port_in_use(port: int, host: str = "127.0.0.1") -> bool:
     """Checks if a TCP port is currently occupied."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -27,7 +26,7 @@ def is_port_in_use(port: int, host: str = "0.0.0.0") -> bool:
             return True
 
 
-def find_pid_using_port(port: int) -> Optional[int]:
+def find_pid_using_port(port: int) -> int | None:
     """Finds the process ID (PID) currently listening on the given TCP port."""
     if sys.platform == "win32":
         try:
@@ -81,7 +80,7 @@ def kill_process_by_pid(pid: int, force: bool = True) -> bool:
         return False
 
 
-def free_port(port: int, host: str = "0.0.0.0", max_wait_seconds: float = 3.0) -> bool:
+def free_port(port: int, host: str = "127.0.0.1", max_wait_seconds: float = 3.0) -> bool:
     """
     Checks if a port is in use. If occupied by a stale process, automatically
     identifies the PID, terminates it, and waits until the port is cleared.
