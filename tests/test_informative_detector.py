@@ -195,3 +195,220 @@ def test_social_signals_preserves_informative_summary_and_category() -> None:
     assert "[COORDINATION]" in ev.title
     assert "flat key" in ev.message.lower()
 
+
+def test_informative_detector_writes_jsonl_log_and_default_path(tmp_path: Path) -> None:
+    import json
+
+    default_det = InformativeMessageDetector(use_default_llm=False)
+    assert default_det.log_path.parts[-4:] == (".logs", ".ayu", "logs", "informative_detector.jsonl")
+
+    log_file = tmp_path / "informative_detector.jsonl"
+    det = InformativeMessageDetector(use_default_llm=False, log_path=log_file)
+    det.evaluate("ok", burst_count=1, sender_trust=0.6)
+    det.evaluate("Kb jaoge flat pr?", burst_count=2, sender_trust=0.7)
+
+    lines = log_file.read_text(encoding="utf-8").strip().splitlines()
+    assert len(lines) == 2
+    first = json.loads(lines[0])
+    second = json.loads(lines[1])
+    assert first["stage_used"] == "STAGE0_NOISE"
+    assert second["burst_count"] == 2
+    assert "ts" in second and "datetime" in second
+
+
+def test_proactive_speaks_informative_only_when_user_active_on_pc(tmp_path: Path) -> None:
+    import time
+
+    from brain.awareness.proactive.contracts import (
+        ModalityTier,
+        ScreenContext,
+        SituationSnapshot,
+        UserFlowState,
+    )
+
+    log_file = tmp_path / "informative_detector.jsonl"
+    det = InformativeMessageDetector(
+        llm_verifier=lambda _s, _u: {
+            "is_informative": True,
+            "category": "COORDINATION",
+            "urgency": 0.78,
+            "language": "hinglish",
+            "confidence": 0.92,
+            "summary": "Asking if you need the flat key and when you will go to the flat.",
+        },
+        cache_path=tmp_path / "cache.json",
+        log_path=log_file,
+        high_threshold=0.95,
+    )
+    det.evaluate("Hello kaha ho\nChabhi nahi chahiye kya tumhe\nKb jaoge flat pr", burst_count=3, sender_trust=0.7)
+
+    sig = CommunicationSocialSignals(informative_log_path=log_file, start_from_end=False)
+    now = time.time()
+
+    def _make_sit(*, idle_s: float, flow: UserFlowState, in_call: bool = False) -> SituationSnapshot:
+        return SituationSnapshot(
+            timestamp=now,
+            flow_state=flow,
+            veto_class="ABSOLUTE" if in_call else "NONE",
+            r_soft=0.8,
+            r_effective=0.0 if in_call else 0.8,
+            intervenability=0.0 if in_call else 0.8,
+            timing_action="DEFER" if in_call else "ACT_NOW",
+            recommended_delay_s=0.0,
+            idle_s=idle_s,
+            vad_prob=0.0,
+            in_call=in_call,
+            screen_share=False,
+            dnd=False,
+            password_focus=False,
+            ai_speaking=False,
+            focus_mode=False,
+            screen=ScreenContext(process_name="Code.exe", window_title="editor"),
+        )
+
+    # 1. User is away from PC (no keyboard/mouse) -> hold alert
+    assert sig.poll(_make_sit(idle_s=120.0, flow=UserFlowState.AWAY), now=now) == []
+    # 2. User is in DEEP_FLOW or in a call even if active -> hold alert (don't drop it)
+    assert sig.poll(_make_sit(idle_s=1.0, flow=UserFlowState.DEEP_FLOW), now=now + 0.5) == []
+    assert sig.poll(_make_sit(idle_s=1.0, flow=UserFlowState.ACTIVE_TASK, in_call=True), now=now + 1) == []
+    # 3. User touches keyboard/mouse (idle_s < 15s) and exits DEEP_FLOW/call -> speak held alert!
+    events = sig.poll(_make_sit(idle_s=1.5, flow=UserFlowState.ACTIVE_TASK), now=now + 2)
+    assert len(events) == 1
+    assert events[0].event_type == "INFORMATIVE_MESSAGE_VOICE"
+    assert events[0].min_tier >= ModalityTier.SOFT_VOICE_NUDGE
+    assert "flat key" in events[0].message.lower()
+    # 4. Already delivered -> not repeated on next poll
+    assert sig.poll(_make_sit(idle_s=1.0, flow=UserFlowState.ACTIVE_TASK), now=now + 3) == []
+
+
+def test_cognitive_adapter_v41_rescues_archived_only_message(tmp_path: Path) -> None:
+    from brain.cognitive.adapter import CognitiveAdapter
+    from brain.cognitive.core.config import CognitiveConfig
+
+    cfg = CognitiveConfig(data_dir=tmp_path, db_path=tmp_path / "cog.db", informative_llm_enabled=True)
+    adapter = CognitiveAdapter(config=cfg)
+    log_file = tmp_path / "informative_detector.jsonl"
+    adapter.informative_detector.log_path = log_file
+    adapter.informative_detector.llm_verifier = lambda _s, _u: {
+        "is_informative": True,
+        "category": "QUESTION",
+        "urgency": 0.75,
+        "language": "hinglish",
+        "confidence": 0.90,
+        "summary": "Asking if you need the key.",
+    }
+    adapter.informative_detector.high_threshold = 0.95
+
+    res = adapter.on_message({
+        "platform": "whatsapp",
+        "sender": "Boss",
+        "sender_id": "199548643356806",
+        "thread_id": "199548643356806@lid",
+        "text": "Cabhi cahiye?",
+        "meta": {"directed": True},
+    })
+    assert res["kind"] == "ARCHIVED_ONLY"
+    assert log_file.is_file()
+    content = log_file.read_text(encoding="utf-8")
+    assert '"is_informative": true' in content
+    assert "Asking if you need the key." in content
+
+
+def test_companion_phrasing_speaks_like_loyal_companion_with_sender_and_context(tmp_path: Path) -> None:
+    import time
+
+    from brain.awareness.proactive.communication.social_signals import _format_spoken_sender
+    from brain.awareness.proactive.contracts import (
+        ModalityTier,
+        ScreenContext,
+        SituationSnapshot,
+        SocialDecision,
+        UserFlowState,
+    )
+    from brain.awareness.proactive.delivery.companion_phrasing import CompanionPhrasing
+    from brain.cognitive.adapter import CognitiveAdapter
+    from brain.cognitive.core.config import CognitiveConfig
+
+    assert _format_spoken_sender("Farhan") == "Farhan"
+    assert _format_spoken_sender("farhan_khan99") == "farhan_khan99"
+    assert _format_spoken_sender("199548643356806@lid") == "someone"
+
+    cfg = CognitiveConfig(data_dir=tmp_path, db_path=tmp_path / "cog.db", informative_llm_enabled=True)
+    adapter = CognitiveAdapter(config=cfg)
+    log_file = tmp_path / "informative_detector.jsonl"
+    adapter.informative_detector.log_path = log_file
+    adapter.informative_detector.llm_verifier = lambda _s, _u: {
+        "is_informative": True,
+        "category": "COORDINATION",
+        "urgency": 0.80,
+        "language": "hinglish",
+        "confidence": 0.94,
+        "summary": "asking about taking the keys as he is going to college",
+        "companion_note": "you should quickly take them before he leaves",
+    }
+    adapter.informative_detector.high_threshold = 0.95
+
+    adapter.on_message({
+        "platform": "whatsapp",
+        "sender": "Farhan",
+        "sender_id": "farhan_1",
+        "thread_id": "farhan_1@lid",
+        "text": "Chabhi le lo mai college ja rha hu",
+        "meta": {"directed": True},
+    })
+
+    sig = CommunicationSocialSignals(informative_log_path=log_file, start_from_end=False)
+    now = time.time()
+    sit = SituationSnapshot(
+        timestamp=now,
+        flow_state=UserFlowState.ACTIVE_TASK,
+        veto_class="NONE",
+        r_soft=0.8,
+        r_effective=0.8,
+        intervenability=0.8,
+        timing_action="ACT_NOW",
+        recommended_delay_s=0.0,
+        idle_s=1.0,
+        vad_prob=0.0,
+        in_call=False,
+        screen_share=False,
+        dnd=False,
+        password_focus=False,
+        ai_speaking=False,
+        focus_mode=False,
+        screen=ScreenContext(process_name="Code.exe", window_title="editor"),
+    )
+    events = sig.poll(sit, now=now)
+    assert len(events) == 1
+
+    turn = CompanionPhrasing.render(
+        SocialDecision(action="SPEAK", tier=ModalityTier.SOFT_VOICE_NUDGE, events=events, score=0.82, reason="informative"),
+        sit,
+        user_name="Boss",
+    )
+    assert "Boss" in turn.spoken_prompt
+    assert "Farhan" in turn.spoken_prompt
+    assert "college" in turn.spoken_prompt
+    assert "quickly take them" in turn.spoken_prompt
+    assert "do NOT mention the messaging app/platform" in turn.spoken_prompt
+
+    # Verify PreSpeechReasoner preserves SOFT_VOICE_NUDGE during ACTIVE_TASK for INFORMATIVE_MESSAGE_VOICE
+    from brain.awareness.proactive.emotion import AffectiveState, CareStance
+    from brain.awareness.proactive.reasoning import PreSpeechReasoner
+
+    trace = PreSpeechReasoner.deliberate(
+        SocialDecision(action="SPEAK", tier=ModalityTier.SOFT_VOICE_NUDGE, events=events, score=0.82, reason="informative"),
+        sit,
+        AffectiveState(
+            timestamp=now,
+            valence=0.2,
+            arousal=0.3,
+            stress_load=0.1,
+            social_warmth=0.7,
+            care_stance=CareStance.WARM_PRESENCE,
+            emotional_summary="warm",
+        ),
+    )
+    assert trace.chosen_tier >= ModalityTier.SOFT_VOICE_NUDGE
+
+

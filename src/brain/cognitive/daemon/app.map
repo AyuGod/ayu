@@ -513,7 +513,11 @@
         "utility",
         "error",
         "diagnostic",
-        "background"
+        "background",
+        "lock screen",
+        "session management",
+        "login",
+        "screensaver"
       ],
       "classes": [
         "CabinetWClass",
@@ -708,7 +712,9 @@
     "shellexperiencehost.exe": "SYSTEM",
     "shellexperiencehost": "SYSTEM",
     "resqfly.exe": "SYSTEM",
-    "resqfly": "SYSTEM"
+    "resqfly": "SYSTEM",
+    "lockapp.exe": "SYSTEM",
+    "lockapp": "SYSTEM"
   },
   "content_detection": {
     "file_extensions": {

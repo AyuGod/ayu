@@ -8,7 +8,9 @@ post-call transitions strictly via OS hardware probes (never broken call_assista
 
 from __future__ import annotations
 
+import json
 import time
+from pathlib import Path
 from typing import Any
 
 from brain.awareness.proactive.contracts import (
@@ -16,17 +18,66 @@ from brain.awareness.proactive.contracts import (
     ProactiveEvent,
     ProactivePOV,
     SituationSnapshot,
+    UserFlowState,
 )
 
 
-class CommunicationSocialSignals:
-    """Converts call transitions and incoming social deliveries into `ProactiveEvent`s."""
+def _default_informative_log_path() -> Path:
+    try:
+        from core.config import INFORMATIVE_DETECTOR_LOG
+        return Path(INFORMATIVE_DETECTOR_LOG)
+    except Exception:
+        return Path(__file__).resolve().parents[5] / ".logs" / ".ayu" / "logs" / "informative_detector.jsonl"
 
-    def __init__(self) -> None:
+
+def _format_spoken_sender(raw_sender: str) -> str:
+    """Return a speakable name/handle across platforms, or 'someone' for raw numeric IDs."""
+    s = str(raw_sender or "").strip()
+    if s.startswith("unverified:"):
+        s = s[len("unverified:") :].strip()
+    if "<" in s:
+        s = s.split("<", 1)[0].strip()
+    if "@" in s:
+        local, domain = s.split("@", 1)
+        if domain.endswith(("lid", "whatsapp.net", "g.us")) or not any(ch.isalpha() for ch in local):
+            s = local.strip()
+    s = s.strip("\"' ")
+    if any(ch.isalpha() for ch in s):
+        return s
+    return "someone"
+
+
+class CommunicationSocialSignals:
+    """
+    Converts call transitions, incoming social deliveries, and `informative_detector.jsonl`
+    events into `ProactiveEvent`s. Holds informative voice alerts while the user is away
+    from the PC and speaks them once keyboard/mouse activity is detected (`sit.idle_s < 15s`).
+    """
+
+    def __init__(
+        self,
+        *,
+        informative_log_path: Path | None = None,
+        active_pc_idle_threshold_s: float = 15.0,
+        start_from_end: bool = True,
+    ) -> None:
         self._was_in_call: bool = False
         self._call_started_ts: float = 0.0
         self._last_call_app: str = "call"
         self._pending_wrapup: tuple[float, float, str] | None = None
+
+        self.informative_log_path = (
+            Path(informative_log_path) if informative_log_path is not None else _default_informative_log_path()
+        )
+        self.active_pc_idle_threshold_s = float(active_pc_idle_threshold_s)
+        self._log_offset: int = 0
+        if start_from_end and self.informative_log_path.is_file():
+            try:
+                self._log_offset = self.informative_log_path.stat().st_size
+            except Exception:
+                self._log_offset = 0
+        self._pending_informative: list[dict[str, Any]] = []
+        self._seen_informative_keys: set[str] = set()
 
     def from_cognitive_delivery(self, payload: dict[str, Any]) -> ProactiveEvent | None:
         """Convert an outbound CognitiveAdapter delivery dict into a ProactiveEvent."""
@@ -58,10 +109,97 @@ class CommunicationSocialSignals:
             metadata=dict(payload),
         )
 
+    def _ingest_new_informative_logs(self, curr: float) -> None:
+        """Incrementally tail `.logs/.ayu/logs/informative_detector.jsonl` for `is_informative=True`."""
+        if not self.informative_log_path.is_file():
+            return
+        try:
+            size = self.informative_log_path.stat().st_size
+            if size < self._log_offset:
+                self._log_offset = 0  # log rotated
+            if size == self._log_offset:
+                return
+            with open(self.informative_log_path, encoding="utf-8") as fh:
+                fh.seek(self._log_offset)
+                chunk = fh.read()
+                self._log_offset = fh.tell()
+        except Exception:
+            return
+
+        for line in chunk.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                rec = json.loads(line)
+            except Exception:
+                continue
+            if not isinstance(rec, dict) or not rec.get("is_informative"):
+                continue
+            ts_val = float(rec.get("ts") or curr)
+            if (curr - ts_val) > 1800.0:
+                continue  # skip stale entries > 30 min old
+            summary = str(rec.get("summary") or rec.get("preview") or "").strip()
+            if not summary:
+                continue
+            dedup = f"{rec.get('category', 'INFO')}:{summary[:80]}".lower()
+            if dedup in self._seen_informative_keys:
+                continue
+            self._seen_informative_keys.add(dedup)
+            if len(self._seen_informative_keys) > 200:
+                self._seen_informative_keys.clear()
+            self._pending_informative.append(rec)
+            if len(self._pending_informative) > 20:
+                self._pending_informative = self._pending_informative[-20:]
+
+    def _is_user_active_on_pc(self, sit: SituationSnapshot) -> bool:
+        """True when keyboard/mouse input was recently detected and user is not away/deep-flow/in-call/DND."""
+        if sit.flow_state in (UserFlowState.AWAY, UserFlowState.DEEP_FLOW) or sit.veto_class == "ABSOLUTE":
+            return False
+        if sit.in_call or sit.screen_share or sit.dnd or sit.password_focus or sit.ai_speaking:
+            return False
+        return float(sit.idle_s) < self.active_pc_idle_threshold_s
+
     def poll(self, sit: SituationSnapshot, now: float | None = None) -> list[ProactiveEvent]:
-        """Detect OS-probe call start/end transitions for human-like post-call wrap-ups."""
+        """Detect OS-probe call transitions and speak held informative messages when user is active on PC."""
         curr = time.time() if now is None else now
         events: list[ProactiveEvent] = []
+
+        self._ingest_new_informative_logs(curr)
+        # Expire stale pending alerts (> 30 min)
+        self._pending_informative = [
+            rec for rec in self._pending_informative if (curr - float(rec.get("ts") or curr)) <= 1800.0
+        ]
+        if self._pending_informative and self._is_user_active_on_pc(sit):
+            ready = self._pending_informative[:]
+            self._pending_informative.clear()
+            for rec in ready:
+                cat = str(rec.get("category") or "INFO").upper()
+                summary = str(rec.get("summary") or rec.get("preview") or "").strip()
+                companion_note = str(rec.get("companion_note") or "").strip()
+                spoken_sender = _format_spoken_sender(str(rec.get("sender") or ""))
+                urgency = float(rec.get("urgency") or 0.7)
+                is_crit = urgency >= 0.85
+                msg_body = f"{summary} — {companion_note}" if companion_note else summary
+                events.append(
+                    ProactiveEvent(
+                        pov=ProactivePOV.COMMUNICATION,
+                        event_type="INFORMATIVE_MESSAGE_VOICE",
+                        title=f"Message from {spoken_sender}",
+                        message=msg_body[:260],
+                        severity=max(0.65, min(0.95, urgency)),
+                        urgency=max(0.65, min(0.95, urgency)),
+                        confidence=float(rec.get("confidence") or 0.85),
+                        dedup_key=f"comm:inf:{cat}:{summary[:40]}".lower(),
+                        topic=f"informative:{cat}".lower(),
+                        ttl_s=900.0,
+                        requires_breakpoint=False,
+                        min_tier=ModalityTier.SOFT_VOICE_NUDGE,
+                        max_tier=ModalityTier.URGENT_VOICE_INTERRUPT if is_crit else ModalityTier.SOFT_VOICE_NUDGE,
+                        metadata={**rec, "spoken_sender": spoken_sender, "companion_note": companion_note},
+                        created_at=curr,
+                    )
+                )
 
         if sit.in_call and not self._was_in_call:
             self._call_started_ts = curr

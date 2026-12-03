@@ -177,6 +177,16 @@ class CognitiveAdapter:
         )
         self.why_reporter = WhyReporter(history_capacity=200)
         self.escalation = EscalationManager(default_ack_timeout_sec=90.0)
+        from brain.cognitive.attention.informative_detector import InformativeMessageDetector
+        _inf_cache = (self.config.data_dir / "informative_cache.json") if self.config.data_dir else None
+        self.informative_detector = InformativeMessageDetector(
+            embedder=self.embedder,
+            cache_path=_inf_cache,
+            use_default_llm=bool(self.config.informative_llm_enabled),
+            rpm_limit=float(self.config.informative_llm_rpm_limit),
+            group_rpm_limit=float(self.config.informative_group_rpm_limit),
+            report_language=str(self.config.informative_report_language),
+        )
 
         # 4. Security & Privacy Stack
         self._authority = ConfirmationAuthority(secrets.token_bytes(32))
@@ -452,6 +462,32 @@ class CognitiveAdapter:
                 bypass_accumulator=bool(rule_eval.bypass_accumulator and not rule_eval.is_blocked),
             )
             outcome: Outcome = self.engine.handle_incoming(inc, now)
+
+            if outcome.kind == "ARCHIVED_ONLY" and not is_crit and clean_text:
+                saved_contact = self.engine.book.contact_for(ident)
+                resolved_sender = saved_contact or sender
+                inf_verdict = self.informative_detector.evaluate(
+                    clean_text,
+                    vec=vec,
+                    burst_count=max(1, int(meta.get("burst_count", 1))),
+                    sender_trust=trust,
+                    is_dm=bool(meta.get("directed", True)),
+                    allow_llm=bool(self.config.informative_llm_enabled),
+                    sender=resolved_sender,
+                    platform=platform,
+                )
+                if inf_verdict.is_informative:
+                    try:
+                        self.watcher.log("INFORMATIVE_DETECTED", {
+                            "thread_id": thread_id,
+                            "sender": sender,
+                            "category": inf_verdict.category,
+                            "language": inf_verdict.language,
+                            "stage": inf_verdict.stage_used,
+                            "urgency": round(inf_verdict.urgency, 3),
+                        })
+                    except Exception:
+                        pass
 
             if outcome.proposal is not None:
                 why = self.why_reporter.build_why_card(

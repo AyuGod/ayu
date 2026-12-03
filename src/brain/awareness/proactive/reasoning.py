@@ -137,10 +137,11 @@ class PreSpeechReasoner:
 
         # 5. Deep Flow / Active Task guard for non-critical speech
         high_urgent_sys = any(e.severity >= 0.86 and e.urgency >= 0.90 for e in events)
+        has_informative_voice = any(t == "INFORMATIVE_MESSAGE_VOICE" for t in types)
         if (
             sit.flow_state in (UserFlowState.DEEP_FLOW, UserFlowState.ACTIVE_TASK)
             and tier >= ModalityTier.SOFT_VOICE_NUDGE
-            and not (high_urgent_sys and sit.flow_state == UserFlowState.ACTIVE_TASK)
+            and not ((high_urgent_sys or has_informative_voice) and sit.flow_state == UserFlowState.ACTIVE_TASK)
         ):
             return ReasoningTrace(
                 should_deliver=True,
