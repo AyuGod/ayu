@@ -1028,7 +1028,7 @@ class InstagramService:
     ) -> dict[str, Any]:
         """
         Retrieves recent chronological messages from a specific conversation thread with a user or thread ID.
-        Resolves aliases (e.g. 'sister' -> 'invisibleinreallife') and maps usernames to numeric thread IDs.
+        Resolves aliases (e.g. 'sister' -> 'jane_doe') and maps usernames to numeric thread IDs.
         """
         if not self.is_authenticated():
             raise InstagramSessionExpired("Instagram is not authenticated.")

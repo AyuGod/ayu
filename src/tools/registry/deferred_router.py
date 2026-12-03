@@ -43,8 +43,6 @@ NEVER_DEFER_SHARED: frozenset[str] = frozenset({
     "clarify",
     "locate_file",
     "read_file",
-    "write_file",
-    "edit_file",
     "search_files",
     "search_web",
     "bash__run_script",
@@ -54,6 +52,8 @@ NEVER_DEFER_SHARED: frozenset[str] = frozenset({
 
 # Coding harness tools kept directly visible when requesting dev / all scope.
 DEV_HARNESS_TOOLS: frozenset[str] = frozenset({
+    "write_file",
+    "edit_file",
     "patch_files",
     "ayu_exec_code",
     "workspace_checkpoint",
