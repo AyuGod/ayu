@@ -21,12 +21,12 @@ from __future__ import annotations
 import json
 import logging
 from enum import Enum
-from typing import Any, Dict, List, Optional, Set, Union
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 from brain.cognitive.arbitration.timing import HwSnapshot
-from brain.cognitive.execution.action_gate import AutonomyLevel
-from brain.cognitive.security.action_gate import IRREVERSIBLE
+from brain.cognitive.security.action_gate import IRREVERSIBLE, AutonomyLevel
 from brain.cognitive.security.provenance import Prov, Provenance
 
 logger = logging.getLogger("AYU.Cognitive.SelfCheck")
@@ -80,11 +80,11 @@ class DeliberationSelfCheck(BaseModel):
         ...,
         description="The chosen intervention stance balancing urgency vs restraint."
     )
-    tool_name: Optional[str] = Field(
+    tool_name: str | None = Field(
         default=None,
         description="Target tool or action name if decision is ACT_* or ASK_CONFIRMATION."
     )
-    tool_arguments: Dict[str, Any] = Field(
+    tool_arguments: dict[str, Any] = Field(
         default_factory=dict,
         description="Sanitized parameters for the tool invocation."
     )
@@ -102,9 +102,9 @@ class ValidatedDecision(BaseModel):
     final_stance: InterventionStance
     effective_autonomy: AutonomyLevel
     was_clamped: bool
-    clamp_reasons: List[str]
+    clamp_reasons: list[str]
     self_check: DeliberationSelfCheck
-    audit_dict: Dict[str, Any]
+    audit_dict: dict[str, Any]
 
 
 class SelfCheckPromptBuilder:
@@ -128,15 +128,15 @@ class SelfCheckPromptBuilder:
         cls,
         event_summary: str,
         sender_info: str,
-        provenance: Union[Prov, int],
+        provenance: Prov | int,
         is_tainted: bool,
-        candidate_tool: Optional[str] = None,
-        candidate_args: Optional[Dict[str, Any]] = None,
-        hw_snapshot: Optional[HwSnapshot] = None,
+        candidate_tool: str | None = None,
+        candidate_args: dict[str, Any] | None = None,
+        hw_snapshot: HwSnapshot | None = None,
         focus_vector_summary: str = "",
         urgency_score: float = 0.0,
         stakes_score: float = 0.0,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Builds the complete payload and system instruction for Gemini or other LLMs.
         """
@@ -179,11 +179,11 @@ class SelfCheckValidator:
     def validate_and_clamp(
         cls,
         check: DeliberationSelfCheck,
-        hw_snapshot: Optional[HwSnapshot] = None,
-        provenance: Union[Prov, int] = Prov.EXTERNAL_UNTRUSTED,
+        hw_snapshot: HwSnapshot | None = None,
+        provenance: Prov | int = Prov.EXTERNAL_UNTRUSTED,
         is_tainted: bool = False,
-        irreversible_tools: Optional[Set[str]] = None,
-        conformal_pass: Optional[bool] = None,
+        irreversible_tools: set[str] | None = None,
+        conformal_pass: bool | None = None,
     ) -> ValidatedDecision:
         """
         Validates model stance and applies deterministic safety invariants.
@@ -193,7 +193,7 @@ class SelfCheckValidator:
         irrev_set = irreversible_tools if irreversible_tools is not None else IRREVERSIBLE
         tool_name = (check.tool_name or "").lower().strip()
 
-        clamp_reasons: List[str] = []
+        clamp_reasons: list[str] = []
         final_stance = check.decision
         was_clamped = False
 

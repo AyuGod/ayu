@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import asyncio
 import time
-from typing import Awaitable, Optional, TypeVar
+from collections.abc import Awaitable
+from typing import TypeVar
 
 T = TypeVar("T")
 
@@ -37,7 +38,7 @@ class WallClockQuota:
 
     def __init__(
         self,
-        max_wall_seconds: Optional[float] = None,
+        max_wall_seconds: float | None = None,
         *,
         wrapup_ratio: float = 0.80,
     ) -> None:
@@ -76,7 +77,7 @@ class WallClockQuota:
 async def await_with_deadline(
     coro: Awaitable[T],
     *,
-    timeout_s: Optional[float],
+    timeout_s: float | None,
     label: str = "step",
 ) -> T:
     """Await `coro` with an optional wall-clock timeout, raising `StepDeadlineError` on expiry."""
@@ -84,7 +85,7 @@ async def await_with_deadline(
         return await coro
     try:
         return await asyncio.wait_for(coro, timeout=float(timeout_s))
-    except asyncio.TimeoutError as exc:
+    except TimeoutError as exc:
         raise StepDeadlineError(label, float(timeout_s)) from exc
 
 

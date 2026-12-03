@@ -17,7 +17,6 @@ within a 10-second window.
 
 from __future__ import annotations
 
-import hashlib
 import io
 import json
 import logging
@@ -27,17 +26,18 @@ import threading
 import time
 import wave
 import xml.etree.ElementTree as ET
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+from typing import Any
 
 import numpy as np
 import sounddevice as sd
 
 # Core AYU subsystems
 from actions.user import get_user_name
-from core.config import AYU_DIR, CALL_REPORTS_DIR as DELIVERABLES_DIR
-from speech.gemini import create_gemini_client, get_gemini_api_key
+from core.config import CALL_REPORTS_DIR as DELIVERABLES_DIR
+from speech.gemini import create_gemini_client
 
 logger = logging.getLogger("AYU.CallAssistant")
 
@@ -70,7 +70,7 @@ _CALL_NOTIFICATION_HINTS = (
     "audio call",
 )
 
-_CALL_MODELS: Tuple[str, ...] = (
+_CALL_MODELS: tuple[str, ...] = (
     "gemini-2.5-flash-lite",
     "gemini-3.8-flash",
     "gemini-flash-latest",
@@ -213,7 +213,7 @@ def _resolve_app_name(raw_text: str = "", primary_id: str = "", proc_name: str =
     return "Voice/Video Call"
 
 
-def _generate_with_fallback(contents: Any, config: Optional[Dict[str, Any]] = None) -> str:
+def _generate_with_fallback(contents: Any, config: dict[str, Any] | None = None) -> str:
     """Invokes Gemini content generation with multi-tier model fallback."""
     try:
         client = create_gemini_client(timeout_ms=10_000)
@@ -223,7 +223,7 @@ def _generate_with_fallback(contents: Any, config: Optional[Dict[str, Any]] = No
 
     for model in _CALL_MODELS:
         try:
-            kwargs: Dict[str, Any] = {"model": model, "contents": contents}
+            kwargs: dict[str, Any] = {"model": model, "contents": contents}
             if config:
                 kwargs["config"] = config
             resp = client.models.generate_content(**kwargs)
@@ -244,7 +244,7 @@ def _generate_with_fallback(contents: Any, config: Optional[Dict[str, Any]] = No
 # Audio Endpoint & Loopback Resolution
 # ---------------------------------------------------------------------------
 
-def get_audio_loopback_device() -> Dict[str, Any]:
+def get_audio_loopback_device() -> dict[str, Any]:
     """
     Finds the optimal audio input / loopback device to record caller's voice.
     Prioritizes direct hardware loopback (Stereo Mix, VB-Cable) and falls back
@@ -296,15 +296,15 @@ def get_audio_loopback_device() -> Dict[str, Any]:
     return {"device": None, "channels": 1, "samplerate": 16000, "label": "Fallback"}
 
 
-def _boost_system_audio_for_call() -> Optional[float]:
+def _boost_system_audio_for_call() -> float | None:
     """
     Temporarily raises microphone gain to maximum scalar and un-ducks Python audio
     during the call screening session. Returns original mic level for clean restoration.
     """
-    orig_mic_level: Optional[float] = None
+    orig_mic_level: float | None = None
     try:
         from pycaw.pycaw import AudioUtilities, IAudioEndpointVolume, ISimpleAudioVolume
-        
+
         # Un-duck Python process session
         for s in AudioUtilities.GetAllSessions():
             if s.Process and s.Process.name().lower() in ("python.exe", "pythonw.exe"):
@@ -329,7 +329,7 @@ def _boost_system_audio_for_call() -> Optional[float]:
     return orig_mic_level
 
 
-def _restore_system_audio_after_call(orig_mic_level: Optional[float]) -> None:
+def _restore_system_audio_after_call(orig_mic_level: float | None) -> None:
     """Restores the operator's microphone level after the call session concludes."""
     if orig_mic_level is not None:
         try:
@@ -347,7 +347,7 @@ def _restore_system_audio_after_call(orig_mic_level: Optional[float]) -> None:
 # Windows Call UI Automation
 # ---------------------------------------------------------------------------
 
-def handle_call_action(event: Optional[Dict[str, Any]] = None, action: str = "accept") -> bool:
+def handle_call_action(event: dict[str, Any] | None = None, action: str = "accept") -> bool:
     """
     Interacts with active Windows call windows, Electron dialogs (Discord), or web browsers
     to accept or decline/hang up an incoming or active voice/video call dynamically.
@@ -359,17 +359,18 @@ def handle_call_action(event: Optional[Dict[str, Any]] = None, action: str = "ac
     hints = _ACCEPT_HINTS if is_accept else _DECLINE_HINTS
 
     app_hint = ""
-    target_hwnd: Optional[int] = None
+    target_hwnd: int | None = None
     if event:
         app_hint = (event.get("app") or event.get("title") or "").lower().strip()
         target_hwnd = event.get("hwnd")
 
     import ctypes
     import ctypes.wintypes
+
     import psutil
     user32 = ctypes.windll.user32
 
-    candidate_hwnds: List[Tuple[int, str, str]] = []
+    candidate_hwnds: list[tuple[int, str, str]] = []
 
     # If exact HWND was tracked during detection, prioritize it
     if target_hwnd and user32.IsWindow(target_hwnd):
@@ -499,20 +500,20 @@ class CallAssistant:
     Manages an autonomous call screening session where AYU acts as the operator's proxy.
     """
 
-    _active_instance: Optional["CallAssistant"] = None
+    _active_instance: CallAssistant | None = None
 
     def __init__(
         self,
-        event: Optional[Dict[str, Any]] = None,
+        event: dict[str, Any] | None = None,
         app_name: str = "",
         caller_name: str = "",
         ui: Any = None,
-        speak_fn: Optional[Callable[[str], None]] = None,
+        speak_fn: Callable[[str], None] | None = None,
     ):
         self.event = dict(event or {})
         self.ui = ui
         self.speak_fn = speak_fn
-        
+
         # Resolve caller identity and app
         self.caller_name = (
             caller_name
@@ -521,27 +522,27 @@ class CallAssistant:
             or self.event.get("preview")
             or "Caller"
         ).strip()
-        
+
         self.app_name = (
             app_name
             or self.event.get("app")
             or self.event.get("source")
             or "Phone Call"
         ).strip()
-        
+
         # Grounding: dynamic operator name from AYU user profile / USER.md
         self.operator_name = get_user_name() or "the operator"
         self.start_time = time.time()
         self.is_active = False
-        self.transcript: List[Dict[str, str]] = []
-        
-        self._loop_thread: Optional[threading.Thread] = None
+        self.transcript: list[dict[str, str]] = []
+
+        self._loop_thread: threading.Thread | None = None
         self._stop_event = threading.Event()
         self._user_took_over = False
-        self._orig_mic_level: Optional[float] = None
+        self._orig_mic_level: float | None = None
 
     @classmethod
-    def get_active(cls) -> Optional["CallAssistant"]:
+    def get_active(cls) -> CallAssistant | None:
         """Return the current running call assistant instance if any."""
         return cls._active_instance
 
@@ -578,7 +579,7 @@ class CallAssistant:
         """Operator intervenes and takes over the call directly."""
         if not self.is_active:
             return
-        
+
         self._user_took_over = True
         self.is_active = False
         self._stop_event.set()
@@ -599,7 +600,7 @@ class CallAssistant:
         """Courteously concludes the call, restores system audio, and renders briefing report."""
         if not self.is_active:
             return
-        
+
         self.is_active = False
         self._stop_event.set()
 
@@ -750,7 +751,7 @@ class CallAssistant:
         Captures caller utterance with instant low-latency energy Voice Activity Detection (VAD).
         Terminates chunking 0.7s after caller concludes talking.
         """
-        recorded_chunks: List[np.ndarray] = []
+        recorded_chunks: list[np.ndarray] = []
         speech_detected = False
         silence_after_speech = 0
         start_t = time.time()
@@ -836,14 +837,14 @@ Rules:
 
         return f"Got it! I've noted that down and I will relay it to {self.operator_name} right away. Goodbye!"
 
-    def _finalize_call_report(self) -> Dict[str, Any]:
+    def _finalize_call_report(self) -> dict[str, Any]:
         """Generates structured JSON report and human-readable Markdown briefing deliverable."""
         duration_sec = int(time.time() - self.start_time)
         mins, secs = divmod(duration_sec, 60)
         duration_str = f"{mins}m {secs}s" if mins > 0 else f"{secs}s"
 
         history_text = "\n".join(f"[{t['time']}] {t['speaker']}: {t['text']}" for t in self.transcript)
-        
+
         summary = "Caller called but left no detailed message."
         action_item = f"Notify {self.operator_name} of missed call."
         urgency = "Normal"
@@ -958,23 +959,23 @@ class CallWatcher:
     the call as an AI proxy.
     """
 
-    _instance: Optional["CallWatcher"] = None
+    _instance: CallWatcher | None = None
 
     def __init__(
         self,
         auto_pickup_seconds: float = 10.0,
         ui: Any = None,
-        speak_fn: Optional[Callable[[str], None]] = None,
+        speak_fn: Callable[[str], None] | None = None,
     ):
         self.auto_pickup_seconds = max(3.0, float(auto_pickup_seconds))
         self.ui = ui
         self.speak_fn = speak_fn
         self._running = False
-        self._thread: Optional[threading.Thread] = None
+        self._thread: threading.Thread | None = None
         self._stop_event = threading.Event()
-        self._seen_notification_ids: Set[int] = set()
-        self._active_call_timer: Optional[threading.Timer] = None
-        self._pending_call: Optional[Dict[str, Any]] = None
+        self._seen_notification_ids: set[int] = set()
+        self._active_call_timer: threading.Timer | None = None
+        self._pending_call: dict[str, Any] | None = None
         self._lock = threading.Lock()
 
         # Resolve Windows Push Notification database
@@ -982,7 +983,7 @@ class CallWatcher:
         self._wpn_db = Path(local) / "Microsoft" / "Windows" / "Notifications" / "wpndatabase.db"
 
     @classmethod
-    def get_instance(cls) -> Optional["CallWatcher"]:
+    def get_instance(cls) -> CallWatcher | None:
         return cls._instance
 
     def start(self) -> None:
@@ -993,10 +994,10 @@ class CallWatcher:
             CallWatcher._instance = self
             self._running = True
             self._stop_event.clear()
-            
+
             # Prime seen IDs with current max
             self._prime_max_notification_id()
-            
+
             self._thread = threading.Thread(
                 target=self._monitor_loop,
                 daemon=True,
@@ -1104,6 +1105,7 @@ class CallWatcher:
         """
         import ctypes
         import ctypes.wintypes
+
         import psutil
 
         user32 = ctypes.windll.user32
@@ -1127,25 +1129,25 @@ class CallWatcher:
             "call from",
         )
 
-        detected: Optional[Dict[str, Any]] = None
-        discord_candidates: List[Tuple[int, str, str]] = []
+        detected: dict[str, Any] | None = None
+        discord_candidates: list[tuple[int, str, str]] = []
 
         def _make_detected(
             hwnd: int,
             title: str,
             pname: str,
-            discord_matched_caller: Optional[str] = None,
-        ) -> Optional[Dict[str, Any]]:
+            discord_matched_caller: str | None = None,
+        ) -> dict[str, Any] | None:
             call_key = f"{hwnd}_{title}"
             seen = getattr(self, "_seen_window_call_keys", None)
             if seen is None:
                 seen = set()
-                setattr(self, "_seen_window_call_keys", seen)
+                self._seen_window_call_keys = seen
             if call_key in seen:
                 return None
             seen.add(call_key)
             if len(seen) > 200:
-                setattr(self, "_seen_window_call_keys", set(list(seen)[-100:]))
+                self._seen_window_call_keys = set(list(seen)[-100:])
 
             app_name = "Discord" if discord_matched_caller else _resolve_app_name(raw_text=title, proc_name=pname)
 
@@ -1237,13 +1239,13 @@ class CallWatcher:
         if detected:
             self._on_incoming_call_detected(detected)
 
-    def _parse_call_payload(self, raw_xml: str, primary_id: str = "") -> Optional[Dict[str, Any]]:
+    def _parse_call_payload(self, raw_xml: str, primary_id: str = "") -> dict[str, Any] | None:
         """Parses toast XML payload to detect if it is an incoming voice/video call."""
         if not raw_xml:
             return None
 
-        texts: List[str] = []
-        actions: List[str] = []
+        texts: list[str] = []
+        actions: list[str] = []
 
         try:
             root = ET.fromstring(raw_xml)
@@ -1304,7 +1306,7 @@ class CallWatcher:
             "detected_time": time.time(),
         }
 
-    def _on_incoming_call_detected(self, call_info: Dict[str, Any]) -> None:
+    def _on_incoming_call_detected(self, call_info: dict[str, Any]) -> None:
         """Fired when a new ringing call arrives. Starts 10-second auto-pickup countdown."""
         active = CallAssistant.get_active()
         if active is not None and active.is_active:
@@ -1341,7 +1343,7 @@ class CallWatcher:
             self._active_call_timer.daemon = True
             self._active_call_timer.start()
 
-    def _execute_auto_pickup(self, call_info: Dict[str, Any]) -> None:
+    def _execute_auto_pickup(self, call_info: dict[str, Any]) -> None:
         """Triggered when the 10-second timer expires and operator has not answered."""
         with self._lock:
             if not self._running:
@@ -1357,7 +1359,7 @@ class CallWatcher:
             app = call_info.get("app", "Phone")
 
             logger.info(f"[CallWatcher] 10s timeout expired. AYU autonomously screening call from '{caller}' on '{app}'...")
-            
+
             if self.ui and hasattr(self.ui, "write_log"):
                 self.ui.write_log(f"🤖 AUTO-PICKUP: Operator did not answer within {int(self.auto_pickup_seconds)}s. AYU screening call...")
 
@@ -1377,11 +1379,11 @@ class CallWatcher:
 # ---------------------------------------------------------------------------
 
 def start_call_proxy(
-    event: Optional[Dict[str, Any]] = None,
+    event: dict[str, Any] | None = None,
     app_name: str = "",
     caller_name: str = "",
     ui: Any = None,
-    speak_fn: Optional[Callable[[str], None]] = None,
+    speak_fn: Callable[[str], None] | None = None,
 ) -> CallAssistant:
     """Helper entry point to initialize and start the autonomous call proxy assistant."""
     assistant = CallAssistant(
@@ -1404,7 +1406,7 @@ def take_over_active_call() -> bool:
     return False
 
 
-def hang_up_active_call(message: Optional[str] = None) -> bool:
+def hang_up_active_call(message: str | None = None) -> bool:
     """Invoked when operator commands AYU to end the screened call."""
     inst = CallAssistant.get_active()
     if inst and inst.is_active:
@@ -1416,7 +1418,7 @@ def hang_up_active_call(message: Optional[str] = None) -> bool:
     return False
 
 
-def get_active_call_assistant() -> Optional[CallAssistant]:
+def get_active_call_assistant() -> CallAssistant | None:
     """Retrieve the active CallAssistant instance if running."""
     return CallAssistant.get_active()
 
@@ -1424,7 +1426,7 @@ def get_active_call_assistant() -> Optional[CallAssistant]:
 def start_call_watcher(
     auto_pickup_seconds: float = 10.0,
     ui: Any = None,
-    speak_fn: Optional[Callable[[str], None]] = None,
+    speak_fn: Callable[[str], None] | None = None,
 ) -> CallWatcher:
     """
     Starts background incoming call listener. Autonomously picks up and screens
@@ -1457,7 +1459,7 @@ def is_call_watcher_active() -> bool:
     return bool(watcher and watcher._running)
 
 
-def find_active_or_incoming_call(app_filter: str = "") -> Optional[Dict[str, Any]]:
+def find_active_or_incoming_call(app_filter: str = "") -> dict[str, Any] | None:
     """
     Actively inspects the Windows system (pending timers, wpndatabase toasts,
     and live desktop windows across Discord, WhatsApp, Google Meet, Teams, etc.)
@@ -1508,13 +1510,14 @@ def find_active_or_incoming_call(app_filter: str = "") -> Optional[Dict[str, Any
     # 3. Check live desktop windows (Discord, browsers, VoIP clients)
     import ctypes
     import ctypes.wintypes
+
     import psutil
     user32 = ctypes.windll.user32
     hdesk = user32.GetThreadDesktop(ctypes.windll.kernel32.GetCurrentThreadId())
     if not hdesk:
         return None
 
-    detected: Optional[Dict[str, Any]] = None
+    detected: dict[str, Any] | None = None
 
     def enum_scan_cb(hwnd, lparam):
         nonlocal detected

@@ -24,7 +24,7 @@ from providers.catalog.perplexity import PerplexityProvider
 from providers.catalog.together import TogetherProvider
 from providers.catalog.xai import XAIProvider
 
-CATALOG_PROVIDERS: Dict[str, Type[BaseLLMProvider]] = {
+CATALOG_PROVIDERS: dict[str, type[BaseLLMProvider]] = {
     "gemini": GeminiProvider,
     "cloudflare": CloudflareProvider,
     "groq": GroqProvider,
@@ -41,10 +41,10 @@ CATALOG_PROVIDERS: Dict[str, Type[BaseLLMProvider]] = {
     "ollama": OllamaProvider,
 }
 
-_INSTANTIATED_PROVIDERS: Dict[str, BaseLLMProvider] = {}
+_INSTANTIATED_PROVIDERS: dict[str, BaseLLMProvider] = {}
 
 
-def get_catalog_provider(name: str) -> Optional[BaseLLMProvider]:
+def get_catalog_provider(name: str) -> BaseLLMProvider | None:
     """Retrieves or instantiates a singleton instance of the named provider."""
     clean = name.lower().strip()
     if clean in _INSTANTIATED_PROVIDERS:
@@ -58,7 +58,7 @@ def get_catalog_provider(name: str) -> Optional[BaseLLMProvider]:
     return None
 
 
-def list_catalog_provider_names() -> List[str]:
+def list_catalog_provider_names() -> list[str]:
     """Returns the names of all registered catalog providers."""
     return list(CATALOG_PROVIDERS.keys())
 

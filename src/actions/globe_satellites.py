@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Union
+from typing import Any
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _SRC_DIR = _PROJECT_ROOT / "src"
@@ -22,6 +22,8 @@ from core.config import GLOBE_DIR  # noqa: E402
 
 if str(GLOBE_DIR) not in sys.path:
     sys.path.insert(0, str(GLOBE_DIR))
+
+from datetime import UTC
 
 from satellite_tracker import MAX_ACTIVE_SATELLITES, SatelliteTracker  # type: ignore[import-not-found]
 
@@ -35,7 +37,7 @@ def _get_tracker() -> SatelliteTracker:
     return _tracker
 
 
-def list_satellites(query: str = "") -> Dict[str, Any]:
+def list_satellites(query: str = "") -> dict[str, Any]:
     """List or search active NASA SSC satellites from `GLOBE_SATELLITES_JSON`."""
     tracker = _get_tracker()
     catalog = tracker.get_catalog()
@@ -54,7 +56,7 @@ def list_satellites(query: str = "") -> Dict[str, Any]:
     }
 
 
-def track_satellites(names: Union[str, List[str]]) -> Dict[str, Any]:
+def track_satellites(names: str | list[str]) -> dict[str, Any]:
     """
     Resolve up to 5 spoken/typed satellite names against `GLOBE_SATELLITES_JSON`,
     update active satellites for the Globe view, and return real-time NASA SSC positions.
@@ -94,7 +96,7 @@ def track_satellites(names: Union[str, List[str]]) -> Dict[str, Any]:
     }
 
 
-def focus_satellite(name: str) -> Dict[str, Any]:
+def focus_satellite(name: str) -> dict[str, Any]:
     """
     Validate and resolve a single satellite name against `GLOBE_SATELLITES_JSON`,
     ensure it is in the active tracked list (max 5), and return its live position.
@@ -151,16 +153,16 @@ def focus_satellite(name: str) -> Dict[str, Any]:
     }
 
 
-def find_night_hemisphere_satellite(list_all: bool = False) -> Dict[str, Any]:
+def find_night_hemisphere_satellite(list_all: bool = False) -> dict[str, Any]:
     """
     Search active satellites and LEO catalog candidates for satellites currently
     over Earth's night hemisphere (dot(sat_dir, sun_dir) < -0.05).
     If list_all=True, returns all matching night-hemisphere satellites; otherwise tracks & returns the best one.
     """
     import math
-    from datetime import datetime, timezone
+    from datetime import datetime
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     day_of_year = now.timetuple().tm_yday
     sun_lat = -23.44 * math.cos((2.0 * math.pi / 365.0) * (day_of_year + 10))
     utc_hours = now.hour + now.minute / 60.0 + now.second / 3600.0
@@ -181,7 +183,7 @@ def find_night_hemisphere_satellite(list_all: bool = False) -> Dict[str, Any]:
     catalog_ids = {str(s["id"]).lower() for s in tracker.get_catalog().get("satellites", [])}
     pool = list(dict.fromkeys(active_ids + [c for c in leo_candidates if c in catalog_ids]))
 
-    night_matches: List[Dict[str, Any]] = []
+    night_matches: list[dict[str, Any]] = []
     best_sat = None
     best_score = 999.0
 
@@ -231,8 +233,8 @@ def find_night_hemisphere_satellite(list_all: bool = False) -> Dict[str, Any]:
 
 def find_satellites_near_location(
     location: str,
-    satellites: Union[str, List[str], None] = None,
-) -> Dict[str, Any]:
+    satellites: str | list[str] | None = None,
+) -> dict[str, Any]:
     """
     Find LEO satellites currently near or approaching a city/country (e.g. 'India'),
     or predict when specific satellite(s) will pass closest to that location.
@@ -240,7 +242,7 @@ def find_satellites_near_location(
     """
     import math
     import time
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     if str(GLOBE_DIR) not in sys.path:
         sys.path.insert(0, str(GLOBE_DIR))
@@ -277,7 +279,7 @@ def find_satellites_near_location(
         pool = list(dict.fromkeys(tracker.get_active_ids() + [c for c in leo_pool if c in catalog_ids]))
 
     now_ts = time.time()
-    evaluated: List[Dict[str, Any]] = []
+    evaluated: list[dict[str, Any]] = []
     for i in range(0, len(pool), MAX_ACTIVE_SATELLITES):
         batch = pool[i : i + MAX_ACTIVE_SATELLITES]
         tracks = tracker.get_tracks(batch)
@@ -291,7 +293,7 @@ def find_satellites_near_location(
                 future_pts = pts[len(pts) // 2 :]
 
             min_future_d = d_now
-            best_p: Dict[str, Any] | None = None
+            best_p: dict[str, Any] | None = None
             for p in future_pts:
                 df = _hav_km(float(p["lat"]), float(p["lon"]), t_lat, t_lon)
                 if df < min_future_d:
@@ -307,7 +309,7 @@ def find_satellites_near_location(
                 b_ts = float(best_p.get("ts", now_ts))
                 eta_min = round(max(0.0, (b_ts - now_ts) / 60.0), 1)
                 eta_local = datetime.fromtimestamp(b_ts).strftime("%H:%M")
-                eta_utc = datetime.fromtimestamp(b_ts, tz=timezone.utc).strftime("%H:%M UTC")
+                eta_utc = datetime.fromtimestamp(b_ts, tz=UTC).strftime("%H:%M UTC")
                 best_lat = float(best_p.get("lat", c_lat))
                 best_lon = float(best_p.get("lon", c_lon))
 

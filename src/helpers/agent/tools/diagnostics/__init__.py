@@ -8,14 +8,14 @@ from helpers.agent.tools.diagnostics.ast_delta_probe import (
     PrePostDiagnosticTracker,
     get_diagnostic_tracker,
 )
+from helpers.agent.tools.diagnostics.security_scanner import (
+    CodeRiskScanner,
+    inspect_written_content,
+)
 from helpers.agent.tools.diagnostics.verification_ledger import (
     EditVerificationLedger,
     check_completion_readiness,
     get_verification_ledger,
-)
-from helpers.agent.tools.diagnostics.security_scanner import (
-    CodeRiskScanner,
-    inspect_written_content,
 )
 
 
@@ -23,12 +23,12 @@ def finalize_edited_file_feedback(
     task_id: str,
     target_path: Path | str,
     *,
-    workspace_root: Optional[Path | str] = None,
-    diag_tracker: Optional[PrePostDiagnosticTracker] = None,
-) -> Tuple[bool, List[str]]:
+    workspace_root: Path | str | None = None,
+    diag_tracker: PrePostDiagnosticTracker | None = None,
+) -> tuple[bool, list[str]]:
     """Collect post-write LSP/syntax deltas, inline security advisories, and proof state."""
     p = Path(target_path)
-    notices: List[str] = []
+    notices: list[str] = []
     blocked = False
 
     tracker = diag_tracker or get_diagnostic_tracker()

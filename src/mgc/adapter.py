@@ -18,8 +18,9 @@ import logging
 import os
 import pathlib
 import threading
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Iterable, List, Optional
+from typing import Any
 
 from . import mgcfile
 from .core import Gateway, Registry
@@ -39,10 +40,10 @@ logger = logging.getLogger("mgc.adapter")
 class DiscoverySummary:
     root: pathlib.Path
     mgc_dir: pathlib.Path
-    sqlite_bridges: List[DiscoveryItem] = field(default_factory=list)
-    mcp_servers: List[Dict[str, Any]] = field(default_factory=list)
-    routes: List[DiscoveryItem] = field(default_factory=list)
-    outbound_callables: List[DiscoveryItem] = field(default_factory=list)
+    sqlite_bridges: list[DiscoveryItem] = field(default_factory=list)
+    mcp_servers: list[dict[str, Any]] = field(default_factory=list)
+    routes: list[DiscoveryItem] = field(default_factory=list)
+    outbound_callables: list[DiscoveryItem] = field(default_factory=list)
 
 
 class MgcAdapter:
@@ -55,15 +56,15 @@ class MgcAdapter:
         self,
         gateway: Gateway,
         *,
-        project_root: Optional[pathlib.Path | str] = None,
-        owner_aliases: Optional[Iterable[str]] = None,
+        project_root: pathlib.Path | str | None = None,
+        owner_aliases: Iterable[str] | None = None,
         auto_patch: bool = False,
     ):
         self.gateway = gateway
         self.project_root = mgcfile.find_project_root(project_root) if project_root else mgcfile.find_project_root()
         self.auto_patch = bool(auto_patch)
-        self._user_hooks: List[Callable[[Dict[str, Any]], Any]] = []
-        self._discovery: Optional[DiscoverySummary] = None
+        self._user_hooks: list[Callable[[dict[str, Any]], Any]] = []
+        self._discovery: DiscoverySummary | None = None
         self._started = False
         self._lock = threading.RLock()
 
@@ -98,14 +99,14 @@ class MgcAdapter:
         cls,
         project_root: str | pathlib.Path = ".",
         *,
-        mgc_dir: Optional[str | pathlib.Path] = None,
-        owner_aliases: Optional[Iterable[str]] = None,
+        mgc_dir: str | pathlib.Path | None = None,
+        owner_aliases: Iterable[str] | None = None,
         start_sources: bool = False,
         offline: bool = True,
         auto_patch: bool = False,
         write_stubs: bool = True,
         quiet_alerts: bool = False,
-    ) -> "MgcAdapter":
+    ) -> MgcAdapter:
         """
         One-line portable setup for any codebase:
           1. Resolves single deterministic MGC config dir (`.config/mgc` or `.mgc`).
@@ -138,7 +139,7 @@ class MgcAdapter:
             rules = load_detector_rules(mgcfile.MGC_DIR)
             bridges = discover_sqlite_chat_stores(self.project_root, rules=rules)
             routes, outbounds = discover_routes_and_outbound(self.project_root, rules=rules)
-            mcp_srvs: List[Dict[str, Any]] = []
+            mcp_srvs: list[dict[str, Any]] = []
 
             if write_stubs:
                 try:
@@ -176,7 +177,7 @@ class MgcAdapter:
                 src_mgr.register_source(br.name, source)
 
             # Register discovered in-process Python outbound callables safely (when single clear handler per platform)
-            by_plat: Dict[str, List[DiscoveryItem]] = {}
+            by_plat: dict[str, list[DiscoveryItem]] = {}
             for ob in outbounds:
                 by_plat.setdefault(ob.platform, []).append(ob)
             for plat, items in by_plat.items():
@@ -195,18 +196,19 @@ class MgcAdapter:
             return self._discovery
 
     @staticmethod
-    def _lazy_import_callable(spec: str, file_path: Optional[pathlib.Path] = None) -> Callable[..., Any]:
+    def _lazy_import_callable(spec: str, file_path: pathlib.Path | None = None) -> Callable[..., Any]:
         mod_name, _, fn_name = spec.partition(":")
 
         def _invoke(
             target: str = "",
             text: str = "",
             thread_id: str = "",
-            metadata: Optional[Dict[str, Any]] = None,
+            metadata: dict[str, Any] | None = None,
             **kwargs: Any,
         ) -> Any:
             import importlib
             import importlib.util
+
             from .core import invoke_outbound_callable
 
             try:
@@ -233,7 +235,7 @@ class MgcAdapter:
 
         return _invoke
 
-    def on_message(self, callback: Callable[[Dict[str, Any]], Any]) -> Callable[[Dict[str, Any]], Any]:
+    def on_message(self, callback: Callable[[dict[str, Any]], Any]) -> Callable[[dict[str, Any]], Any]:
         """Subscribe a callback receiving normalized MGC envelopes (including direction & provenance)."""
         register_on_message_hook(callback)
         if callback not in self._user_hooks:
@@ -243,7 +245,7 @@ class MgcAdapter:
     def register_outbound(self, platform_or_source: str, handler: Callable[..., Any]) -> None:
         self.gateway.register_outbound(platform_or_source, handler)
 
-    def ingest(self, envelope: Dict[str, Any]) -> Dict[str, Any]:
+    def ingest(self, envelope: dict[str, Any]) -> dict[str, Any]:
         return self.gateway.ingest_envelope(envelope)
 
     def reply(
@@ -252,10 +254,10 @@ class MgcAdapter:
         target: str,
         text: str,
         *,
-        thread_id: Optional[str] = None,
-        metadata: Optional[Dict[str, Any]] = None,
-        attachments: Optional[List[Any]] = None,
-    ) -> Dict[str, Any]:
+        thread_id: str | None = None,
+        metadata: dict[str, Any] | None = None,
+        attachments: list[Any] | None = None,
+    ) -> dict[str, Any]:
         return self.gateway.reply(
             platform_or_source,
             target,

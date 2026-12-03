@@ -23,9 +23,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional
 
 import numpy as np
 
@@ -56,16 +54,12 @@ def _maybe_reexec_in_venv() -> None:
 if __name__ == "__main__":
     _maybe_reexec_in_venv()
 
-from core.config import PROJECT_ROOT as _ROOT, SRC_DIR as _SRC
 
-from PySide6.QtCore import QObject, QThread, Qt, QTimer, Signal, Slot
-from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPalette
+from PySide6.QtCore import QThread, QTimer, Signal
 from PySide6.QtWidgets import (
     QApplication,
-    QDialog,
     QFrame,
     QGridLayout,
-    QGroupBox,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -73,10 +67,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
-    QScrollArea,
-    QSizePolicy,
     QSpinBox,
-    QSplitter,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -244,7 +235,7 @@ class AudioRecordWorker(QThread):
 
         chunk_size = 1024
         total_frames = int(self.duration * self.sample_rate)
-        recorded_chunks: List[np.ndarray] = []
+        recorded_chunks: list[np.ndarray] = []
         frames_recorded = 0
 
         try:
@@ -282,12 +273,12 @@ class AudioRecordWorker(QThread):
 class VoiceEnrollmentWindow(QWidget):
     """Interactive Voiceprint Management & Enrollment Studio."""
 
-    def __init__(self, pipeline: Optional[SpeechAddresseePipeline] = None):
+    def __init__(self, pipeline: SpeechAddresseePipeline | None = None):
         super().__init__()
         self.pipeline = pipeline or SpeechAddresseePipeline()
         self.verifier = self.pipeline.speaker_verifier
 
-        self._record_worker: Optional[AudioRecordWorker] = None
+        self._record_worker: AudioRecordWorker | None = None
         self._countdown_timer = QTimer(self)
         self._countdown_timer.timeout.connect(self._on_countdown_tick)
         self._countdown_val = 3
@@ -296,7 +287,7 @@ class VoiceEnrollmentWindow(QWidget):
         self._enrolling_voice_id = ""
         self._enrolling_samples_needed = 5
         self._enrolling_duration = 3.0
-        self._collected_clips: List[np.ndarray] = []
+        self._collected_clips: list[np.ndarray] = []
         self._current_sample_idx = 0
 
         self.setWindowTitle("A.Y.U. Voice Biometrics Studio")
@@ -814,7 +805,7 @@ class VoiceEnrollmentWindow(QWidget):
         self._refresh_metrics()
 
 
-def launch_enrollment_gui(pipeline: Optional[SpeechAddresseePipeline] = None):
+def launch_enrollment_gui(pipeline: SpeechAddresseePipeline | None = None):
     """Entry point to launch the Enrollment GUI application."""
     app = QApplication.instance() or QApplication(sys.argv)
     window = VoiceEnrollmentWindow(pipeline=pipeline)

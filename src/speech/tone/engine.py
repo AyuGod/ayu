@@ -10,7 +10,7 @@ from __future__ import annotations
 import datetime
 import threading
 import time
-from typing import Any, Optional
+from typing import Any
 
 from brain.awareness.proactive.contracts import SituationSnapshot, UserFlowState
 from brain.awareness.proactive.emotion import AffectiveState, CareStance
@@ -38,7 +38,7 @@ class ToneEngine:
         self.hold_window_s = max(5.0, float(hold_window_s))
         self._current: ToneProfile = TONE_PROFILES[TonePreset.WARM_COMPANION]
         self._last_change_ts: float = 0.0
-        self._override_preset: Optional[TonePreset] = None
+        self._override_preset: TonePreset | None = None
         self._override_until_ts: float = 0.0
 
     def get_current_profile(self) -> ToneProfile:
@@ -47,10 +47,10 @@ class ToneEngine:
 
     def set_user_override(
         self,
-        preset: Optional[TonePreset],
+        preset: TonePreset | None,
         *,
         ttl_s: float = 1800.0,
-        now: Optional[float] = None,
+        now: float | None = None,
     ) -> ToneProfile:
         """Allow explicit user requests (e.g. 'be more sarcastic' / 'serious mode')."""
         curr = time.time() if now is None else float(now)
@@ -67,9 +67,9 @@ class ToneEngine:
 
     def _select_candidate(
         self,
-        sit: Optional[SituationSnapshot],
-        affect: Optional[AffectiveState],
-        cog_state: Optional[Any],
+        sit: SituationSnapshot | None,
+        affect: AffectiveState | None,
+        cog_state: Any | None,
         curr: float,
     ) -> TonePreset:
         # 1. Hard discretion guardrails (call / screen share / sensitive window)
@@ -133,11 +133,11 @@ class ToneEngine:
 
     def evaluate(
         self,
-        sit: Optional[SituationSnapshot] = None,
-        affect: Optional[AffectiveState] = None,
-        cog_state: Optional[Any] = None,
+        sit: SituationSnapshot | None = None,
+        affect: AffectiveState | None = None,
+        cog_state: Any | None = None,
         *,
-        now: Optional[float] = None,
+        now: float | None = None,
     ) -> ToneProfile:
         """Compute the active `ToneProfile`, applying hysteresis to avoid rapid whiplashing."""
         curr = time.time() if now is None else float(now)

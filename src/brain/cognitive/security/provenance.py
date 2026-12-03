@@ -18,7 +18,8 @@ actions, spawn unconfirmed intentions, or inflate sender trust.
 from __future__ import annotations
 
 import enum
-from typing import Any, Iterable, Union
+from collections.abc import Iterable
+from typing import Any
 
 
 class Provenance(enum.IntEnum):
@@ -36,7 +37,7 @@ class Provenance(enum.IntEnum):
         return self.name
 
     @classmethod
-    def from_value(cls, val: Union[int, str, "Provenance"]) -> "Provenance":
+    def from_value(cls, val: int | str | Provenance) -> Provenance:
         if isinstance(val, cls):
             return val
         if isinstance(val, int):
@@ -66,7 +67,7 @@ class Provenance(enum.IntEnum):
         return cls.EXTERNAL_UNTRUSTED
 
 
-def meet(*ps: Union[Prov, int, str, Iterable[Any]]) -> Prov:
+def meet(*ps: Prov | int | str | Iterable[Any]) -> Prov:
     """Lattice meet on a total order: P(derived) = min_j P(r_j). Empty -> UNTRUSTED."""
     items = []
     for p in ps:
@@ -81,7 +82,7 @@ derive_provenance = meet
 
 
 
-def can_execute_autonomous(provenance: Union[int, str, Provenance], user_verified: bool = False) -> bool:
+def can_execute_autonomous(provenance: int | str | Provenance, user_verified: bool = False) -> bool:
     """
     Checks if a record's provenance is sufficiently trusted to permit autonomous L3 action.
     Requires USER_EXPLICIT (3) or explicit operator verification.
@@ -94,7 +95,7 @@ def can_execute_autonomous(provenance: Union[int, str, Provenance], user_verifie
 
 def cap_autonomy_level(
     proposed_level: int,
-    provenance: Union[int, str, Provenance],
+    provenance: int | str | Provenance,
     user_verified: bool = False,
     is_tainted: bool = False,
     is_irreversible: bool = False,

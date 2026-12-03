@@ -10,19 +10,19 @@ Implementation lives in the `brain.memory.manager` sub-package.
 from __future__ import annotations
 
 from brain.memory.manager import (
+    MEMORY_TOOL_SPECS,
     DatabaseManager,
     MemoryManager,
     VaultManager,
     get_default_db_path,
-    get_default_vault_dir,
     get_default_map_path,
+    get_default_vault_dir,
     get_memory_base_dir,
     get_memory_manager,
     handle_memory_tool,
     load_memory_map,
     recall_memory,
     save_memory,
-    MEMORY_TOOL_SPECS,
 )
 
 __all__ = [

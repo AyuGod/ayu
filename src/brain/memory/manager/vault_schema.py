@@ -11,7 +11,6 @@ import logging
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional
 
 
 @dataclass
@@ -19,8 +18,8 @@ class VaultFileSchema:
     """Expected heading structure for a vault Markdown file."""
 
     filename: str
-    required_headings: List[str] = field(default_factory=list)
-    optional_headings: List[str] = field(default_factory=list)
+    required_headings: list[str] = field(default_factory=list)
+    optional_headings: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -29,14 +28,14 @@ class ValidationResult:
 
     file: str
     valid: bool
-    missing_required: List[str] = field(default_factory=list)
-    missing_optional: List[str] = field(default_factory=list)
-    extra_headings: List[str] = field(default_factory=list)
+    missing_required: list[str] = field(default_factory=list)
+    missing_optional: list[str] = field(default_factory=list)
+    extra_headings: list[str] = field(default_factory=list)
 
 
 # ── Schema Definitions ───────────────────────────────────────────────────────
 
-VAULT_SCHEMAS: Dict[str, VaultFileSchema] = {
+VAULT_SCHEMAS: dict[str, VaultFileSchema] = {
     "USER.md": VaultFileSchema(
         filename="USER.md",
         required_headings=[
@@ -86,9 +85,9 @@ VAULT_SCHEMAS: Dict[str, VaultFileSchema] = {
 _HEADING_PATTERN = re.compile(r"^(#{1,6})\s+(.+)$", re.MULTILINE)
 
 
-def _extract_headings(text: str, level: int = 2) -> List[str]:
+def _extract_headings(text: str, level: int = 2) -> list[str]:
     """Extracts all headings of a given level from Markdown text."""
-    headings: List[str] = []
+    headings: list[str] = []
     for match in _HEADING_PATTERN.finditer(text):
         hashes = match.group(1)
         title = match.group(2).strip()
@@ -145,8 +144,8 @@ def validate_vault_file(
 
 def validate_vault(
     vault_dir: Path,
-    logger: Optional[logging.Logger] = None,
-) -> List[ValidationResult]:
+    logger: logging.Logger | None = None,
+) -> list[ValidationResult]:
     """Validates all vault files and logs warnings for structural issues.
 
     Args:
@@ -158,7 +157,7 @@ def validate_vault(
     """
     # .md files live in vault/raw/
     raw_dir = vault_dir / "raw"
-    results: List[ValidationResult] = []
+    results: list[ValidationResult] = []
 
     for filename, schema in VAULT_SCHEMAS.items():
         path = raw_dir / filename

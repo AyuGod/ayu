@@ -10,7 +10,7 @@ CSPRNG token back to A.Y.U.'s central ``dispatcher.dispatch_tool()``.
 from __future__ import annotations
 
 import re
-from typing import Iterable, List, Optional, Tuple
+from collections.abc import Iterable
 
 SANDBOX_ALLOWED_TOOLS: frozenset[str] = frozenset({
     "read_file",
@@ -25,7 +25,7 @@ SANDBOX_ALLOWED_TOOLS: frozenset[str] = frozenset({
 })
 
 # Stub name -> (dispatcher tool name, python signature, docstring, args dict expr)
-_STUB_DEFINITIONS: dict[str, Tuple[str, str, str, str]] = {
+_STUB_DEFINITIONS: dict[str, tuple[str, str, str, str]] = {
     "read_file": (
         "read_file",
         "path: str, start_line: int = 1, end_line: int = None, max_lines: int = 2000",
@@ -179,10 +179,10 @@ def _call(tool_name: str, args: dict):
 '''
 
 
-def generate_ayu_tools_module(enabled_tools: Optional[Iterable[str]] = None) -> str:
+def generate_ayu_tools_module(enabled_tools: Iterable[str] | None = None) -> str:
     """Render the complete source of ``ayu_tools.py`` for the enabled sandbox whitelist."""
     allowed = set(SANDBOX_ALLOWED_TOOLS if enabled_tools is None else enabled_tools) & set(SANDBOX_ALLOWED_TOOLS)
-    fn_blocks: List[str] = []
+    fn_blocks: list[str] = []
     for stub_name, (target_tool, sig, doc, args_expr) in sorted(_STUB_DEFINITIONS.items()):
         if target_tool in allowed:
             fn_blocks.append(
@@ -191,7 +191,7 @@ def generate_ayu_tools_module(enabled_tools: Optional[Iterable[str]] = None) -> 
     return _SOCKET_CLIENT_HEADER + "\n".join(fn_blocks)
 
 
-def _missing_import_hint(match: re.Match[str], enabled_tools: Optional[Iterable[str]]) -> str:
+def _missing_import_hint(match: re.Match[str], enabled_tools: Iterable[str] | None) -> str:
     missing = match.group(1)
     if missing in {"json_parse", "shell_quote", "retry"}:
         return (
@@ -206,7 +206,7 @@ def _missing_import_hint(match: re.Match[str], enabled_tools: Optional[Iterable[
     )
 
 
-_AYU_FAILURE_HINT_RULES: Tuple[Tuple[str, object], ...] = (
+_AYU_FAILURE_HINT_RULES: tuple[tuple[str, object], ...] = (
     (r"cannot import name '(\w+)' from 'ayu_tools'", _missing_import_hint),
     (
         r"NameError: name '(json_parse|shell_quote|retry)' is not defined",
@@ -231,8 +231,8 @@ _AYU_FAILURE_HINT_RULES: Tuple[Tuple[str, object], ...] = (
 
 def map_sandbox_failure_hint(
     stderr_text: str,
-    enabled_tools: Optional[Iterable[str]] = None,
-) -> Optional[str]:
+    enabled_tools: Iterable[str] | None = None,
+) -> str | None:
     """Return a concise recovery hint for well-known sandbox script mistakes."""
     if not stderr_text:
         return None

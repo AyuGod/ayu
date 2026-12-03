@@ -18,12 +18,10 @@ and `dominant_driver` with smooth exponential decay.
 from __future__ import annotations
 
 import datetime
-import math
 import re
 import time
 from collections import deque
 from dataclasses import dataclass
-from typing import Deque, Dict, Optional, Tuple
 
 from brain.awareness.proactive.contracts import ScreenContext
 from brain.awareness.proactive.hooks.cognitive_hooks import clamp
@@ -39,7 +37,7 @@ class UserMoodSnapshot:
     frustration_score: float # [0.0 .. 1.0]
     mood_label: str          # calm | focused | upbeat | frustrated | stressed | exhausted
     dominant_driver: str     # none | error_loop | ping_pong | vocal_stress | input_agitation | negative_text | fatigue_strain
-    breakdown: Dict[str, float]
+    breakdown: dict[str, float]
 
 
 _ERROR_KEYWORDS = ("error", "exception", "traceback", "failed", "crash", "conflict", "fatal", "syntaxerror")
@@ -108,9 +106,9 @@ class UserMoodEngine:
         self._explicit_valence: float = 0.0   # [-1, +1]
 
         # Window history for ping-pong & error dwell
-        self._recent_procs: Deque[Tuple[float, str]] = deque(maxlen=24)
-        self._error_started_ts: Optional[float] = None
-        self._latest: Optional[UserMoodSnapshot] = None
+        self._recent_procs: deque[tuple[float, str]] = deque(maxlen=24)
+        self._error_started_ts: float | None = None
+        self._latest: UserMoodSnapshot | None = None
 
     def _decay_impulses(self, now: float) -> None:
         dt = max(0.0, now - self._last_ts)
@@ -125,7 +123,7 @@ class UserMoodEngine:
         self._vocal_stress *= fast_decay
         self._input_agitation *= fast_decay
 
-    def ingest_user_text(self, text: str, *, now: Optional[float] = None) -> None:
+    def ingest_user_text(self, text: str, *, now: float | None = None) -> None:
         """Analyze user chat or voice transcript text for frustration, fatigue, or relief."""
         curr = float(time.time() if now is None else now)
         self._decay_impulses(curr)
@@ -164,11 +162,11 @@ class UserMoodEngine:
         self,
         *,
         vad_prob: float = 0.0,
-        rms_energy: Optional[float] = None,
-        speech_burst_rate: Optional[float] = None,
+        rms_energy: float | None = None,
+        speech_burst_rate: float | None = None,
         in_call: bool = False,
-        explicit_valence: Optional[float] = None,
-        now: Optional[float] = None,
+        explicit_valence: float | None = None,
+        now: float | None = None,
     ) -> None:
         """Update acoustic/vocal stress (ignored during active human calls)."""
         curr = float(time.time() if now is None else now)
@@ -194,7 +192,7 @@ class UserMoodEngine:
         intensity: float,
         *,
         is_sensitive: bool = False,
-        now: Optional[float] = None,
+        now: float | None = None,
     ) -> None:
         """
         Privacy-safe, rate-only input agitation (Backspace/Ctrl+Z burst cadence).
@@ -207,7 +205,7 @@ class UserMoodEngine:
         val = float(clamp(intensity, 0.0, 1.0))
         self._input_agitation = float(clamp(max(self._input_agitation, val), 0.0, 1.0))
 
-    def record_window(self, process_name: str, now: Optional[float] = None) -> None:
+    def record_window(self, process_name: str, now: float | None = None) -> None:
         curr = float(time.time() if now is None else now)
         norm = (process_name or "").lower().strip()
         if not norm:
@@ -275,7 +273,7 @@ class UserMoodEngine:
         error_boost = 0.35 if (error_dwell > 0.0 and switches_60s >= 6) else 0.0
 
         # Weighted contributions
-        contrib: Dict[str, float] = {
+        contrib: dict[str, float] = {
             "error_loop": round(min(0.55, 0.35 * error_dwell + error_boost), 3),
             "ping_pong": round(max(0.25 * ping_pong, 0.55 * raw_thrash), 3),
             "vocal_stress": round(0.30 * vocal, 3),
@@ -327,7 +325,7 @@ class UserMoodEngine:
         self._latest = snap
         return snap
 
-    def get_latest(self) -> Optional[UserMoodSnapshot]:
+    def get_latest(self) -> UserMoodSnapshot | None:
         return self._latest
 
 

@@ -20,12 +20,12 @@ Authoritative, zero-guessing hardware sensor probes:
 from __future__ import annotations
 
 import ctypes
-from ctypes import wintypes
 import logging
 import os
 import sys
-from typing import Any, Dict, List, Optional
 import winreg
+from ctypes import wintypes
+from typing import Any
 
 from .app_profiler import AppProfile
 
@@ -79,7 +79,7 @@ class GUITHREADINFO(ctypes.Structure):
 # 2. CAPABILITY ACCESS MANAGER (MICROPHONE & WEBCAM PROBES)
 # ─────────────────────────────────────────────────────────────────────────────
 
-def query_active_device_sessions(capability: str = "microphone") -> List[Dict[str, Any]]:
+def query_active_device_sessions(capability: str = "microphone") -> list[dict[str, Any]]:
     """
     Queries the Windows 10/11 CapabilityAccessManager ConsentStore registry
     for applications that are actively streaming from the physical device.
@@ -89,7 +89,7 @@ def query_active_device_sessions(capability: str = "microphone") -> List[Dict[st
         rf"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\{capability}",
         rf"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\{capability}\NonPackaged",
     ]
-    active_sessions: List[Dict[str, Any]] = []
+    active_sessions: list[dict[str, Any]] = []
 
     for b_path in base_keys:
         is_non_packaged = "NonPackaged" in b_path
@@ -155,17 +155,17 @@ def _is_ayu_self_process(pid: int, name: str = "") -> bool:
     return False
 
 
-def query_active_mic_recording_sessions(*, exclude_self: bool = True) -> List[Dict[str, Any]]:
+def query_active_mic_recording_sessions(*, exclude_self: bool = True) -> list[dict[str, Any]]:
     """
     Directly queries Windows CoreAudio (WASAPI) audio recording sessions on the
     physical microphone device. Detects third-party processes actively streaming
     audio input while optionally excluding A.Y.U.'s own voice listener PID.
     """
-    active_sessions: List[Dict[str, Any]] = []
+    active_sessions: list[dict[str, Any]] = []
     try:
         import comtypes
         import psutil
-        from pycaw.pycaw import AudioUtilities, IAudioSessionManager2, IAudioSessionControl2
+        from pycaw.pycaw import AudioUtilities, IAudioSessionControl2, IAudioSessionManager2
 
         mic = AudioUtilities.GetMicrophone()
         if not mic:
@@ -202,12 +202,12 @@ def query_active_mic_recording_sessions(*, exclude_self: bool = True) -> List[Di
     return active_sessions
 
 
-def query_active_audio_sessions() -> List[Dict[str, Any]]:
+def query_active_audio_sessions() -> list[dict[str, Any]]:
     """
     Queries Windows Core Audio Sessions (WASAPI) via pycaw to identify
     applications currently outputting audio.
     """
-    active_sessions: List[Dict[str, Any]] = []
+    active_sessions: list[dict[str, Any]] = []
     try:
         from pycaw.pycaw import AudioUtilities
         sessions = AudioUtilities.GetAllSessions()
@@ -245,10 +245,10 @@ WEB_MEETING_PATTERNS = (
 )
 
 
-def _filter_non_self_registry_sessions(sessions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def _filter_non_self_registry_sessions(sessions: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Filter out A.Y.U.'s own Python host runtime from ConsentStore hardware sessions."""
     self_names = {os.path.basename(sys.executable).lower()}
-    out: List[Dict[str, Any]] = []
+    out: list[dict[str, Any]] = []
     for s in sessions:
         app_low = str(s.get("app") or "").lower()
         full_low = str(s.get("full_path") or "").lower()
@@ -258,7 +258,7 @@ def _filter_non_self_registry_sessions(sessions: List[Dict[str, Any]]) -> List[D
     return out
 
 
-def detect_hardware_call_state(fg_profile: Optional[AppProfile] = None) -> Dict[str, Any]:
+def detect_hardware_call_state(fg_profile: AppProfile | None = None) -> dict[str, Any]:
     """
     Autodetects active third-party calls and meetings across all environments:
       1. CoreAudio third-party microphone capture stream (excludes A.Y.U.'s own mic listener)
@@ -342,7 +342,7 @@ def detect_hardware_call_state(fg_profile: Optional[AppProfile] = None) -> Dict[
 # 5. PASSWORD & SENSITIVE FIELD OS PROBE
 # ─────────────────────────────────────────────────────────────────────────────
 
-def is_password_field_focused(hwnd: int, fg_profile: Optional[AppProfile] = None) -> bool:
+def is_password_field_focused(hwnd: int, fg_profile: AppProfile | None = None) -> bool:
     """
     Authoritatively checks if the user has focus on a password field using Win32
     control styles, EM_GETPASSWORDCHAR, and OS Credential UI window classes.
@@ -401,7 +401,7 @@ def is_password_field_focused(hwnd: int, fg_profile: Optional[AppProfile] = None
 _WNF_QUIETHOURS_PROFILE_ID = 0x0D83063EA3BF1C75
 
 
-def detect_windows_dnd_state() -> Dict[str, Any]:
+def detect_windows_dnd_state() -> dict[str, Any]:
     """
     Authoritatively detects Windows 10/11 Do Not Disturb / Focus Assist via:
       1. WNF kernel state `WNF_SHEL_QUIETHOURS_ACTIVE_PROFILE_CHANGED`
@@ -495,7 +495,7 @@ def _is_desktop_shell_window(hwnd: int) -> bool:
     return False
 
 
-def get_fullscreen_and_presentation_state(hwnd: int) -> Dict[str, Any]:
+def get_fullscreen_and_presentation_state(hwnd: int) -> dict[str, Any]:
     """
     Combines Windows shell state (SHQueryUserNotificationState), native Windows 10/11
     Do Not Disturb (WNF + CloudStore), and true monitor geometry calculations.

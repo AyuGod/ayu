@@ -1,7 +1,7 @@
 """
 A.Y.U. Globe <-> Dashboard .overseer Bridge Hook.
 
-Connects `assets/globe` to `src/dashboard/.overseer` so all WebGL 2 telemetry,
+Connects `assets/globe` to `src/dashboard.ts/.overseer` so all WebGL 2 telemetry,
 shader/GL errors, user interaction breadcrumbs, Windows SEH minidumps, and
 QtWebEngine renderProcessTerminated crashes are captured and analyzed identically
 to the main A.Y.U. Holo Orb Dashboard.

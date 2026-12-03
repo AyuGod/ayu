@@ -6,12 +6,7 @@ Ensures WebEngine and browser contexts can load glTF models and textures without
 from __future__ import annotations
 
 import http.server
-import os
-from pathlib import Path
-import socket
 import threading
-from typing import Optional
-
 
 from core.config import FACE_DIR
 
@@ -40,11 +35,11 @@ class _CORSRequestHandler(http.server.SimpleHTTPRequestHandler):
 class FaceServer:
     """Manages background HTTP server for 3D face avatar assets."""
 
-    def __init__(self, host: str = "127.0.0.1", port: Optional[int] = None) -> None:
+    def __init__(self, host: str = "127.0.0.1", port: int | None = None) -> None:
         self.host = host
         self.port = port
-        self._httpd: Optional[http.server.HTTPServer] = None
-        self._thread: Optional[threading.Thread] = None
+        self._httpd: http.server.HTTPServer | None = None
+        self._thread: threading.Thread | None = None
 
     def start(self, preferred_ports: tuple[int, ...] = (8765, 8766, 8767, 8768, 8769)) -> int:
         """Starts the server on preferred or available port, returning active port."""
@@ -86,7 +81,7 @@ class FaceServer:
             self._thread = None
 
 
-_GLOBAL_SERVER: Optional[FaceServer] = None
+_GLOBAL_SERVER: FaceServer | None = None
 
 
 def get_face_server() -> FaceServer:

@@ -14,8 +14,9 @@ import math
 import re
 import threading
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any
 
 try:
     import snowballstemmer as _snowballstemmer  # type: ignore[import-not-found]
@@ -74,7 +75,7 @@ def _stem(token: str) -> str:
     return _fallback_stem(token)
 
 
-def tokenize_search_text(text: str) -> List[str]:
+def tokenize_search_text(text: str) -> list[str]:
     """Split identifiers (camelCase, snake_case, ``__``, hyphens) into stemmed lowercase tokens."""
     if not text:
         return []
@@ -88,21 +89,21 @@ class RegistryCatalogEntry:
 
     name: str
     description: str
-    schema: Dict[str, Any]
+    schema: dict[str, Any]
     source: str       # "mcp" | "private" | "voice" | "dev" | "native"
     source_name: str  # server / group label e.g. "windows_mcp", "whatsapp", "nasa", "rea"
     scope: str = "all"
-    tokens: List[str] = field(default_factory=list)
+    tokens: list[str] = field(default_factory=list)
 
 
-def _canonical_fields(td: Dict[str, Any]) -> Dict[str, Any]:
+def _canonical_fields(td: dict[str, Any]) -> dict[str, Any]:
     """Extract name/description/parameters regardless of canonical vs OpenAI shape."""
     if td.get("type") == "function" and isinstance(td.get("function"), dict):
         return td["function"]
     return td
 
 
-def classify_tool_source(td: Dict[str, Any]) -> Tuple[str, str]:
+def classify_tool_source(td: dict[str, Any]) -> tuple[str, str]:
     """Return ``(source_kind, group_label)`` for a canonical or MCP tool dict."""
     fn = _canonical_fields(td)
     name = str(fn.get("name") or td.get("name") or "").strip()
@@ -133,7 +134,7 @@ def classify_tool_source(td: Dict[str, Any]) -> Tuple[str, str]:
     return (explicit_src or "native", "core")
 
 
-def _entry_search_text(td: Dict[str, Any], source_label: str = "") -> str:
+def _entry_search_text(td: dict[str, Any], source_label: str = "") -> str:
     """Build searchable text: unprefixed name + service label + description + param keys."""
     fn = _canonical_fields(td)
     name = str(fn.get("name") or "")
@@ -151,9 +152,9 @@ def _entry_search_text(td: Dict[str, Any], source_label: str = "") -> str:
     return f"{name_words} {extra_label} {desc} {param_names}"
 
 
-def build_tool_catalog(tool_defs: Iterable[Dict[str, Any]]) -> List[RegistryCatalogEntry]:
+def build_tool_catalog(tool_defs: Iterable[dict[str, Any]]) -> list[RegistryCatalogEntry]:
     """Compile a stateless BM25 catalog from a list of canonical/OpenAI tool definitions."""
-    catalog: List[RegistryCatalogEntry] = []
+    catalog: list[RegistryCatalogEntry] = []
     for td in tool_defs:
         if not isinstance(td, dict):
             continue
@@ -176,10 +177,10 @@ def build_tool_catalog(tool_defs: Iterable[Dict[str, Any]]) -> List[RegistryCata
     return catalog
 
 
-_CorpusStats = Tuple[List[int], float, Dict[str, int], int]
+_CorpusStats = tuple[list[int], float, dict[str, int], int]
 
 
-def _corpus_stats(catalog: List[RegistryCatalogEntry]) -> _CorpusStats:
+def _corpus_stats(catalog: list[RegistryCatalogEntry]) -> _CorpusStats:
     doc_lengths = [len(entry.tokens) for entry in catalog]
     avg_dl = sum(doc_lengths) / max(len(doc_lengths), 1)
     doc_freq = Counter(tok for entry in catalog for tok in set(entry.tokens))
@@ -187,11 +188,11 @@ def _corpus_stats(catalog: List[RegistryCatalogEntry]) -> _CorpusStats:
 
 
 def _bm25_score(
-    query_tokens: List[str],
-    doc_tokens: List[str],
-    doc_lengths: List[int],
+    query_tokens: list[str],
+    doc_tokens: list[str],
+    doc_lengths: list[int],
     avg_dl: float,
-    doc_freq: Dict[str, int],
+    doc_freq: dict[str, int],
     n_docs: int,
     k1: float = 1.5,
     b: float = 0.75,
@@ -208,7 +209,7 @@ def _bm25_score(
     return score
 
 
-def _rarest_gate_token(query_tokens: List[str], doc_freq: Dict[str, int], n_docs: int) -> str:
+def _rarest_gate_token(query_tokens: list[str], doc_freq: dict[str, int], n_docs: int) -> str:
     """Select the highest-IDF query token so generic verbs don't drown service intent."""
     def _idf(tok: str) -> float:
         df = doc_freq.get(tok, 0)
@@ -217,12 +218,12 @@ def _rarest_gate_token(query_tokens: List[str], doc_freq: Dict[str, int], n_docs
 
 
 def search_tool_catalog(
-    catalog: List[RegistryCatalogEntry],
+    catalog: list[RegistryCatalogEntry],
     query: str,
     limit: int = 5,
     *,
-    corpus_stats: Optional[_CorpusStats] = None,
-) -> List[RegistryCatalogEntry]:
+    corpus_stats: _CorpusStats | None = None,
+) -> list[RegistryCatalogEntry]:
     """Top-``limit`` deferred tool matches using rarest-token IDF gate + BM25."""
     if not catalog or limit <= 0 or not query or not query.strip():
         return []
@@ -234,7 +235,7 @@ def search_tool_catalog(
     gate = _rarest_gate_token(query_tokens, stats[2], stats[3])
     exact_lower = query.strip().lower()
 
-    scored: List[Tuple[float, str, RegistryCatalogEntry]] = []
+    scored: list[tuple[float, str, RegistryCatalogEntry]] = []
     for entry in catalog:
         name_low = entry.name.lower()
         if name_low == exact_lower:
@@ -274,16 +275,16 @@ def _hybrid_route_tag(tool_name: str) -> str:
 
 
 def render_deferred_manifest(
-    deferrable: List[Dict[str, Any]],
+    deferrable: list[dict[str, Any]],
     *,
     max_tokens: int = 4000,
-) -> Tuple[Optional[str], str]:
+) -> tuple[str | None, str]:
     """Render deterministic grouped catalog listing with budget-aware degradation.
 
     Forms (best -> compact): ``"full"`` -> ``"names"`` -> ``"mixed"`` -> ``"groups"`` -> ``"none"``.
     Sorting is strictly deterministic so prompt caches stay stable across turns.
     """
-    groups: Dict[str, List[Tuple[str, str]]] = {}
+    groups: dict[str, list[tuple[str, str]]] = {}
     for td in deferrable:
         fn = _canonical_fields(td)
         name = str(fn.get("name") or "").strip()
@@ -312,7 +313,7 @@ def render_deferred_manifest(
         f"invoke via `{TOOL_CALL_NAME}`):"
     )
 
-    def fits(modes: Dict[str, str]) -> Optional[str]:
+    def fits(modes: dict[str, str]) -> str | None:
         rendered = "\n".join([header] + [render_group(lbl, modes[lbl]) for lbl in sorted(groups)])
         return rendered if math.ceil(len(rendered) / CHARS_PER_TOKEN) <= max_tokens else None
 

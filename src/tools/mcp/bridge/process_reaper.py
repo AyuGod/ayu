@@ -25,7 +25,7 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Dict, List, Optional, Set, Any
+from typing import Any
 
 try:
     import psutil
@@ -56,14 +56,14 @@ class ProcessReaper:
     linger after MCP servers disconnect or when the main host process terminates.
     """
 
-    _instance: Optional[ProcessReaper] = None
+    _instance: ProcessReaper | None = None
     _lock = threading.Lock()
 
     def __init__(self) -> None:
-        self._tracked_pids: Dict[int, Dict[str, Any]] = {}
-        self._process_trees: Dict[int, Set[int]] = {}
+        self._tracked_pids: dict[int, dict[str, Any]] = {}
+        self._process_trees: dict[int, set[int]] = {}
         self._pids_lock = threading.Lock()
-        self._job_object: Optional[Any] = None
+        self._job_object: Any | None = None
         self._shutdown_initiated = False
 
         self._init_job_object()
@@ -154,12 +154,12 @@ class ProcessReaper:
         self.refresh_children(pid)
         logger.debug("[ProcessReaper] Registered root PID %d for '%s'. Total tracked: %d", pid, name, len(self._tracked_pids))
 
-    def refresh_children(self, root_pid: int) -> Set[int]:
+    def refresh_children(self, root_pid: int) -> set[int]:
         """
         Scans for all active descendant processes spawned under root_pid, assigns them
         to the Job Object, and registers their PIDs in the tree tracking map.
         """
-        found_children: Set[int] = set()
+        found_children: set[int] = set()
         if not psutil or not root_pid:
             return found_children
 
@@ -203,7 +203,7 @@ class ProcessReaper:
         success = True
 
         # 1. Gather all target PIDs: root PID + recorded children from tracking map
-        target_pids: Set[int] = set()
+        target_pids: set[int] = set()
         with self._pids_lock:
             if pid in self._process_trees:
                 target_pids.update(self._process_trees[pid])
@@ -219,7 +219,7 @@ class ProcessReaper:
                 pass
 
         # 3. Kill all targets (graceful terminate -> force kill)
-        all_procs: List[Any] = []
+        all_procs: list[Any] = []
         if psutil:
             for t_pid in list(target_pids):
                 try:

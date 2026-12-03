@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict, dataclass
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 MUTATING_TOOL_NAMES = frozenset({
     "write_file",
@@ -25,7 +25,7 @@ MUTATING_TOOL_NAMES = frozenset({
     "workspace_checkpoint",
 })
 
-INLINE_TOOL_SCHEMAS: List[Dict[str, Any]] = [
+INLINE_TOOL_SCHEMAS: list[dict[str, Any]] = [
     {
         "type": "function",
         "function": {
@@ -72,14 +72,14 @@ class AyuTaskChecklist:
     """In-memory structured checklist for an autonomous `DevAgent` run."""
 
     def __init__(self) -> None:
-        self._items: List[ChecklistItem] = []
+        self._items: list[ChecklistItem] = []
         self._next_id = 1
 
     def reset(self) -> None:
         self._items.clear()
         self._next_id = 1
 
-    def load_items(self, raw_items: List[Dict[str, Any]]) -> None:
+    def load_items(self, raw_items: list[dict[str, Any]]) -> None:
         self.reset()
         for entry in raw_items or []:
             if not isinstance(entry, dict):
@@ -92,10 +92,10 @@ class AyuTaskChecklist:
             self._items.append(item)
             self._next_id = max(self._next_id, item.id + 1)
 
-    def to_list(self) -> List[Dict[str, Any]]:
+    def to_list(self) -> list[dict[str, Any]]:
         return [asdict(item) for item in self._items]
 
-    def handle(self, args: Dict[str, Any]) -> Dict[str, Any]:
+    def handle(self, args: dict[str, Any]) -> dict[str, Any]:
         action = str(args.get("action") or "list").strip().lower()
         if action == "add":
             text = str(args.get("item") or "").strip()
@@ -128,12 +128,12 @@ class AyuWorkingNotes:
     """Key-value working memory scoped to a single `DevAgent` run."""
 
     def __init__(self) -> None:
-        self._notes: Dict[str, str] = {}
+        self._notes: dict[str, str] = {}
 
     def reset(self) -> None:
         self._notes.clear()
 
-    def handle(self, args: Dict[str, Any]) -> Dict[str, Any]:
+    def handle(self, args: dict[str, Any]) -> dict[str, Any]:
         action = str(args.get("action") or "list").strip().lower()
         key = str(args.get("key") or "").strip()
         if action == "set":
@@ -164,11 +164,11 @@ def build_plan_mode_directive(goal: str) -> str:
 
 def execute_inline_tool(
     name: str,
-    args: Dict[str, Any],
+    args: dict[str, Any],
     *,
     checklist: AyuTaskChecklist,
     notes: AyuWorkingNotes,
-) -> Optional[Dict[str, Any]]:
+) -> dict[str, Any] | None:
     """Dispatch inline agent tools, returning None if `name` is not an inline tool."""
     clean = name.strip().lower()
     if clean == "todo_manage":

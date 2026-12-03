@@ -8,8 +8,6 @@ Automatically attaches required OpenRouter HTTP headers (HTTP-Referer, X-Title).
 
 from __future__ import annotations
 
-from typing import List, Optional
-
 from providers.base import OpenAICompatibleProvider
 
 
@@ -19,8 +17,8 @@ class OpenRouterProvider(OpenAICompatibleProvider):
     def __init__(
         self,
         base_url: str = "https://openrouter.ai/api/v1",
-        default_models: Optional[List[str]] = None,
-        escalation_models: Optional[List[str]] = None,
+        default_models: list[str] | None = None,
+        escalation_models: list[str] | None = None,
     ) -> None:
         models = default_models or [
             "openai/gpt-4o",

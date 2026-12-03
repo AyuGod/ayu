@@ -7,8 +7,7 @@ OpenAI function calling, Anthropic tool use, and open-weights LLMs.
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List, Optional, Tuple
-
+from typing import Any
 
 _TYPE_MAP = {
     "string": "STRING",
@@ -28,7 +27,7 @@ def sanitize_identifier(name: str) -> str:
     return sanitized or "tool_fn"
 
 
-def convert_mcp_schema_to_gemini(schema: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+def convert_mcp_schema_to_gemini(schema: dict[str, Any] | None) -> dict[str, Any]:
     """Recursively converts a standard JSON Schema (MCP inputSchema) to a Gemini-compliant parameter declaration."""
     if not schema or not isinstance(schema, dict):
         return {
@@ -51,7 +50,7 @@ def convert_mcp_schema_to_gemini(schema: Optional[Dict[str, Any]]) -> Dict[str, 
 
     # Handle allOf
     if "allOf" in schema:
-        merged: Dict[str, Any] = {"type": "object", "properties": {}, "required": []}
+        merged: dict[str, Any] = {"type": "object", "properties": {}, "required": []}
         for item in schema.get("allOf", []):
             if isinstance(item, dict):
                 merged["properties"].update(item.get("properties", {}))
@@ -80,7 +79,7 @@ def convert_mcp_schema_to_gemini(schema: Optional[Dict[str, Any]]) -> Dict[str, 
         raw_type = types[0] if types else "string"
 
     gemini_type = _TYPE_MAP.get(str(raw_type).lower(), "OBJECT")
-    out: Dict[str, Any] = {"type": gemini_type}
+    out: dict[str, Any] = {"type": gemini_type}
 
     if "description" in schema:
         out["description"] = str(schema["description"]).strip()
@@ -114,10 +113,10 @@ def convert_mcp_schema_to_gemini(schema: Optional[Dict[str, Any]]) -> Dict[str, 
 
 
 def mcp_tool_to_gemini_declaration(
-    mcp_tool: Dict[str, Any],
+    mcp_tool: dict[str, Any],
     prefix: str = "",
     use_prefixed_name: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """
     Transforms an individual MCP tool object into a Gemini Function Declaration.
     
@@ -146,10 +145,10 @@ def mcp_tool_to_gemini_declaration(
 
 
 def mcp_tool_to_openai_declaration(
-    mcp_tool: Dict[str, Any],
+    mcp_tool: dict[str, Any],
     prefix: str = "",
     use_prefixed_name: bool = True,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Transforms an MCP tool into OpenAI function calling format."""
     raw_name = mcp_tool.get("name", "unnamed_tool")
     fn_name = f"{prefix}{raw_name}" if use_prefixed_name and prefix else raw_name
@@ -167,10 +166,10 @@ def mcp_tool_to_openai_declaration(
 
 
 def mcp_tool_to_anthropic_declaration(
-    mcp_tool: Dict[str, Any],
+    mcp_tool: dict[str, Any],
     prefix: str = "",
     use_prefixed_name: bool = True,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Transforms an MCP tool into Anthropic tool use format."""
     raw_name = mcp_tool.get("name", "unnamed_tool")
     fn_name = f"{prefix}{raw_name}" if use_prefixed_name and prefix else raw_name
@@ -184,7 +183,7 @@ def mcp_tool_to_anthropic_declaration(
     }
 
 
-def build_tool_manifest_line(declaration: Dict[str, Any]) -> str:
+def build_tool_manifest_line(declaration: dict[str, Any]) -> str:
     """Renders a single line summary for prompt injection."""
     name = declaration.get("name", "")
     desc = declaration.get("description", "").strip().split("\n")[0]

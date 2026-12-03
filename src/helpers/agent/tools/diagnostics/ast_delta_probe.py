@@ -20,7 +20,6 @@ import sys
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional, Set, Tuple
 
 logger = logging.getLogger("AYU.ReAct.DeltaDiagnostics")
 
@@ -38,7 +37,7 @@ class DiagnosticFinding:
     line: int = 0
     source: str = "ast"
 
-    def delta_key(self) -> Tuple[str, str]:
+    def delta_key(self) -> tuple[str, str]:
         return (self.severity.upper(), self.message.strip())
 
     def format_line(self) -> str:
@@ -49,18 +48,18 @@ class DiagnosticFinding:
 class PrePostDiagnosticTracker:
     """Maintains pre-edit baselines per file path and computes post-edit deltas."""
 
-    def __init__(self, *, enable_typechecker: Optional[bool] = None) -> None:
+    def __init__(self, *, enable_typechecker: bool | None = None) -> None:
         self._lock = threading.Lock()
-        self._baselines: Dict[str, Set[Tuple[str, str]]] = {}
+        self._baselines: dict[str, set[tuple[str, str]]] = {}
         if enable_typechecker is None:
             flag = os.environ.get("AYU_ENABLE_EDIT_TYPECHECK", "1").strip().lower()
             self.enable_typechecker = flag not in ("0", "false", "no", "off")
         else:
             self.enable_typechecker = enable_typechecker
-        self._checker_cmd: Optional[List[str]] = self._discover_checker()
+        self._checker_cmd: list[str] | None = self._discover_checker()
 
     @staticmethod
-    def _discover_checker() -> Optional[List[str]]:
+    def _discover_checker() -> list[str] | None:
         # Prefer repo-local pyrefly inside .venv; fallback to global pyright CLI
         pyrefly_venv = Path(sys.executable).parent / ("pyrefly.exe" if sys.platform == "win32" else "pyrefly")
         if pyrefly_venv.is_file():
@@ -71,7 +70,7 @@ class PrePostDiagnosticTracker:
                 return [exe] if cand == "pyright" else [exe, "check"]
         return None
 
-    def _run_checks(self, file_path: Path, content: Optional[str] = None) -> List[DiagnosticFinding]:
+    def _run_checks(self, file_path: Path, content: str | None = None) -> list[DiagnosticFinding]:
         if file_path.suffix.lower() not in _PY_EXTENSIONS:
             return []
 
@@ -84,7 +83,7 @@ class PrePostDiagnosticTracker:
             except OSError:
                 return []
 
-        findings: List[DiagnosticFinding] = []
+        findings: list[DiagnosticFinding] = []
         try:
             ast.parse(src_text, filename=str(file_path))
         except SyntaxError as exc:
@@ -142,7 +141,7 @@ class PrePostDiagnosticTracker:
         with self._lock:
             self._baselines[norm_key] = {d.delta_key() for d in existing}
 
-    def compute_new_diagnostics(self, file_path: str, *, content: Optional[str] = None) -> List[DiagnosticFinding]:
+    def compute_new_diagnostics(self, file_path: str, *, content: str | None = None) -> list[DiagnosticFinding]:
         """Return ONLY newly introduced diagnostics after writing `file_path`."""
         p = Path(file_path)
         norm_key = os.path.normcase(str(p.resolve())) if p.exists() else os.path.normcase(str(p))
@@ -151,7 +150,7 @@ class PrePostDiagnosticTracker:
         current = self._run_checks(p, content=content)
         return [d for d in current if d.delta_key() not in baseline]
 
-    def format_delta_notice(self, file_path: str, *, content: Optional[str] = None) -> str:
+    def format_delta_notice(self, file_path: str, *, content: str | None = None) -> str:
         """Return formatted `[CODE DIAGNOSTICS]` block or empty string when clean."""
         new_diags = self.compute_new_diagnostics(file_path, content=content)
         if not new_diags:
@@ -164,7 +163,7 @@ class PrePostDiagnosticTracker:
         return "\n".join(lines)
 
 
-_TRACKER: Optional[PrePostDiagnosticTracker] = None
+_TRACKER: PrePostDiagnosticTracker | None = None
 _TRACKER_LOCK = threading.Lock()
 
 

@@ -10,25 +10,20 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import sys
-from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, Set
+from typing import Any
 
 from core.config import (
     MCP_CACHED_DECLARATIONS_FILE as _CACHED_DECLS_FILE,
-    PROJECT_ROOT as _PROJECT_ROOT,
-    SRC_DIR as _SRC,
 )
-
 from tools.mcp.code_sandbox import CodeSandboxTool
+
 from .config import MCPConfigRegistry, MCPServerConfig
-from .process_reaper import get_process_reaper
 from .gemini_converter import (
-    build_tool_manifest_line,
     mcp_tool_to_anthropic_declaration,
     mcp_tool_to_gemini_declaration,
     mcp_tool_to_openai_declaration,
 )
+from .process_reaper import get_process_reaper
 from .universal_bridge import GenericMCPBridge
 
 logger = logging.getLogger("AYU.MCPBridge.Manager")
@@ -39,22 +34,22 @@ class MCPBridgeManager:
 
     def __init__(
         self,
-        registry: Optional[MCPConfigRegistry] = None,
-        sandbox: Optional[CodeSandboxTool] = None,
+        registry: MCPConfigRegistry | None = None,
+        sandbox: CodeSandboxTool | None = None,
     ):
         self.registry = registry or MCPConfigRegistry()
         self.sandbox = sandbox or CodeSandboxTool()
-        self.bridges: Dict[str, GenericMCPBridge] = {}
+        self.bridges: dict[str, GenericMCPBridge] = {}
         self._init_bridges()
         self._initialized = False
-        self._cached_aggregated_tools: Dict[str, List[Dict[str, Any]]] = {}
+        self._cached_aggregated_tools: dict[str, list[dict[str, Any]]] = {}
 
     def _init_bridges(self) -> None:
         """Instantiates generic bridges for all configured and auto-discovered servers."""
         for s_name, cfg in self.registry.servers.items():
             self.bridges[s_name] = GenericMCPBridge(cfg)
 
-    def get_bridge(self, name: str) -> Optional[GenericMCPBridge]:
+    def get_bridge(self, name: str) -> GenericMCPBridge | None:
         """Looks up a bridge by server name, prefix, or normalized alias."""
         if name in self.bridges:
             return self.bridges[name]
@@ -91,7 +86,7 @@ class MCPBridgeManager:
 
     # ── Server Lifecycle ─────────────────────────────────────────────────────
 
-    async def initialize(self) -> Dict[str, bool]:
+    async def initialize(self) -> dict[str, bool]:
         """Launches and establishes connections to all enabled MCP servers concurrently."""
         results = {}
         tasks = []
@@ -120,12 +115,12 @@ class MCPBridgeManager:
             await asyncio.gather(*tasks, return_exceptions=True)
         self._initialized = False
         self._cached_aggregated_tools.clear()
-        
+
         # Comprehensive sweep across all tracked PIDs to guarantee zero zombie processes
         get_process_reaper().reap_all()
         logger.info("All MCP bridges shut down cleanly with all processes reaped.")
 
-    async def warm_up_servers(self, server_names: Optional[List[str]] = None) -> Dict[str, bool]:
+    async def warm_up_servers(self, server_names: list[str] | None = None) -> dict[str, bool]:
         """
         Non-blocking background warm-up: silently connects to core or pre_warm-configured
         MCP servers in parallel so the first user voice tool call executes instantly.
@@ -156,7 +151,7 @@ class MCPBridgeManager:
         logger.info("[BridgeManager] Pre-warm outcome: %s", outcome)
         return outcome
 
-    async def health_check(self) -> Dict[str, Any]:
+    async def health_check(self) -> dict[str, Any]:
         """Returns connection and tool count metrics for all servers."""
         status = {}
         for name, bridge in self.bridges.items():
@@ -175,7 +170,7 @@ class MCPBridgeManager:
         format_type: str = "gemini",
         include_sandbox: bool = True,
         force_refresh: bool = False,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """
         Dynamically inspects every connected MCP server and the custom code sandbox,
         merging them into a single, unified list of capabilities.
@@ -190,7 +185,7 @@ class MCPBridgeManager:
         if not force_refresh and cache_key in self._cached_aggregated_tools:
             return list(self._cached_aggregated_tools[cache_key])
 
-        aggregated: List[Dict[str, Any]] = []
+        aggregated: list[dict[str, Any]] = []
 
         # 1. Collect all MCP client tools with namespace prefixes
         for name, bridge in self.bridges.items():
@@ -219,7 +214,7 @@ class MCPBridgeManager:
         self._cached_aggregated_tools[cache_key] = aggregated
         return list(aggregated)
 
-    async def get_gemini_tool_declarations(self, force_refresh: bool = False) -> List[Dict[str, Any]]:
+    async def get_gemini_tool_declarations(self, force_refresh: bool = False) -> list[dict[str, Any]]:
         """Compatibility accessor returning Gemini Live function declarations."""
         return await self.get_aggregated_tools(format_type="gemini", include_sandbox=True, force_refresh=force_refresh)
 
@@ -227,7 +222,7 @@ class MCPBridgeManager:
         self,
         format_type: str = "gemini",
         scope: str = "voice",
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """
         Synchronously retrieves all registered tool declarations across active MCP servers
         and the Code Sandbox, respecting configured scopes ('voice', 'dev', 'all').
@@ -235,7 +230,7 @@ class MCPBridgeManager:
         """
         clean_scope = scope.lower().strip()
         cache_key = f"{format_type}_True"
-        decls: List[Dict[str, Any]] = []
+        decls: list[dict[str, Any]] = []
 
         # 1. Use memory cache if available
         if cache_key in self._cached_aggregated_tools:
@@ -246,16 +241,16 @@ class MCPBridgeManager:
             cache_file = _CACHED_DECLS_FILE
             if cache_file.is_file():
                 try:
-                    with open(cache_file, "r", encoding="utf-8") as f:
+                    with open(cache_file, encoding="utf-8") as f:
                         decls = json.load(f)
                 except Exception as err:
                     logger.warning("[BridgeManager] Could not read cached declarations: %s", err)
 
         # 3. Apply scope and server-level scope filtering
-        filtered: List[Dict[str, Any]] = []
+        filtered: list[dict[str, Any]] = []
         for d in decls:
             t_name = d.get("name", "")
-            matched_server: Optional[MCPServerConfig] = None
+            matched_server: MCPServerConfig | None = None
             for s_name, cfg in self.registry.servers.items():
                 if cfg.prefix and t_name.startswith(cfg.prefix):
                     matched_server = cfg
@@ -292,7 +287,7 @@ class MCPBridgeManager:
 
     # ── Autonomous Agent Routing & Execution Feedback ────────────────────────
 
-    def route_tool_destination(self, tool_name: str) -> Tuple[str, str]:
+    def route_tool_destination(self, tool_name: str) -> tuple[str, str]:
         """
         Determines the target execution destination and canonical tool name.
         Returns: ('sandbox' | server_name, canonical_name)
@@ -339,8 +334,8 @@ class MCPBridgeManager:
     async def dispatch_tool(
         self,
         tool_name: str,
-        arguments: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, Any]:
+        arguments: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         """
         Intercepts tool calls from the LLM agent loop, routes to either the appropriate
         MCP server or the Code Sandbox, and returns formatted logs for LLM self-correction.

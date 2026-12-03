@@ -21,21 +21,21 @@ import math
 import threading
 import time
 import urllib.request
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
-from core.config import GLOBE_DIR
 from actions.globe_satellites import (
     find_night_hemisphere_satellite,
     find_satellites_near_location,
     list_satellites,
     track_satellites,
 )
+from core.config import GLOBE_DIR
 
 logger = logging.getLogger("AYU.Proactive.Hooks.GlobeWeather")
 
 _ABILITIES_DIR = GLOBE_DIR / ".abilities"
 _WEATHER_LOCK = threading.Lock()
-_WEATHER_CACHE: Dict[Tuple[float, float], Tuple[float, Dict[str, Any]]] = {}
+_WEATHER_CACHE: dict[tuple[float, float], tuple[float, dict[str, Any]]] = {}
 _WEATHER_TTL_S = 900.0  # 15 minutes
 
 _HAZARD_TRACKER_INSTANCE: Any = None
@@ -55,26 +55,26 @@ def _load_ability_module(module_name: str, filename: str) -> Any:
     return mod
 
 
-def get_hazard_tracker() -> Optional[Any]:
+def get_hazard_tracker() -> Any | None:
     """Return cached singleton `HazardTracker` from `assets/globe/.abilities/hazards.py`."""
     global _HAZARD_TRACKER_INSTANCE
     if _HAZARD_TRACKER_INSTANCE is None:
         try:
             mod = _load_ability_module("hazards", "hazards.py")
-            tracker_cls = getattr(mod, "HazardTracker")
+            tracker_cls = mod.HazardTracker
             _HAZARD_TRACKER_INSTANCE = tracker_cls()
         except Exception as exc:
             logger.debug("[GlobeWeatherHooks] HazardTracker load failed: %s", exc)
     return _HAZARD_TRACKER_INSTANCE
 
 
-def get_weather_provider() -> Optional[Any]:
+def get_weather_provider() -> Any | None:
     """Return cached singleton `WeatherAndNightProvider` from `weather_clouds.py`."""
     global _WEATHER_PROVIDER_INSTANCE
     if _WEATHER_PROVIDER_INSTANCE is None:
         try:
             mod = _load_ability_module("weather_clouds", "weather_clouds.py")
-            prov_cls = getattr(mod, "WeatherAndNightProvider")
+            prov_cls = mod.WeatherAndNightProvider
             _WEATHER_PROVIDER_INSTANCE = prov_cls()
         except Exception as exc:
             logger.debug("[GlobeWeatherHooks] WeatherAndNightProvider load failed: %s", exc)
@@ -91,12 +91,12 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 
 
 def fetch_nearby_hazards(
-    lat: Optional[float] = None,
-    lon: Optional[float] = None,
+    lat: float | None = None,
+    lon: float | None = None,
     *,
     radius_km: float = 500.0,
     kind: str = "",
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """
     Fetch global hazards via `HazardTracker.get_all()` and annotate proximity
     against the operator's live coordinates when available.
@@ -110,7 +110,7 @@ def fetch_nearby_hazards(
     except Exception as exc:
         return {"ok": False, "error": str(exc), "nearby": [], "all": {}}
 
-    nearby: List[Dict[str, Any]] = []
+    nearby: list[dict[str, Any]] = []
     if lat is not None and lon is not None:
         for bucket in ("earthquakes", "wildfires", "cyclones", "volcanoes"):
             for item in raw.get(bucket, []) or []:
@@ -138,7 +138,7 @@ def fetch_local_weather(
     *,
     city: str = "",
     timeout_s: float = 6.0,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """
     Fetch live local weather conditions & precipitation risk via Open-Meteo (free, no key)
     plus RainViewer radar/IR frame freshness from `WeatherAndNightProvider`.
@@ -155,7 +155,7 @@ def fetch_local_weather(
         "&current=temperature_2m,apparent_temperature,precipitation,rain,weather_code,wind_speed_10m"
         "&hourly=precipitation_probability,weather_code&forecast_days=1"
     )
-    result: Dict[str, Any] = {"ok": False, "city": city, "lat": key[0], "lon": key[1]}
+    result: dict[str, Any] = {"ok": False, "city": city, "lat": key[0], "lon": key[1]}
     try:
         req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "AYU-ProactiveWeather/1.0"})
         with urllib.request.urlopen(req, timeout=timeout_s) as resp:
@@ -196,7 +196,7 @@ def fetch_local_weather(
     return result
 
 
-def fetch_approaching_satellites(location: str) -> Dict[str, Any]:
+def fetch_approaching_satellites(location: str) -> dict[str, Any]:
     """Find NASA satellites currently approaching the operator's location."""
     if not location or not location.strip():
         return {"ok": False, "error": "missing_location", "satellites": []}
@@ -207,7 +207,7 @@ def fetch_approaching_satellites(location: str) -> Dict[str, Any]:
         return {"ok": False, "error": str(exc), "satellites": []}
 
 
-def probe_globe_weather_hooks_health() -> Dict[str, Any]:
+def probe_globe_weather_hooks_health() -> dict[str, Any]:
     return {
         "abilities_dir_exists": _ABILITIES_DIR.is_dir(),
         "hazard_tracker": get_hazard_tracker() is not None,

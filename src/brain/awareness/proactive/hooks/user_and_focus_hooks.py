@@ -9,8 +9,10 @@ Never initializes webcam/CV pipelines unless a StudyGuard session is already act
 from __future__ import annotations
 
 import logging
-from typing import Any, Dict, List
+from typing import Any
 
+from actions.study_guard import get_study_history, get_study_status
+from actions.system.device_location import get_device_location
 from actions.user import (
     get_os_user_info,
     get_user_context,
@@ -18,8 +20,6 @@ from actions.user import (
     get_user_name,
     get_user_settings,
 )
-from actions.system.device_location import get_device_location
-from actions.study_guard import get_study_history, get_study_status
 
 logger = logging.getLogger("AYU.Proactive.Hooks.UserFocus")
 
@@ -31,7 +31,7 @@ def safe_get_user_name() -> str:
         return "Boss"
 
 
-def safe_get_user_location() -> Dict[str, Any]:
+def safe_get_user_location() -> dict[str, Any]:
     """Read cached/hardware device location without blocking on slow network probes."""
     try:
         loc = get_device_location()
@@ -41,7 +41,7 @@ def safe_get_user_location() -> Dict[str, Any]:
         return {"status": "unavailable"}
 
 
-def safe_get_study_status() -> Dict[str, Any]:
+def safe_get_study_status() -> dict[str, Any]:
     """Inspect StudyGuard status passively (read-only; never activates camera)."""
     try:
         st = get_study_status()
@@ -51,7 +51,7 @@ def safe_get_study_status() -> Dict[str, Any]:
         return {"active": False}
 
 
-def safe_get_study_history(limit: int = 10) -> List[Dict[str, Any]]:
+def safe_get_study_history(limit: int = 10) -> list[dict[str, Any]]:
     try:
         items = list(get_study_history() or [])
         return items[-max(1, limit):]
@@ -59,7 +59,7 @@ def safe_get_study_history(limit: int = 10) -> List[Dict[str, Any]]:
         return []
 
 
-def probe_user_focus_hooks_health() -> Dict[str, Any]:
+def probe_user_focus_hooks_health() -> dict[str, Any]:
     return {
         "user_identity": callable(get_user_name) and callable(get_user_context),
         "user_locale": callable(get_user_locale) and callable(get_user_settings),

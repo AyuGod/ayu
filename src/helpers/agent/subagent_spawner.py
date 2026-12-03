@@ -10,9 +10,10 @@ Allows `DevAgent` to spawn scoped child `DevAgent` instances via `delegate_subta
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Coroutine, Dict, List, Optional
+from typing import Any
 
 logger = logging.getLogger("AYU.Agent.SubagentSpawner")
 
@@ -26,7 +27,7 @@ _READ_ONLY_ALLOWED_TOOLS = frozenset({
     "scratchpad_note",
 })
 
-DELEGATE_SUBTASK_SCHEMA: Dict[str, Any] = {
+DELEGATE_SUBTASK_SCHEMA: dict[str, Any] = {
     "type": "function",
     "function": {
         "name": "delegate_subtask",
@@ -52,7 +53,7 @@ class SubtaskRequest:
     goal: str
     max_turns: int = 6
     read_only: bool = False
-    max_wall_seconds: Optional[float] = 90.0
+    max_wall_seconds: float | None = 90.0
 
 
 @dataclass(frozen=True)
@@ -70,16 +71,16 @@ class AyuSubagentSpawner:
         *,
         workspace_root: Path,
         depth: int = 0,
-        preferred_provider: Optional[str] = None,
-        preferred_model: Optional[str] = None,
-        agent_factory: Optional[Callable[..., Any]] = None,
+        preferred_provider: str | None = None,
+        preferred_model: str | None = None,
+        agent_factory: Callable[..., Any] | None = None,
     ) -> None:
         self.workspace_root = Path(workspace_root)
         self.depth = int(depth)
         self.preferred_provider = preferred_provider
         self.preferred_model = preferred_model
         self._agent_factory = agent_factory
-        self._active_children: List[Any] = []
+        self._active_children: list[Any] = []
 
     def interrupt_all(self) -> None:
         for child in list(self._active_children):
@@ -88,7 +89,7 @@ class AyuSubagentSpawner:
             except Exception:
                 pass
 
-    async def spawn(self, req: SubtaskRequest) -> Dict[str, Any]:
+    async def spawn(self, req: SubtaskRequest) -> dict[str, Any]:
         if self.depth >= MAX_DELEGATION_DEPTH:
             return {
                 "success": False,

@@ -11,19 +11,17 @@ from __future__ import annotations
 
 import os
 import re
-import shlex
 import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 
 _NON_CODE_EXTS = frozenset({
     ".md", ".markdown", ".mdx", ".rst", ".txt", ".text", ".log", ".csv", ".tsv", ".json", ".yaml", ".yml",
 })
 _NON_CODE_NAMES = frozenset({"license", "licence", "readme", "changelog", "authors", "notice"})
 
-_VERIFY_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
+_VERIFY_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("test", re.compile(r"\b(?:pytest|py\.test|unittest|vitest|jest|mocha|cargo\s+test|go\s+test|npm\s+test|pnpm\s+test)\b", re.I)),
     ("typecheck", re.compile(r"\b(?:pyrefly|pyright|mypy|tsc)\b", re.I)),
     ("lint", re.compile(r"\b(?:ruff\s+check|flake8|eslint|pylint)\b", re.I)),
@@ -42,11 +40,11 @@ def is_code_path(raw_path: str) -> bool:
     return True
 
 
-def _split_top_level_segments(command: str) -> List[Tuple[str, Optional[str]]]:
+def _split_top_level_segments(command: str) -> list[tuple[str, str | None]]:
     """Split shell command strings cleanly into `(segment_text, trailing_operator)`."""
-    segments: List[Tuple[str, Optional[str]]] = []
+    segments: list[tuple[str, str | None]] = []
     start = 0
-    quote: Optional[str] = None
+    quote: str | None = None
     i = 0
     n = len(command)
     while i < n:
@@ -63,7 +61,7 @@ def _split_top_level_segments(command: str) -> List[Tuple[str, Optional[str]]]:
             quote = ch
             i += 1
             continue
-        op: Optional[str] = None
+        op: str | None = None
         if command.startswith(("&&", "||"), i):
             op = command[i : i + 2]
         elif ch in (";", "|", "\n"):
@@ -84,7 +82,7 @@ def _split_top_level_segments(command: str) -> List[Tuple[str, Optional[str]]]:
     return segments
 
 
-def _classify_command(command: str, exit_code: int) -> Optional[str]:
+def _classify_command(command: str, exit_code: int) -> str | None:
     """Return verification kind (`test`/`typecheck`/`lint`/`compile`) only when exit status proves it passed."""
     segs = _split_top_level_segments(command or "")
     if not segs:
@@ -103,7 +101,7 @@ def _classify_command(command: str, exit_code: int) -> Optional[str]:
 
 @dataclass
 class TaskProofState:
-    dirty_code_paths: Dict[str, float] = field(default_factory=dict)
+    dirty_code_paths: dict[str, float] = field(default_factory=dict)
     last_edit_ts: float = 0.0
     last_pass_ts: float = 0.0
     last_pass_kind: str = ""
@@ -118,19 +116,19 @@ class EditVerificationLedger:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._states: Dict[Tuple[str, str], TaskProofState] = {}
+        self._states: dict[tuple[str, str], TaskProofState] = {}
 
     @staticmethod
-    def _key(task_id: str, workspace_root: Optional[Path | str]) -> Tuple[str, str]:
+    def _key(task_id: str, workspace_root: Path | str | None) -> tuple[str, str]:
         root_str = os.path.normcase(str(Path(workspace_root).resolve())) if workspace_root else ""
         return (str(task_id or "default"), root_str)
 
-    def reset_task(self, task_id: str, workspace_root: Optional[Path | str] = None) -> None:
+    def reset_task(self, task_id: str, workspace_root: Path | str | None = None) -> None:
         key = self._key(task_id, workspace_root)
         with self._lock:
             self._states.pop(key, None)
 
-    def record_code_edit(self, task_id: str, file_path: str, workspace_root: Optional[Path | str] = None) -> None:
+    def record_code_edit(self, task_id: str, file_path: str, workspace_root: Path | str | None = None) -> None:
         if not is_code_path(file_path):
             return
         now = time.time()
@@ -148,8 +146,8 @@ class EditVerificationLedger:
         command: str,
         *,
         exit_code: int,
-        workspace_root: Optional[Path | str] = None,
-    ) -> Optional[str]:
+        workspace_root: Path | str | None = None,
+    ) -> str | None:
         """Inspect executed verification commands and clear stale dirty state on proven pass."""
         if not command:
             return None
@@ -171,10 +169,10 @@ class EditVerificationLedger:
     def check_completion(
         self,
         task_id: str,
-        workspace_root: Optional[Path | str] = None,
+        workspace_root: Path | str | None = None,
         *,
         max_nudges: int = 2,
-    ) -> Tuple[bool, Optional[str]]:
+    ) -> tuple[bool, str | None]:
         """
         Return `(ready_to_finish, advisory_nudge)`.
         Blocks `[GOAL_ACHIEVED]` up to `max_nudges` times if code files changed with zero passing
@@ -204,7 +202,7 @@ class EditVerificationLedger:
             return False, nudge
 
 
-_LEDGER: Optional[EditVerificationLedger] = None
+_LEDGER: EditVerificationLedger | None = None
 _LEDGER_LOCK = threading.Lock()
 
 
@@ -218,11 +216,11 @@ def get_verification_ledger() -> EditVerificationLedger:
 
 def check_completion_readiness(
     task_id: str,
-    workspace_root: Optional[Path | str] = None,
+    workspace_root: Path | str | None = None,
     *,
     enabled: bool = True,
     max_nudges: int = 2,
-) -> Tuple[bool, Optional[str]]:
+) -> tuple[bool, str | None]:
     if not enabled:
         return True, None
     return get_verification_ledger().check_completion(

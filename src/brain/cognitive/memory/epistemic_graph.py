@@ -16,7 +16,7 @@ import math
 import sqlite3
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import numpy as np
 
@@ -28,7 +28,7 @@ class KGNode:
     id: str
     type: str                           # "Person" | "Project" | "Task" | "File" | "Org" | "Place"
     name: str
-    embedding: Optional[np.ndarray] = None
+    embedding: np.ndarray | None = None
     importance: float = 0.50
     degree_active: int = 0
 
@@ -40,11 +40,11 @@ class KGEdge:
     relation: str                       # e.g., "leads", "assigned_to", "deadline_for", "brother_of"
     dst_id: str
     valid_from: float
-    valid_to: Optional[float] = None    # None means currently active
+    valid_to: float | None = None    # None means currently active
     confidence: float = 0.90
     weight: float = 1.00
     last_seen: float = field(default_factory=time.time)
-    evidence_ids: List[str] = field(default_factory=list)
+    evidence_ids: list[str] = field(default_factory=list)
 
 
 class EpistemicKnowledgeGraph:
@@ -56,9 +56,9 @@ class EpistemicKnowledgeGraph:
         self.conn = conn
         self.tau_edge_sec = tau_edge_days * 86400.0
 
-        self.nodes: Dict[str, KGNode] = {}
-        self.edges: Dict[int, KGEdge] = {}
-        self._merge_undo_log: List[Dict[str, Any]] = []
+        self.nodes: dict[str, KGNode] = {}
+        self.edges: dict[int, KGEdge] = {}
+        self._merge_undo_log: list[dict[str, Any]] = []
 
         self._load_graph()
 
@@ -98,7 +98,7 @@ class EpistemicKnowledgeGraph:
         node_id: str,
         name: str,
         type_: str = "Concept",
-        embedding: Optional[np.ndarray] = None,
+        embedding: np.ndarray | None = None,
         importance: float = 0.50,
     ) -> KGNode:
         """Adds or updates an entity node in the graph."""
@@ -140,8 +140,8 @@ class EpistemicKnowledgeGraph:
         dst_id: str,
         confidence: float = 0.90,
         weight: float = 1.00,
-        evidence_id: Optional[str] = None,
-        now: Optional[float] = None,
+        evidence_id: str | None = None,
+        now: float | None = None,
     ) -> KGEdge:
         """
         Inserts or non-destructively versions an edge.
@@ -158,7 +158,7 @@ class EpistemicKnowledgeGraph:
             self.add_node(d_id, d_id, "Concept")
 
         # Check existing active edge
-        existing: Optional[KGEdge] = None
+        existing: KGEdge | None = None
         for e in self.edges.values():
             if e.valid_to is None and e.src_id == s_id and e.dst_id == d_id and e.relation == rel:
                 existing = e
@@ -217,10 +217,10 @@ class EpistemicKnowledgeGraph:
 
     def compute_hub_discounted_ppr(
         self,
-        seed_nodes: Dict[str, float],
+        seed_nodes: dict[str, float],
         restart_prob: float = 0.15,
         iterations: int = 20,
-    ) -> Dict[str, float]:
+    ) -> dict[str, float]:
         """
         Hub-Discounted Personalized PageRank (PPR):
           idf(v) = ln( (|V| + 1) / (deg_active(v) + 1) ) + 0.10
@@ -247,7 +247,7 @@ class EpistemicKnowledgeGraph:
 
         # Build IDF-weighted transition matrix
         # Outgoing adjacency
-        adj: Dict[int, List[Tuple[int, float]]] = {i: [] for i in range(n_nodes)}
+        adj: dict[int, list[tuple[int, float]]] = {i: [] for i in range(n_nodes)}
 
         for edge in self.edges.values():
             if edge.valid_to is not None:

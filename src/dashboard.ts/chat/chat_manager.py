@@ -1,5 +1,5 @@
 """
-src/dashboard/chat/chat_manager.py
+src/dashboard.ts/chat/chat_manager.py
 ═══════════════════════════════════════════════════════════════════════════════
 A.Y.U. Neural Chat Panel Backend Coordinator.
 Coordinates speech & text transcription, centered tool invocation tracking,
@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from collections.abc import Callable
+from typing import Any
 
 logger = logging.getLogger("AYU.Dashboard.Chat")
 
@@ -19,14 +20,14 @@ logger = logging.getLogger("AYU.Dashboard.Chat")
 class DashboardChatManager:
     """Manages chat state, tool history, and doubt disambiguation bridging."""
 
-    def __init__(self, emit_sink: Optional[Callable[[str, Dict[str, Any]], None]] = None):
+    def __init__(self, emit_sink: Callable[[str, dict[str, Any]], None] | None = None):
         self._sink = emit_sink or (lambda evt, data: None)
-        self._history: List[Dict[str, Any]] = []
+        self._history: list[dict[str, Any]] = []
 
-    def set_sink(self, sink: Callable[[str, Dict[str, Any]], None]) -> None:
+    def set_sink(self, sink: Callable[[str, dict[str, Any]], None]) -> None:
         self._sink = sink
 
-    def record_message(self, speaker: str, text: str, is_final: bool = True) -> Dict[str, Any]:
+    def record_message(self, speaker: str, text: str, is_final: bool = True) -> dict[str, Any]:
         """Records a user or AI transcript utterance."""
         item = {
             "type": "message",
@@ -43,10 +44,10 @@ class DashboardChatManager:
         self,
         name: str,
         phase: str = "running",
-        args: Optional[str] = None,
-        elapsed: Optional[str] = None,
-        result: Optional[str] = None,
-    ) -> Dict[str, Any]:
+        args: str | None = None,
+        elapsed: str | None = None,
+        result: str | None = None,
+    ) -> dict[str, Any]:
         """Emits a centered inline tool execution event."""
         payload = {
             "type": "tool_event",
@@ -65,10 +66,10 @@ class DashboardChatManager:
         question: str,
         original_target: str = "",
         suggested_target: str = "",
-        candidates: Optional[List[Tuple[str, float]]] = None,
+        candidates: list[tuple[str, float]] | None = None,
         entity_type: str = "DIRECTORY",
-        doubt_id: Optional[str] = None,
-    ) -> Dict[str, Any]:
+        doubt_id: str | None = None,
+    ) -> dict[str, Any]:
         """Emits an AI questioning doubt event for the chat panel."""
         d_id = doubt_id or f"doubt_{int(time.time() * 1000)}"
         payload = {

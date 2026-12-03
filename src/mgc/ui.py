@@ -14,7 +14,9 @@ import re
 import sys
 import threading
 import time
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
+
 
 # =====================================================================
 # 1. WINDOWS VIRTUAL TERMINAL ANSI ENABLER

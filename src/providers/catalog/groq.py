@@ -7,8 +7,6 @@ Supports Llama-3.3-70b-versatile, DeepSeek-R1-Distill-Llama-70b, and Llama-3.1-8
 
 from __future__ import annotations
 
-from typing import List, Optional
-
 from providers.base import OpenAICompatibleProvider
 
 
@@ -18,8 +16,8 @@ class GroqProvider(OpenAICompatibleProvider):
     def __init__(
         self,
         base_url: str = "https://api.groq.com/openai/v1",
-        default_models: Optional[List[str]] = None,
-        escalation_models: Optional[List[str]] = None,
+        default_models: list[str] | None = None,
+        escalation_models: list[str] | None = None,
     ) -> None:
         models = default_models or [
             "llama-3.3-70b-versatile",

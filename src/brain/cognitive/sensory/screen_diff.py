@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Any, Dict, Optional
+from typing import Any
 
 import numpy as np
 
@@ -53,7 +53,7 @@ class PerceptualScreenDiffDetector:
         self.idle_min = breakpoint_idle_min
         self.idle_max = breakpoint_idle_max
 
-        self._prev_hash: Optional[int] = None
+        self._prev_hash: int | None = None
         self._last_change_time: float = 0.0
         self._change_detected: bool = False
         self._last_delta: int = 0
@@ -94,8 +94,8 @@ class PerceptualScreenDiffDetector:
         self,
         frame_grayscale_32x32: np.ndarray,
         user_idle_seconds: float,
-        timestamp: Optional[float] = None,
-    ) -> Dict[str, Any]:
+        timestamp: float | None = None,
+    ) -> dict[str, Any]:
         """
         Processes a raw 32x32 grayscale frame and evaluates breakpoint conditions.
         """
@@ -145,7 +145,7 @@ class PerceptualScreenDiffDetector:
             "timestamp": now,
         }
 
-    def capture_and_process_desktop(self, user_idle_seconds: float) -> Dict[str, Any]:
+    def capture_and_process_desktop(self, user_idle_seconds: float) -> dict[str, Any]:
         """
         Captures live desktop screen using PIL ImageGrab if available,
         resizes to 32x32, and processes. Returns safe fallback if unavailable.

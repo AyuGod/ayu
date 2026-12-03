@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import logging
 import sqlite3
-from typing import Optional
 
 logger = logging.getLogger("AYU.Cognitive.Memory.Schema")
 
@@ -301,7 +300,7 @@ CREATE TABLE IF NOT EXISTS audit_log (
 """
 
 
-def init_database(db_path: str = ":memory:", key: Optional[str] = None) -> sqlite3.Connection:
+def init_database(db_path: str = ":memory:", key: str | None = None) -> sqlite3.Connection:
     """Initializes the SQLite database with the full v4.1 relational and FTS5 schema."""
     from core.sqlite_safe import open_resilient_sqlite
 

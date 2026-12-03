@@ -23,7 +23,7 @@ from __future__ import annotations
 import enum
 import logging
 from dataclasses import dataclass
-from typing import Any, Dict, Optional
+from typing import Any
 
 logger = logging.getLogger("AYU.Speech.Filters.Arbiter")
 
@@ -40,9 +40,9 @@ class ArbiterResult:
     final_confidence: float
     emit_audio: bool
     trigger_visual_pulse: bool
-    suggested_prompt: Optional[str]
+    suggested_prompt: str | None
     explanation: str
-    telemetry_payload: Dict[str, Any]
+    telemetry_payload: dict[str, Any]
 
 
 class ConfirmationArbiter:
@@ -62,10 +62,10 @@ class ConfirmationArbiter:
         speaker_similarity: float,
         soft_adjustment: float,
         transcript: str,
-        is_speaker_verified: Optional[bool] = None,
+        is_speaker_verified: bool | None = None,
         is_enrolled: bool = True,
-        dynamic_threshold: Optional[float] = None,
-        metadata: Optional[Dict[str, Any]] = None,
+        dynamic_threshold: float | None = None,
+        metadata: dict[str, Any] | None = None,
     ) -> ArbiterResult:
         """
         Combines biometric verification, content intent, and soft cues

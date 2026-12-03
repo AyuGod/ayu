@@ -8,8 +8,6 @@ Supports gpt-4o, claude-3-5-sonnet, gemini-1.5-pro, and mistral-large through a 
 
 from __future__ import annotations
 
-from typing import List, Optional
-
 from providers.base import OpenAICompatibleProvider
 
 
@@ -19,8 +17,8 @@ class EdenAIProvider(OpenAICompatibleProvider):
     def __init__(
         self,
         base_url: str = "https://api.edenai.run/v3",
-        default_models: Optional[List[str]] = None,
-        escalation_models: Optional[List[str]] = None,
+        default_models: list[str] | None = None,
+        escalation_models: list[str] | None = None,
     ) -> None:
         models = default_models or [
             "openai/gpt-4o",

@@ -13,8 +13,9 @@ import logging
 import threading
 import time
 import weakref
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Union
+from typing import Any
 
 from brain.cognitive.adapter import CognitiveAdapter, ToolAuthorization
 from brain.cognitive.core.config import CognitiveConfig, EmbedderSpec, set_cognitive_config
@@ -34,7 +35,6 @@ from core.config import (
 )
 from core.situation import (
     get_proactive_adapter,
-    get_situation_engine,
     reset_situation_runtime,
 )
 from mgc.adapter import MgcAdapter
@@ -46,26 +46,26 @@ logger = logging.getLogger("AYU.CognitiveBridge")
 class _AyuDeliveryPort:
     """Routes CognitiveAdapter deliveries to live speech engine and/or dashboard UI."""
 
-    def __init__(self, bridge: "AyuCognitiveBridge") -> None:
+    def __init__(self, bridge: AyuCognitiveBridge) -> None:
         self._bridge = bridge
 
-    def deliver(self, payload: Dict[str, Any]) -> None:
+    def deliver(self, payload: dict[str, Any]) -> None:
         self._bridge._handle_delivery(payload)
 
 
 class _AyuConfirmationPort:
     """Bridges L2 confirmation prompts through an active UI (if mounted), failing closed otherwise."""
 
-    def __init__(self, bridge: "AyuCognitiveBridge") -> None:
+    def __init__(self, bridge: AyuCognitiveBridge) -> None:
         self._bridge = bridge
 
     def request_confirmation(
         self,
         action_type: str,
-        args: Dict[str, Any],
+        args: dict[str, Any],
         reason: str,
-        why_card: Optional[Dict[str, Any]] = None,
-        token: Optional[str] = None,
+        why_card: dict[str, Any] | None = None,
+        token: str | None = None,
     ) -> bool:
         return self._bridge._request_ui_confirmation(action_type, args, reason, why_card, token)
 
@@ -90,7 +90,7 @@ class AyuCallWatcherAdapter:
             return False
 
 
-def build_ayu_cognitive_config(workspace_root: Optional[Union[str, Path]] = None) -> CognitiveConfig:
+def build_ayu_cognitive_config(workspace_root: str | Path | None = None) -> CognitiveConfig:
     """Builds dynamic CognitiveConfig from A.Y.U. workspace layout & app_settings.json."""
     root = Path(workspace_root).resolve() if workspace_root else PROJECT_ROOT
     ayu_dir = root / ".logs" / ".ayu" if workspace_root else AYU_DIR
@@ -105,7 +105,7 @@ def build_ayu_cognitive_config(workspace_root: Optional[Union[str, Path]] = None
     else:
         embed_spec = EmbedderSpec(provider="auto")
 
-    settings: Dict[str, Any] = {}
+    settings: dict[str, Any] = {}
     settings_path = (root / ".config" / "config" / "user" / "app_settings.json") if workspace_root else SETTINGS_FILE
     if settings_path.is_file():
         try:
@@ -149,7 +149,7 @@ class AyuCognitiveBridge:
 
     def __init__(
         self,
-        workspace_root: Optional[Union[str, Path]] = None,
+        workspace_root: str | Path | None = None,
         *,
         in_memory: bool = False,
         offline_scan: bool = True,
@@ -165,10 +165,10 @@ class AyuCognitiveBridge:
         self.config = cfg
 
         self.sensor = DefaultLocalSensorPort()
-        self._speech_engines: "weakref.WeakSet[Any]" = weakref.WeakSet()
+        self._speech_engines: weakref.WeakSet[Any] = weakref.WeakSet()
         self._ui_ref: Any = None
-        self._recent_deliveries: List[Dict[str, Any]] = []
-        self._delivery_listeners: List[Callable[[Dict[str, Any]], Any]] = []
+        self._recent_deliveries: list[dict[str, Any]] = []
+        self._delivery_listeners: list[Callable[[dict[str, Any]], Any]] = []
 
         self.cognitive = CognitiveAdapter(
             config=cfg,
@@ -208,7 +208,7 @@ class AyuCognitiveBridge:
 
     # ── MGC -> Cognitive Ingress & Outbound Sync ─────────────────────────────
 
-    def _on_mgc_envelope(self, envelope: Dict[str, Any]) -> Dict[str, Any]:
+    def _on_mgc_envelope(self, envelope: dict[str, Any]) -> dict[str, Any]:
         """Forward every normalized MGC message envelope into CognitiveAdapter."""
         try:
             res = self.cognitive.on_message(envelope)
@@ -227,12 +227,12 @@ class AyuCognitiveBridge:
         recipient: str = "owner",
         channel_id: str = "",
         thread_id: str = "",
-        metadata: Optional[Dict[str, Any]] = None,
-        provenance: Optional[int] = None,
-        ts: Optional[float] = None,
-    ) -> Dict[str, Any]:
+        metadata: dict[str, Any] | None = None,
+        provenance: int | None = None,
+        ts: float | None = None,
+    ) -> dict[str, Any]:
         """Routes any chat message strictly through MGC chain -> DB -> CognitiveAdapter."""
-        env: Dict[str, Any] = {
+        env: dict[str, Any] = {
             "source": platform,
             "platform": platform,
             "sender": {"id": sender, "name": sender},
@@ -256,8 +256,8 @@ class AyuCognitiveBridge:
         *,
         thread_id: str = "",
         channel_id: str = "",
-        metadata: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, Any]:
+        metadata: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         """Emits outgoing owner reply through MGC pipeline with PROVENANCE=USER_EXPLICIT."""
         return self.ingest_chat_message(
             platform=platform,
@@ -271,16 +271,16 @@ class AyuCognitiveBridge:
             provenance=int(Prov.USER_EXPLICIT),
         )
 
-    def _known_platforms(self) -> List[str]:
+    def _known_platforms(self) -> list[str]:
         rules = load_detector_rules()
         return list((rules.get("platforms") or {}).keys())
 
-    def _schema_hints(self) -> Dict[str, List[str]]:
+    def _schema_hints(self) -> dict[str, list[str]]:
         rules = load_detector_rules()
         return dict(rules.get("schema_hints") or {})
 
     @staticmethod
-    def _declared_tool_meta(tool_name: str) -> Dict[str, Any]:
+    def _declared_tool_meta(tool_name: str) -> dict[str, Any]:
         """Dynamically inspect registered A.Y.U. / MCP tool declarations without hardcoding names."""
         try:
             from tools.registry.tool import find_tool_declaration
@@ -291,7 +291,7 @@ class AyuCognitiveBridge:
             pass
         return {}
 
-    def sync_tool_outbound(self, tool_name: str, args: Dict[str, Any], result: Dict[str, Any]) -> None:
+    def sync_tool_outbound(self, tool_name: str, args: dict[str, Any], result: dict[str, Any]) -> None:
         """
         Dynamically captures ANY external messaging tool call into MGC & CognitiveAdapter
         using structural parameter inspection + registry/rule metadata (zero hardcoded tool maps).
@@ -340,17 +340,17 @@ class AyuCognitiveBridge:
         except Exception:
             pass
 
-    def on_delivery(self, callback: Callable[[Dict[str, Any]], Any]) -> Callable[[Dict[str, Any]], Any]:
+    def on_delivery(self, callback: Callable[[dict[str, Any]], Any]) -> Callable[[dict[str, Any]], Any]:
         self._delivery_listeners.append(callback)
         return callback
 
     def sync_voice_state(
         self,
         *,
-        is_speaking: Optional[bool] = None,
-        vad: Optional[float] = None,
-        focus_mode: Optional[bool] = None,
-        is_active_call: Optional[bool] = None,
+        is_speaking: bool | None = None,
+        vad: float | None = None,
+        focus_mode: bool | None = None,
+        is_active_call: bool | None = None,
     ) -> None:
         self.sensor.set_voice_state(
             is_speaking=is_speaking,
@@ -367,7 +367,7 @@ class AyuCognitiveBridge:
         except Exception:
             pass
 
-    def _handle_delivery(self, payload: Dict[str, Any]) -> None:
+    def _handle_delivery(self, payload: dict[str, Any]) -> None:
         with self._lock:
             self._recent_deliveries.append(payload)
             if len(self._recent_deliveries) > 50:
@@ -414,10 +414,10 @@ class AyuCognitiveBridge:
     def _request_ui_confirmation(
         self,
         action_type: str,
-        args: Dict[str, Any],
+        args: dict[str, Any],
         reason: str,
-        why_card: Optional[Dict[str, Any]],
-        token: Optional[str],
+        why_card: dict[str, Any] | None,
+        token: str | None,
     ) -> bool:
         ui = self._ui_ref
         if ui is None:
@@ -444,7 +444,7 @@ class AyuCognitiveBridge:
         except Exception:
             return False
 
-    def attach_speech_engine(self, engine: Any) -> Dict[str, Callable[..., Any]]:
+    def attach_speech_engine(self, engine: Any) -> dict[str, Callable[..., Any]]:
         """Binds CognitiveAdapter & ProactiveAdapter into LiveSessionEngine hooks cleanly."""
         self._speech_engines.add(engine)
         try:
@@ -457,7 +457,7 @@ class AyuCognitiveBridge:
         # Mount & attach plug-and-play ProactiveAdapter directly to engine + UI
         self.proactive_adapter.mount(ui=self._ui_ref).attach(engine)
 
-        async def _persist_summary(eng: Any, snapshot: Dict[str, Any]) -> None:
+        async def _persist_summary(eng: Any, snapshot: dict[str, Any]) -> None:
             msgs = snapshot.get("messages") or []
             if msgs:
                 last_lines = [
@@ -535,8 +535,8 @@ class AyuCognitiveBridge:
     def authorize_tool(
         self,
         tool_name: str,
-        args: Dict[str, Any],
-        context: Optional[Dict[str, Any]] = None,
+        args: dict[str, Any],
+        context: dict[str, Any] | None = None,
     ) -> ToolAuthorization:
         """Evaluates L0-L3 provenance & HMAC confirmation gate for A.Y.U. tools."""
         ctx = context or {}
@@ -620,7 +620,7 @@ class AyuCognitiveBridge:
             return ""
         return f"<COGNITIVE_BRIEFING>\n{block}\n</COGNITIVE_BRIEFING>"
 
-    def recall_hybrid(self, query: str, limit: int = 5) -> List[str]:
+    def recall_hybrid(self, query: str, limit: int = 5) -> list[str]:
         if not query.strip():
             return []
         try:
@@ -638,13 +638,13 @@ class AyuCognitiveBridge:
             logger.debug("[CognitiveBridge] Hybrid recall note: %s", exc)
             return []
 
-    def tick(self, now: Optional[float] = None) -> List[Dict[str, Any]]:
+    def tick(self, now: float | None = None) -> list[dict[str, Any]]:
         return self.cognitive.tick(now=now)
 
-    def record_feedback(self, decision_id: str, feedback: str) -> Dict[str, Any]:
+    def record_feedback(self, decision_id: str, feedback: str) -> dict[str, Any]:
         return self.cognitive.record_feedback(decision_id, feedback)
 
-    def get_status(self) -> Dict[str, Any]:
+    def get_status(self) -> dict[str, Any]:
         hw = self.sensor.read_hw_snapshot(time.time())
         open_c = [
             {
@@ -731,11 +731,11 @@ class AyuCognitiveBridge:
             pass
 
 
-_BRIDGE_INSTANCE: Optional[AyuCognitiveBridge] = None
+_BRIDGE_INSTANCE: AyuCognitiveBridge | None = None
 _BRIDGE_LOCK = threading.Lock()
 
 
-def get_cognitive_bridge(workspace_root: Optional[Union[str, Path]] = None) -> AyuCognitiveBridge:
+def get_cognitive_bridge(workspace_root: str | Path | None = None) -> AyuCognitiveBridge:
     """Thread-safe singleton accessor for A.Y.U.'s unified Cognitive + MGC bridge."""
     global _BRIDGE_INSTANCE
     if _BRIDGE_INSTANCE is None:

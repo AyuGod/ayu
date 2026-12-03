@@ -21,7 +21,6 @@ import math
 import sqlite3
 import time
 from dataclasses import dataclass, field
-from typing import Dict, Optional, Tuple
 
 import numpy as np
 
@@ -45,9 +44,9 @@ class ExposureTracker:
 
     def __init__(self) -> None:
         # thread -> (K, S_seconds, t_last, seen_through)
-        self.k: Dict[str, Tuple[float, float, float, float]] = {}
+        self.k: dict[str, tuple[float, float, float, float]] = {}
 
-    def _decayed(self, thread: str, now: float) -> Tuple[float, float, float]:
+    def _decayed(self, thread: str, now: float) -> tuple[float, float, float]:
         K, S, t, seen = self.k.get(thread, (0.0, 48 * H, now, 0.0))
         return K * math.exp(-max(0.0, now - t) / S), S, seen
 
@@ -107,7 +106,7 @@ class EpistemicState:
     relevance_rho: float = 0.50
     seen_through: float = 0.0
 
-    def get_decayed_k(self, now: Optional[float] = None) -> float:
+    def get_decayed_k(self, now: float | None = None) -> float:
         curr_time = now if now is not None else time.time()
         dt_hours = max(0.0, (curr_time - self.updated_ts) / 3600.0)
         decay = math.exp(-dt_hours / max(0.1, self.stability_hours))
@@ -120,7 +119,7 @@ class TheoryOfMindModel:
     """
     def __init__(
         self,
-        conn: Optional[sqlite3.Connection] = None,
+        conn: sqlite3.Connection | None = None,
         d0_dwell_sec: float = 5.0,
         tau_debt_hours: float = 24.0,
     ):
@@ -129,7 +128,7 @@ class TheoryOfMindModel:
         self.tau_debt_sec = tau_debt_hours * 3600.0
         self.tracker = ExposureTracker()
         self.exposure = self.tracker
-        self._states: Dict[str, EpistemicState] = {}
+        self._states: dict[str, EpistemicState] = {}
         if self.conn:
             self._load_states()
 
@@ -159,13 +158,13 @@ class TheoryOfMindModel:
         except Exception as e:
             logger.debug("[ToM] Load from DB note: %s", e)
 
-    def get_knowledge(self, item_id: str, now: Optional[float] = None) -> float:
+    def get_knowledge(self, item_id: str, now: float | None = None) -> float:
         st = self._states.get(item_id)
         if not st:
             return 0.0
         return st.get_decayed_k(now=now)
 
-    def evaluate_proposal_delivery_mode(self, item_key: str, now: Optional[float] = None) -> str:
+    def evaluate_proposal_delivery_mode(self, item_key: str, now: float | None = None) -> str:
         k = self.get_knowledge(item_key, now=now)
         if k >= 0.80:
             return "SUPPRESS_REDUNDANT"
@@ -173,7 +172,7 @@ class TheoryOfMindModel:
             return "DELTA_ONLY"
         return "FULL_BRIEFING"
 
-    def observe_user_action(self, entity_or_item: str, now: Optional[float] = None) -> None:
+    def observe_user_action(self, entity_or_item: str, now: float | None = None) -> None:
         curr = now if now is not None else time.time()
         st = self._states.setdefault(entity_or_item, EpistemicState(item_id=entity_or_item))
         st.k_prob = 1.0
@@ -232,9 +231,9 @@ class TheoryOfMindModel:
         item_id: str,
         is_critical: bool = False,
         has_open_commitment: bool = False,
-        hours_to_deadline: Optional[float] = None,
-        now: Optional[float] = None,
-        msg_ts: Optional[float] = None,
+        hours_to_deadline: float | None = None,
+        now: float | None = None,
+        msg_ts: float | None = None,
     ) -> bool:
         curr = now if now is not None else time.time()
         mts = msg_ts if msg_ts is not None else curr
@@ -264,7 +263,7 @@ class TheoryOfMindModel:
         item_id: str,
         dwell_seconds: float,
         semantic_match_q: float = 1.0,
-        now: Optional[float] = None,
+        now: float | None = None,
     ) -> float:
         curr = now if now is not None else time.time()
         st = self._states.get(item_id)
@@ -285,7 +284,7 @@ class TheoryOfMindModel:
         thread_id: str,
         dwell_seconds: float,
         had_interaction: bool = False,
-        now: Optional[float] = None,
+        now: float | None = None,
     ) -> float:
         curr = now if now is not None else time.time()
         return self.observe_dwell(

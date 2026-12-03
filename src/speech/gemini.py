@@ -16,9 +16,9 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any
 
-from core.config import PROJECT_ROOT as _PROJECT_ROOT, SPEECH_DIR as _SPEECH_DIR, SRC_DIR as _SRC
+from core.config import PROJECT_ROOT as _PROJECT_ROOT
 
 # Operational tier identifiers
 FAST = "fast"
@@ -32,7 +32,7 @@ LIVE = "live"
 PROVIDER_PREFIX = "prov:"
 
 # Default endpoint execution ladders
-_LADDERS: Dict[str, Tuple[str, ...]] = {
+_LADDERS: dict[str, tuple[str, ...]] = {
     FAST: (
         LIVE,
         "gemini-3.8-flash",
@@ -85,7 +85,7 @@ _LADDERS: Dict[str, Tuple[str, ...]] = {
     ),
 }
 
-LIVE_MODELS: Tuple[str, ...] = (
+LIVE_MODELS: tuple[str, ...] = (
     "gemini-3.8-live",
     "gemini-3.8-live-extended-thinking",
     "gemini-3.1-flash-live-preview",
@@ -94,7 +94,7 @@ LIVE_MODELS: Tuple[str, ...] = (
     "gemini-2.5-flash-native-audio-preview-09-2025",
 )
 
-_FLASH_TO_LIVE_MAP: Dict[str, str] = {
+_FLASH_TO_LIVE_MAP: dict[str, str] = {
     "gemini-3.8-flash": "gemini-3.8-live",
     "gemini-3.7-flash": "gemini-3.8-live",
     "gemini-3.6-flash": "gemini-3.8-live",
@@ -129,14 +129,14 @@ DEFAULT_TIMEOUT_MS = 10_000
 MIN_TIMEOUT_MS = 10_000
 
 _KEY_LOCK = threading.Lock()
-_CACHED_API_KEY: Optional[str] = None
+_CACHED_API_KEY: str | None = None
 
 # Failure cooldown configuration
 _COOLDOWN_SECONDS = 300
 _GONE_SECONDS = 6 * 60 * 60
 _UNAVAILABLE_SECONDS = 30 * 60
 
-_COOLDOWN_REGISTRY: Dict[str, float] = {}
+_COOLDOWN_REGISTRY: dict[str, float] = {}
 _REGISTRY_LOCK = threading.Lock()
 
 
@@ -167,7 +167,7 @@ def is_endpoint_unsupported_error(err: str) -> bool:
             or "permission" in err_lower or "403" in err or "1008" in err)
 
 
-def get_live_model_ladder() -> Tuple[str, ...]:
+def get_live_model_ladder() -> tuple[str, ...]:
     """Returns the ordered tuple of candidate Gemini Live WebSocket models."""
     configured = tuple(
         value.strip().removeprefix("models/")
@@ -179,14 +179,14 @@ def get_live_model_ladder() -> Tuple[str, ...]:
     return tuple(m.removeprefix("models/") for m in LIVE_MODELS)
 
 
-def get_live_model_candidates(requested_model: Optional[str] = None) -> List[str]:
+def get_live_model_candidates(requested_model: str | None = None) -> list[str]:
     """
     Returns prioritized list of live models starting with requested_model,
     skipping any endpoints resting in cooldown. Automatically maps Flash models
     to their Live equivalents while maintaining fallback progression.
     """
     clean_req = (requested_model or "").strip().removeprefix("models/")
-    prefix_candidates: List[str] = []
+    prefix_candidates: list[str] = []
     if clean_req:
         mapped = _FLASH_TO_LIVE_MAP.get(clean_req)
         if mapped and mapped != clean_req:
@@ -425,7 +425,7 @@ async def execute_transient_live_turn(parts: list, system: str, key: str, timeou
         await asyncio.wait_for(_collect(), timeout=timeout_s)
         try:
             await asyncio.wait_for(_collect(), timeout=1.5)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             pass
 
         return "".join(transcript_accum).strip()
@@ -436,7 +436,7 @@ async def execute_transient_live_turn(parts: list, system: str, key: str, timeou
             pass
 
 
-def execute_synchronous_live_call(contents: Any, config: Any, timeout_ms: int, key: str) -> Optional[_Reply]:
+def execute_synchronous_live_call(contents: Any, config: Any, timeout_ms: int, key: str) -> _Reply | None:
     """Execute one-shot synchronous call using an isolated Live session thread."""
     sys_instruction = ""
     if config is not None:
@@ -474,16 +474,16 @@ def execute_synchronous_live_call(contents: Any, config: Any, timeout_ms: int, k
     return _Reply(result_text) if result_text else None
 
 
-_SETTINGS_CACHE: Tuple[float, str, bool] = (-1.0, "", False)
+_SETTINGS_CACHE: tuple[float, str, bool] = (-1.0, "", False)
 _SETTINGS_LOCK = threading.Lock()
 
 
-def load_provider_configuration_settings() -> Tuple[str, bool]:
+def load_provider_configuration_settings() -> tuple[str, bool]:
     """Return configured sidecar provider ID and precedence flag."""
     return "", False
 
 
-def resolve_provider_ladder_rungs(tier: str) -> Tuple[str, ...]:
+def resolve_provider_ladder_rungs(tier: str) -> tuple[str, ...]:
     if tier == SEARCH:
         return ()
     provider_id, _ = load_provider_configuration_settings()
@@ -499,7 +499,7 @@ def _extract_text_content(contents: Any) -> str:
     if isinstance(contents, str):
         return contents
     items = contents if isinstance(contents, (list, tuple)) else [contents]
-    pieces: List[str] = []
+    pieces: list[str] = []
     for it in items:
         if isinstance(it, str):
             pieces.append(it)
@@ -513,7 +513,7 @@ def _extract_text_content(contents: Any) -> str:
     return "\n".join(pieces)
 
 
-def convert_to_openai_chat_messages(contents: Any, config: Any = None) -> Tuple[List[dict], Optional[float]]:
+def convert_to_openai_chat_messages(contents: Any, config: Any = None) -> tuple[list[dict], float | None]:
     """Format contents and configuration for OpenAI-compatible provider endpoints."""
     sys_text = ""
     temperature_val = None
@@ -527,7 +527,7 @@ def convert_to_openai_chat_messages(contents: Any, config: Any = None) -> Tuple[
         if t is not None:
             temperature_val = float(t)
 
-    formatted_messages: List[dict] = []
+    formatted_messages: list[dict] = []
     if sys_text:
         formatted_messages.append({"role": "system", "content": sys_text})
 
@@ -547,7 +547,7 @@ def dispatch_provider_completion_request(model: str, contents: Any, config: Any 
         raise RuntimeError(f"Provider '{provider_id}' is not configured or available")
 
     msgs, temp = convert_to_openai_chat_messages(contents, config)
-    call_kwargs: Dict[str, Any] = {}
+    call_kwargs: dict[str, Any] = {}
     if temp is not None:
         call_kwargs["temperature"] = temp
 

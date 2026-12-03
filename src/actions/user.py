@@ -20,7 +20,7 @@ import platform
 import re
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any
 
 from core.config import (
     AYU_DIR,
@@ -42,7 +42,7 @@ except ImportError:
     VaultManager = None  # type: ignore[assignment,misc]
 
 
-def _get_vault_manager() -> Optional[Any]:
+def _get_vault_manager() -> Any | None:
     """Retrieve or instantiate the canonical brain.memory VaultManager."""
     if VaultManager is not None:
         try:
@@ -80,7 +80,7 @@ def is_admin() -> bool:
         return False
 
 
-def get_user_locale() -> Dict[str, Any]:
+def get_user_locale() -> dict[str, Any]:
     """Return local system language, encoding, and timezone information."""
     loc = locale.getlocale()
     tz_name = time.tzname[time.daylight] if time.daylight else time.tzname[0]
@@ -94,7 +94,7 @@ def get_user_locale() -> Dict[str, Any]:
     }
 
 
-def get_os_user_info() -> Dict[str, Any]:
+def get_os_user_info() -> dict[str, Any]:
     """Return a comprehensive snapshot of the local host and OS user environment."""
     return {
         "os_username": get_os_username(),
@@ -110,7 +110,7 @@ def get_os_user_info() -> Dict[str, Any]:
 # 2. User Settings Management (.config/config/user/app_settings.json)
 # ---------------------------------------------------------------------------
 
-def get_user_settings() -> Dict[str, Any]:
+def get_user_settings() -> dict[str, Any]:
     """
     Retrieve user application settings from .config/config/user/app_settings.json.
     Falls back to root settings file if user-level settings do not exist.
@@ -139,7 +139,7 @@ def update_user_setting(key: str, value: Any) -> bool:
     return save_json_config(SETTINGS_FILE, settings)
 
 
-def update_user_settings(updates: Dict[str, Any]) -> bool:
+def update_user_settings(updates: dict[str, Any]) -> bool:
     """Batch update key-value pairs in .config/config/user/app_settings.json."""
     settings = get_user_settings()
     settings.update(updates)
@@ -167,7 +167,7 @@ def get_user_vault_raw() -> str:
     return p.read_text(encoding="utf-8") if p.is_file() else ""
 
 
-def update_user_preference(key: str, value: str, section: Optional[str] = None) -> bool:
+def update_user_preference(key: str, value: str, section: str | None = None) -> bool:
     """
     Delegate preference updates directly to brain.memory VaultManager.
     Updates or adds an entry to USER.md and maintains the audit changelog table.
@@ -178,7 +178,7 @@ def update_user_preference(key: str, value: str, section: Optional[str] = None) 
     return False
 
 
-def get_user_profile() -> Dict[str, Any]:
+def get_user_profile() -> dict[str, Any]:
     """
     Parse structured key-value attributes from USER.md via VaultManager.
     Extracts identity, preferences, technical environment, and habits.
@@ -187,7 +187,7 @@ def get_user_profile() -> Dict[str, Any]:
     if not vault_path.is_file():
         return {}
 
-    profile: Dict[str, Any] = {"raw_file": str(vault_path)}
+    profile: dict[str, Any] = {"raw_file": str(vault_path)}
     current_section = "general"
 
     try:
@@ -250,7 +250,7 @@ def get_user_name() -> str:
 # 4. Unified AI Grounding Context
 # ---------------------------------------------------------------------------
 
-def get_user_context(include_location: bool = True) -> Dict[str, Any]:
+def get_user_context(include_location: bool = True) -> dict[str, Any]:
     """
     Assemble a unified grounding context dictionary combining:
       • Operator identity and preferred name (from VaultManager USER.md)
@@ -265,7 +265,7 @@ def get_user_context(include_location: bool = True) -> Dict[str, Any]:
     os_info = get_os_user_info()
     settings = get_user_settings()
 
-    context: Dict[str, Any] = {
+    context: dict[str, Any] = {
         "operator_name": name,
         "os_username": os_info["os_username"],
         "hostname": os_info["hostname"],

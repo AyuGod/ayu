@@ -13,28 +13,28 @@ import re
 import sys
 import threading
 import time
-from typing import Dict, List, Optional, Set, Tuple, Any
+from typing import Any
 
 DEFAULT_LABEL = "System default"
 DEFAULT_VALUE = ""
 
-_STREAM_RATES: Dict[str, int] = {"input": 16000, "output": 24000}
-_HOST_API_PRIORITY: Dict[str, Tuple[str, ...]] = {
+_STREAM_RATES: dict[str, int] = {"input": 16000, "output": 24000}
+_HOST_API_PRIORITY: dict[str, tuple[str, ...]] = {
     "Windows": ("directsound", "mme", "wasapi"),
     "Darwin":  ("core audio",),
     "Linux":   ("pulse", "pipewire", "jack", "alsa"),
 }
 
-_PSEUDO_DEVICE_PATTERNS: Set[str] = {
+_PSEUDO_DEVICE_PATTERNS: set[str] = {
     "sound mapper", "primary sound", "sysdefault", "default",
     "dmix", "dsnoop", "surround", "samplerate", "speexrate",
     "upmix", "vdownmix", "null",
 }
 
-_DEVICE_CACHE: Optional[Dict[str, List[str]]] = None
+_DEVICE_CACHE: dict[str, list[str]] | None = None
 _CACHE_LOCK = threading.Lock()
-_SELECTED_API: Dict[str, Optional[str]] = {"input": None, "output": None}
-_PROBE_CACHE: Dict[Tuple[Optional[str], str], bool] = {}
+_SELECTED_API: dict[str, str | None] = {"input": None, "output": None}
+_PROBE_CACHE: dict[tuple[str | None, str], bool] = {}
 _AUDIO_TAG: str = "[𝙰𝚄𝙳𝙸𝙾]"
 
 
@@ -82,7 +82,7 @@ def verify_device_accessible(device_idx: int, direction: str) -> bool:
                 pass
 
 
-def verify_transport_health(device_idx: int, direction: str, host_api_tag: Optional[str]) -> bool:
+def verify_transport_health(device_idx: int, direction: str, host_api_tag: str | None) -> bool:
     """Verify that an audio host API actively delivers or consumes PCM data."""
     cache_key = (host_api_tag, direction)
     if cache_key in _PROBE_CACHE:
@@ -146,9 +146,9 @@ def deduplicate_device_display_name(truncated_name: str, all_devices: list) -> s
     return matched_name
 
 
-def scan_hardware_audio_endpoints() -> Dict[str, List[str]]:
+def scan_hardware_audio_endpoints() -> dict[str, list[str]]:
     """Scan and return validated physical endpoints for input and output (pure non-destructive query)."""
-    inventory: Dict[str, List[str]] = {"input": [], "output": []}
+    inventory: dict[str, list[str]] = {"input": [], "output": []}
     try:
         import sounddevice as sd
         raw_devices = list(sd.query_devices())
@@ -160,10 +160,10 @@ def scan_hardware_audio_endpoints() -> Dict[str, List[str]]:
         system_name = platform.system()
         preferred_apis = _HOST_API_PRIORITY.get(system_name, ())
 
-        def _collect_for_api(api_filter: Optional[str], direction: str) -> List[str]:
+        def _collect_for_api(api_filter: str | None, direction: str) -> list[str]:
             channel_key = "max_input_channels" if direction == "input" else "max_output_channels"
-            valid_entries: List[str] = []
-            seen_names: Set[str] = set()
+            valid_entries: list[str] = []
+            seen_names: set[str] = set()
 
             for dev_info in raw_devices:
                 dev_name = (dev_info.get("name") or "").strip()
@@ -211,7 +211,7 @@ def prefetch_audio_endpoints() -> None:
     threading.Thread(target=_worker, daemon=True, name="audio-device-probe").start()
 
 
-def list_available_audio_devices(kind: str, refresh: bool = False) -> List[str]:
+def list_available_audio_devices(kind: str, refresh: bool = False) -> list[str]:
     """Retrieve list of valid device names for specified stream direction."""
     global _DEVICE_CACHE
     with _CACHE_LOCK:
@@ -247,7 +247,7 @@ def resolve_audio_device_index(name: Any, kind: str):
 
         channel_key = "max_input_channels" if kind == "input" else "max_output_channels"
 
-        def _candidate_stream(api_filter: Optional[str]):
+        def _candidate_stream(api_filter: str | None):
             for idx, dev in enumerate(devices):
                 if dev.get(channel_key, 0) <= 0:
                     continue
@@ -359,30 +359,36 @@ def get_windows_endpoint_volume_interface(device_name: str):
     if platform.system() != "Windows" or not device_name:
         return None
     try:
+        from core.com_guard import com_initialized
         from pycaw.pycaw import AudioUtilities
         clean_target = normalize_device_name_string(device_name)
         if not clean_target:
             return None
 
         exact_match, partial_match = None, None
-        for device_entry in AudioUtilities.GetAllDevices():
+        with com_initialized():
+            devices = AudioUtilities.GetAllDevices()
             try:
-                if str(getattr(device_entry, "state", "")) != "AudioDeviceState.Active":
-                    continue
-                endpoint_vol = device_entry.EndpointVolume
-                if endpoint_vol is None:
-                    continue
-                friendly = normalize_device_name_string(getattr(device_entry, "FriendlyName", "") or "")
-                if not friendly:
-                    continue
+                for device_entry in devices:
+                    try:
+                        if str(getattr(device_entry, "state", "")) != "AudioDeviceState.Active":
+                            continue
+                        endpoint_vol = device_entry.EndpointVolume
+                        if endpoint_vol is None:
+                            continue
+                        friendly = normalize_device_name_string(getattr(device_entry, "FriendlyName", "") or "")
+                        if not friendly:
+                            continue
 
-                if friendly == clean_target:
-                    exact_match = endpoint_vol
-                    break
-                if partial_match is None and (friendly.startswith(clean_target[:24]) or clean_target.startswith(friendly[:24])):
-                    partial_match = endpoint_vol
-            except Exception:
-                continue
+                        if friendly == clean_target:
+                            exact_match = endpoint_vol
+                            break
+                        if partial_match is None and (friendly.startswith(clean_target[:24]) or clean_target.startswith(friendly[:24])):
+                            partial_match = endpoint_vol
+                    except Exception:
+                        continue
+            finally:
+                devices = None
 
         return exact_match or partial_match
     except Exception as exc:
@@ -395,7 +401,7 @@ def normalize_device_name_string(text: str) -> str:
     return "".join(c for c in (text or "").lower() if c.isalnum())
 
 
-def get_master_output_volume(name: str = "") -> Optional[int]:
+def get_master_output_volume(name: str = "") -> int | None:
     """Query current output volume level (0-100)."""
     endpoint = get_windows_endpoint_volume_interface(name)
     if endpoint is not None:
@@ -443,7 +449,7 @@ def set_master_output_volume(percent: int, name: str = "") -> bool:
         return False
 
 
-HEADPHONE_KEYWORDS: Tuple[str, ...] = (
+HEADPHONE_KEYWORDS: tuple[str, ...] = (
     "headphone",
     "headset",
     "earphone",
@@ -466,7 +472,7 @@ HEADPHONE_KEYWORDS: Tuple[str, ...] = (
 )
 
 
-def extract_device_hardware_core(name: Optional[str]) -> str:
+def extract_device_hardware_core(name: str | None) -> str:
     """Extracts normalized hardware chip or product descriptor from an OS audio device name."""
     if not name or not isinstance(name, str):
         return ""
@@ -485,7 +491,7 @@ def extract_device_hardware_core(name: Optional[str]) -> str:
     return core.lower()
 
 
-def is_paired_headset(output_name: Optional[str], input_name: Optional[str]) -> bool:
+def is_paired_headset(output_name: str | None, input_name: str | None) -> bool:
     """Dynamically determines if an input and output endpoint belong to the same physical headset/dongle."""
     if not output_name or not input_name:
         return False
@@ -512,8 +518,8 @@ def is_paired_headset(output_name: Optional[str], input_name: Optional[str]) -> 
 
 
 def is_headphone_device(
-    device_name: Optional[str] = None,
-    paired_input: Optional[str] = None,
+    device_name: str | None = None,
+    paired_input: str | None = None,
 ) -> bool:
     """Checks whether a given device name or paired input indicates headphones or a headset."""
     if not device_name:
@@ -530,8 +536,8 @@ def is_headphone_device(
 
 
 def detect_headphone_in_use(
-    selected_output: Optional[str] = None,
-    selected_input: Optional[str] = None,
+    selected_output: str | None = None,
+    selected_input: str | None = None,
 ) -> bool:
     """Dynamically detects whether headphones or a headset are currently in use.
 
@@ -561,35 +567,44 @@ def detect_headphone_in_use(
     if platform.system() == "Windows":
         try:
             from core.com_guard import com_initialized
+            friendly = None
+            form_factor = None
+            desc = None
+            bus = ""
             with com_initialized():
                 from pycaw.pycaw import AudioUtilities
                 speakers = AudioUtilities.GetSpeakers()
-                if speakers is not None:
-                    friendly = getattr(speakers, "FriendlyName", None) or str(speakers)
-                    if friendly and is_headphone_device(friendly):
-                        return True
+                props = None
+                try:
+                    if speakers is not None:
+                        friendly = getattr(speakers, "FriendlyName", None) or str(speakers)
+                        props = getattr(speakers, "properties", None) or {}
+                        # PKEY_AudioEndpoint_FormFactor: 3 = Headphones, 5 = Headset, 6 = Handset, 1 = Speakers
+                        form_factor = props.get("{1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E} 0")
+                        desc = props.get("{026E516E-B814-414B-83CD-856D6FEF4822} 2") or friendly
+                        bus = props.get("{B3F8FA53-0004-438E-9003-51A46E139BFC} 39", "")
+                finally:
+                    props = None
+                    speakers = None
 
-                    props = getattr(speakers, "properties", None) or {}
-                    # PKEY_AudioEndpoint_FormFactor: 3 = Headphones, 5 = Headset, 6 = Handset, 1 = Speakers
-                    form_factor = props.get("{1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E} 0")
-                    if form_factor in (3, 5, 6):
-                        return True
+            if friendly and is_headphone_device(friendly):
+                return True
+            if form_factor in (3, 5, 6):
+                return True
 
-                    # Correlate USB / Bus descriptor with default capture device
-                    desc = props.get("{026E516E-B814-414B-83CD-856D6FEF4822} 2") or friendly
-                    bus = props.get("{B3F8FA53-0004-438E-9003-51A46E139BFC} 39", "")
-                    if ("USB" in str(bus) or "BTHENUM" in str(bus)) and desc:
-                        target_in = cleaned_in
-                        if not target_in:
-                            try:
-                                import sounddevice as sd
-                                def_in_idx = sd.default.device[0]
-                                if def_in_idx is not None and def_in_idx >= 0:
-                                    target_in = sd.query_devices(def_in_idx).get("name", "")
-                            except Exception:
-                                target_in = None
-                        if target_in and is_paired_headset(desc, target_in):
-                            return True
+            # Correlate USB / Bus descriptor with default capture device
+            if ("USB" in str(bus) or "BTHENUM" in str(bus)) and desc:
+                target_in = cleaned_in
+                if not target_in:
+                    try:
+                        import sounddevice as sd
+                        def_in_idx = sd.default.device[0]
+                        if def_in_idx is not None and def_in_idx >= 0:
+                            target_in = sd.query_devices(def_in_idx).get("name", "")
+                    except Exception:
+                        target_in = None
+                if target_in and is_paired_headset(desc, target_in):
+                    return True
         except Exception:
             pass
 

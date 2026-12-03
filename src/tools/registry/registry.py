@@ -17,12 +17,13 @@ import copy
 import importlib
 import logging
 import threading
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+from typing import Any
 
 logger = logging.getLogger("AYU.Tools.RegistryCore")
 
-_BUILTIN_TOOL_MODULES: Tuple[str, ...] = (
+_BUILTIN_TOOL_MODULES: tuple[str, ...] = (
     "tools.builtins.file_tools",
     "tools.builtins.exec_tools",
     "tools.builtins.web_tools",
@@ -40,17 +41,17 @@ class ToolEntry:
     """Single registered tool entry uniting schema metadata and execution handler."""
 
     name: str
-    schema: Dict[str, Any]
-    handler: Optional[Callable[..., Any]] = None
+    schema: dict[str, Any]
+    handler: Callable[..., Any] | None = None
     scope: str = "all"
     toolset: str = "core"
     source: str = "native"
     behavior: str = "NON_BLOCKING"
-    check_fn: Optional[Callable[[], bool]] = None
-    requires_env: Tuple[str, ...] = ()
-    extra: Dict[str, Any] = field(default_factory=dict)
+    check_fn: Callable[[], bool] | None = None
+    requires_env: tuple[str, ...] = ()
+    extra: dict[str, Any] = field(default_factory=dict)
 
-    def to_canonical_spec(self) -> Dict[str, Any]:
+    def to_canonical_spec(self) -> dict[str, Any]:
         """Return a fresh canonical tool declaration dict compatible with ``tool.py``."""
         spec = copy.deepcopy(self.schema)
         spec["name"] = self.name
@@ -72,20 +73,20 @@ class ToolRegistry:
 
     def __init__(self) -> None:
         self._lock = threading.RLock()
-        self._entries: Dict[str, ToolEntry] = {}
+        self._entries: dict[str, ToolEntry] = {}
         self._discovered: bool = False
 
     def register(
         self,
         name: str,
         *,
-        schema: Dict[str, Any],
-        handler: Optional[Callable[..., Any]] = None,
-        scope: Optional[str] = None,
+        schema: dict[str, Any],
+        handler: Callable[..., Any] | None = None,
+        scope: str | None = None,
         toolset: str = "core",
-        source: Optional[str] = None,
-        behavior: Optional[str] = None,
-        check_fn: Optional[Callable[[], bool]] = None,
+        source: str | None = None,
+        behavior: str | None = None,
+        check_fn: Callable[[], bool] | None = None,
         requires_env: Iterable[str] = (),
         allow_override: bool = True,
         **extra: Any,
@@ -101,7 +102,7 @@ class ToolRegistry:
         resolved_source = str(source or clean_schema.get("source") or "native").lower().strip() or "native"
         resolved_behavior = str(behavior or clean_schema.get("behavior") or "NON_BLOCKING").strip() or "NON_BLOCKING"
 
-        merged_extra: Dict[str, Any] = dict(extra)
+        merged_extra: dict[str, Any] = dict(extra)
         for passthrough_key in ("tier", "mcp_mirror", "server_name"):
             if passthrough_key in clean_schema and passthrough_key not in merged_extra:
                 merged_extra[passthrough_key] = clean_schema[passthrough_key]
@@ -132,13 +133,13 @@ class ToolRegistry:
         with self._lock:
             return self._entries.pop(clean_name, None) is not None
 
-    def get(self, name: str) -> Optional[ToolEntry]:
+    def get(self, name: str) -> ToolEntry | None:
         """Return the ``ToolEntry`` for ``name`` if registered."""
         clean_name = (name or "").strip()
         with self._lock:
             return self._entries.get(clean_name)
 
-    def get_handler(self, name: str) -> Optional[Callable[..., Any]]:
+    def get_handler(self, name: str) -> Callable[..., Any] | None:
         """Return the registered execution handler for ``name`` if any."""
         entry = self.get(name)
         return entry.handler if entry is not None else None
@@ -161,14 +162,14 @@ class ToolRegistry:
         scope: str = "all",
         *,
         include_unavailable: bool = False,
-        source: Optional[str] = None,
-    ) -> List[ToolEntry]:
+        source: str | None = None,
+    ) -> list[ToolEntry]:
         """Return registered entries matching ``scope`` (and optional ``source``)."""
         clean_scope = (scope or "all").lower().strip()
         with self._lock:
             entries = list(self._entries.values())
 
-        out: List[ToolEntry] = []
+        out: list[ToolEntry] = []
         for entry in entries:
             if source is not None and entry.source != source:
                 continue
@@ -179,7 +180,7 @@ class ToolRegistry:
             out.append(entry)
         return out
 
-    def list_names(self, scope: str = "all", *, source: Optional[str] = None) -> List[str]:
+    def list_names(self, scope: str = "all", *, source: str | None = None) -> list[str]:
         """Return names of registered entries matching ``scope``."""
         return [e.name for e in self.list_entries(scope=scope, source=source)]
 

@@ -673,6 +673,11 @@ def test_background_second_speaker_contamination_suppressed():
         )
         assert pure_bg is False, f"Pure voice falsely flagged: {pure_details}"
 
+        # Single speaker with quiet trailing breath/pause tail -> must NOT false-trigger
+        quiet_tail = np.concatenate([_synth_tone(302.0, duration=1.1), _synth_tone(1250.0, duration=0.8) * 0.15])
+        tail_bg, tail_details = pipeline.speaker_verifier.analyze_speaker_purity(quiet_tail, voice_id="ayush")
+        assert tail_bg is False, f"Quiet trailing tail falsely flagged as BG voice: {tail_details}"
+
         # Contaminated turn: owner first half + intruder second half
         mixed = np.concatenate([_synth_tone(302.0, duration=1.0), _synth_tone(1250.0, duration=1.0)])
         mixed_bg, mixed_details = pipeline.speaker_verifier.analyze_speaker_purity(mixed, voice_id="ayush")

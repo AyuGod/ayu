@@ -16,11 +16,14 @@ import copy
 import logging
 import re
 import threading
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any
 
 from core.config import (
     HELPERS_DIR,
+)
+from core.config import (
     PROJECT_ROOT as _WORKSPACE_ROOT,
 )
 
@@ -35,10 +38,10 @@ from helpers.agent.cycle_breaker import ActionCycleBreaker
 from helpers.agent.execution_ledger import AttemptRecoveryFlags, StepQuota
 from helpers.agent.fault_handler import categorize_runtime_fault, repair_encoding_fault
 from helpers.agent.inline_capabilities import (
-    AyuTaskChecklist,
-    AyuWorkingNotes,
     INLINE_TOOL_SCHEMAS,
     MUTATING_TOOL_NAMES,
+    AyuTaskChecklist,
+    AyuWorkingNotes,
     build_plan_mode_directive,
     execute_inline_tool,
 )
@@ -50,9 +53,9 @@ from helpers.agent.output_sentinel import (
 from helpers.agent.scoped_guides import DirectoryGuideLoader
 from helpers.agent.session_journal import AgentRunJournal
 from helpers.agent.subagent_spawner import (
-    AyuSubagentSpawner,
     DELEGATE_SUBTASK_SCHEMA,
     MAX_DELEGATION_DEPTH,
+    AyuSubagentSpawner,
     SubtaskRequest,
 )
 from helpers.agent.token_window import AyuTokenWindow
@@ -117,7 +120,7 @@ STRICT EXECUTION PROTOCOL:
 """
 
 
-def _serialize_tool_calls(tool_calls: List[Any]) -> List[Dict[str, Any]]:
+def _serialize_tool_calls(tool_calls: list[Any]) -> list[dict[str, Any]]:
     return [
         {
             "id": tc.id,
@@ -136,24 +139,24 @@ class DevAgent:
 
     def __init__(
         self,
-        workspace_root: Optional[Path] = None,
+        workspace_root: Path | None = None,
         max_turns: int = 15,
         timeout_seconds: float = 45.0,
-        confirm_callback: Optional[Callable[[str, str], bool]] = None,
-        primary_models: Optional[List[str]] = None,
-        escalation_models: Optional[List[str]] = None,
+        confirm_callback: Callable[[str, str], bool] | None = None,
+        primary_models: list[str] | None = None,
+        escalation_models: list[str] | None = None,
         max_tokens_per_turn: int = 4096,
-        preferred_provider: Optional[str] = None,
-        preferred_model: Optional[str] = None,
+        preferred_provider: str | None = None,
+        preferred_model: str | None = None,
         include_mcp: bool = True,
-        deferred_tools: Optional[bool] = True,
+        deferred_tools: bool | None = True,
         verify_on_stop: bool = True,
         context_budget_tokens: int = 48_000,
-        max_wall_seconds: Optional[float] = None,
-        step_timeout_seconds: Optional[float] = 120.0,
+        max_wall_seconds: float | None = None,
+        step_timeout_seconds: float | None = 120.0,
         delegation_depth: int = 0,
         enable_journal: bool = False,
-        journal_db_path: Optional[Path] = None,
+        journal_db_path: Path | None = None,
     ) -> None:
         self.workspace_root = workspace_root or _WORKSPACE_ROOT
         self.sandbox = CodeSandboxTool(workspace_root=self.workspace_root, timeout=timeout_seconds)
@@ -173,8 +176,8 @@ class DevAgent:
         self._interrupt_requested = False
 
         self._steer_lock = threading.Lock()
-        self._steer_queue: List[str] = []
-        self._live_messages: List[Dict[str, Any]] = []
+        self._steer_queue: list[str] = []
+        self._live_messages: list[dict[str, Any]] = []
 
         self.preferred_provider = preferred_provider or read_env_var("PRIMARY_LLM_PROVIDER")
         self.preferred_model = preferred_model or read_env_var("PRIMARY_LLM_MODEL")
@@ -215,7 +218,7 @@ class DevAgent:
         with self._steer_lock:
             self._steer_queue.append(clean)
 
-    def _drain_steer_messages(self) -> List[str]:
+    def _drain_steer_messages(self) -> list[str]:
         with self._steer_lock:
             if not self._steer_queue:
                 return []
@@ -245,7 +248,7 @@ class DevAgent:
         visible, _ = extract_visible_reply(str(resp.content or ""))
         return visible or str(resp.content or "")
 
-    def _check_safety(self, tool_name: str, args: Dict[str, Any]) -> Tuple[bool, Optional[str]]:
+    def _check_safety(self, tool_name: str, args: dict[str, Any]) -> tuple[bool, str | None]:
         """Tier 3 Safety Gate: Blocks destructive actions without explicit user approval."""
         cmd = args.get("command") or args.get("code") or ""
         if _DESTRUCTIVE_PATTERN.search(cmd):
@@ -264,10 +267,12 @@ class DevAgent:
                 )
         return True, None
 
-    def _persist_journal(self, run_id: str, goal: str, status: str, messages: List[Dict[str, Any]], turn_log: List[Dict[str, Any]]) -> None:
+    def _persist_journal(self, run_id: str, goal: str, status: str, messages: list[dict[str, Any]], turn_log: list[dict[str, Any]]) -> None:
         if status in ("completed", "failed", "interrupted"):
             try:
-                from brain.awareness.proactive.system.runtime_signals import emit_job_completion_signal
+                from brain.awareness.proactive.system.runtime_signals import (
+                    emit_job_completion_signal,
+                )
                 emit_job_completion_signal(
                     f"autonomous:{run_id}",
                     f"Goal '{goal[:120]}' {status} after {len(turn_log)} steps.",
@@ -292,11 +297,11 @@ class DevAgent:
     async def run(
         self,
         goal: str,
-        on_step_callback: Optional[Callable[[Dict[str, Any]], None]] = None,
+        on_step_callback: Callable[[dict[str, Any]], None] | None = None,
         *,
         plan_only: bool = False,
-        resume_run_id: Optional[str] = None,
-    ) -> Dict[str, Any]:
+        resume_run_id: str | None = None,
+    ) -> dict[str, Any]:
         """Execute the autonomous `DevAgent` loop until completion, failure, or quota expiry."""
         logger.info("[DevAgent] Starting task: '%s' (plan_only=%s)", goal, plan_only)
         self._interrupt_requested = False
@@ -319,8 +324,8 @@ class DevAgent:
             }
 
         run_id = resume_run_id or self.task_id
-        messages: List[Dict[str, Any]] = []
-        turn_log: List[Dict[str, Any]] = []
+        messages: list[dict[str, Any]] = []
+        turn_log: list[dict[str, Any]] = []
 
         if resume_run_id and self.journal is not None:
             loaded = self.journal.load_for_resume(resume_run_id)
@@ -345,10 +350,10 @@ class DevAgent:
         blank_monitor = BlankReplyMonitor(max_retries=2)
         cutoff_monitor = LengthCutoffMonitor(max_continuations=3)
         invalid_tool_streak = 0
-        pending_verification_reply: Optional[str] = None
+        pending_verification_reply: str | None = None
         effective_max_tokens = self.max_tokens_per_turn
 
-        async def _compact_digest(summary_msgs: List[Dict[str, Any]]) -> Tuple[str, str]:
+        async def _compact_digest(summary_msgs: list[dict[str, Any]]) -> tuple[str, str]:
             resp = await dispatch_llm_completion(
                 messages=summary_msgs,
                 tools=None,
@@ -556,7 +561,7 @@ class DevAgent:
                 quota.refund()
                 continue
 
-            msg_dict: Dict[str, Any] = {
+            msg_dict: dict[str, Any] = {
                 "role": "assistant",
                 "tool_calls": _serialize_tool_calls(deduped_calls),
             }

@@ -16,7 +16,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from core.config import DAILY_ROUTINE_FILE, save_json_config
 
@@ -24,7 +24,7 @@ logger = logging.getLogger("AYU.Memory.DailyRoutine")
 
 _WEEKDAY_KEYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
-_DEFAULT_ROUTINE_DATA: Dict[str, Any] = {
+_DEFAULT_ROUTINE_DATA: dict[str, Any] = {
     "version": 1,
     "defaults": {
         "wake_time": "07:30",
@@ -82,7 +82,7 @@ def _format_hhmm(hh: int, mm: int) -> str:
     return f"{max(0, min(23, hh)):02d}:{max(0, min(59, mm)):02d}"
 
 
-def _normalize_item(raw: Any) -> Optional[RoutineItem]:
+def _normalize_item(raw: Any) -> RoutineItem | None:
     if not isinstance(raw, dict):
         return None
     title = str(raw.get("title") or "").strip()
@@ -113,10 +113,10 @@ def _normalize_item(raw: Any) -> Optional[RoutineItem]:
 class DailyRoutineStore:
     """Thread-safe, mtime-cached daily routine manager."""
 
-    def __init__(self, routine_file: Optional[Path] = None) -> None:
+    def __init__(self, routine_file: Path | None = None) -> None:
         self._lock = threading.RLock()
         self.routine_file = Path(routine_file or DAILY_ROUTINE_FILE)
-        self._data: Dict[str, Any] = json.loads(json.dumps(_DEFAULT_ROUTINE_DATA))
+        self._data: dict[str, Any] = json.loads(json.dumps(_DEFAULT_ROUTINE_DATA))
         self._loaded_mtime: float = -1.0
         self._ensure_loaded()
 
@@ -165,12 +165,12 @@ class DailyRoutineStore:
             except OSError:
                 pass
 
-    def get_defaults(self) -> Dict[str, Any]:
+    def get_defaults(self) -> dict[str, Any]:
         self._ensure_loaded()
         with self._lock:
             return dict(self._data.get("defaults") or {})
 
-    def get_items_for_date(self, date_str: str) -> List[RoutineItem]:
+    def get_items_for_date(self, date_str: str) -> list[RoutineItem]:
         """Return merged weekly-template + dated items for `YYYY-MM-DD`, sorted by time."""
         self._ensure_loaded()
         try:
@@ -183,7 +183,7 @@ class DailyRoutineStore:
             weekly_raw = (self._data.get("weekly_template") or {}).get(day_key) or []
             dated_raw = (self._data.get("dated_items") or {}).get(date_str) or []
 
-        items: List[RoutineItem] = []
+        items: list[RoutineItem] = []
         seen: set[tuple[str, str]] = set()
         # Dated items take precedence over weekly template on exact (time, title)
         for raw in list(dated_raw) + list(weekly_raw):
@@ -207,7 +207,7 @@ class DailyRoutineStore:
         source: str = "manual",
         priority: float = 0.80,
         category: str = "general",
-        now: Optional[float] = None,
+        now: float | None = None,
     ) -> bool:
         """Insert or update a dated routine item without overwriting manual entries with auto-synced ones."""
         clean_title = str(title or "").strip()
@@ -252,7 +252,7 @@ class DailyRoutineStore:
             self._save()
             return True
 
-    def upsert_from_text(self, text: str, *, now: Optional[float] = None) -> Optional[RoutineItem]:
+    def upsert_from_text(self, text: str, *, now: float | None = None) -> RoutineItem | None:
         """
         Lightweight natural-language routine parser for voice/chat updates, e.g.:
         'I have an 8:30 AM DTU lab tomorrow' or 'tomorrow at 7am gym'.
@@ -300,7 +300,7 @@ class DailyRoutineStore:
         self.upsert_item(date_str, time_str, title, source="voice", priority=0.85, now=curr)
         return RoutineItem(time_str=time_str, title=title, priority=0.85, source="voice", updated_at=curr)
 
-    def sync_from_commitments(self, cognitive_adapter: Any, *, now: Optional[float] = None) -> int:
+    def sync_from_commitments(self, cognitive_adapter: Any, *, now: float | None = None) -> int:
         """Pull tomorrow-morning OPEN commitments (`04:00..10:00`) from CognitiveAdapter."""
         ledger = getattr(getattr(cognitive_adapter, "engine", None), "ledger", None)
         if ledger is None or not hasattr(ledger, "list_open"):
@@ -338,7 +338,7 @@ class DailyRoutineStore:
                 added += 1
         return added
 
-    def import_ics(self, ics_path: Path, *, days_ahead: int = 14, now: Optional[float] = None) -> int:
+    def import_ics(self, ics_path: Path, *, days_ahead: int = 14, now: float | None = None) -> int:
         """Lightweight pure-Python `.ics` VEVENT importer for upcoming local calendar events."""
         path = Path(ics_path)
         if not path.is_file():
@@ -382,7 +382,7 @@ class DailyRoutineStore:
                 imported += 1
         return imported
 
-    def get_tomorrow_early_anchor(self, now: Optional[float] = None) -> Optional[TomorrowAnchor]:
+    def get_tomorrow_early_anchor(self, now: float | None = None) -> TomorrowAnchor | None:
         """
         Return the earliest morning item for the upcoming morning if it falls on or
         before `early_morning_cutoff` (default 09:00).
@@ -427,7 +427,7 @@ class DailyRoutineStore:
         )
 
 
-_DEFAULT_STORE: Optional[DailyRoutineStore] = None
+_DEFAULT_STORE: DailyRoutineStore | None = None
 
 
 def get_daily_routine_store() -> DailyRoutineStore:

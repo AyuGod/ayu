@@ -16,7 +16,6 @@ import logging
 import math
 import time
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -27,7 +26,7 @@ logger = logging.getLogger("AYU.Cognitive.Sensory.Hawkes")
 class ContactArrivalHistory:
     contact_id: str
     last_event_ts: float
-    recent_event_timestamps: List[float] = field(default_factory=list)
+    recent_event_timestamps: list[float] = field(default_factory=list)
     # 24 hours x 2 (0=weekday, 1=weekend)
     event_counts: np.ndarray = field(default_factory=lambda: np.zeros((2, 24), dtype=np.float64))
     exposure_hours: np.ndarray = field(default_factory=lambda: np.ones((2, 24), dtype=np.float64) * 0.1)
@@ -52,14 +51,14 @@ class DiurnalHawkesAbsenceDetector:
         self.beta_H = beta_hawkes
         self.q_fdr = q_fdr
 
-        self._contacts: Dict[str, ContactArrivalHistory] = {}
+        self._contacts: dict[str, ContactArrivalHistory] = {}
 
     def record_arrival(
         self,
         contact_id: str,
         is_weekend: bool = False,
         hour: float = 14.0,
-        now: Optional[float] = None,
+        now: float | None = None,
     ):
         """Records an incoming communication event from contact_id."""
         curr_time = now if now is not None else time.time()
@@ -93,7 +92,7 @@ class DiurnalHawkesAbsenceDetector:
         contact_id: str,
         is_weekend: bool = False,
         hour: float = 14.0,
-        now: Optional[float] = None,
+        now: float | None = None,
     ) -> float:
         """
         Computes conditional arrival intensity lambda_c(t):
@@ -127,15 +126,15 @@ class DiurnalHawkesAbsenceDetector:
         self,
         is_weekend: bool = False,
         hour: float = 14.0,
-        now: Optional[float] = None,
-    ) -> List[Tuple[str, float]]:
+        now: float | None = None,
+    ) -> list[tuple[str, float]]:
         """
         Calculates survival probability of silence across all contacts and applies
         the Benjamini-Hochberg (BH-FDR) procedure at q = 0.05.
         Returns: list of (contact_id, p_value) that reject null hypothesis of normal silence.
         """
         curr_time = now if now is not None else time.time()
-        contact_pvals: List[Tuple[str, float]] = []
+        contact_pvals: list[tuple[str, float]] = []
 
         for c_id, hist in self._contacts.items():
             dt_hours = max(0.0, (curr_time - hist.last_event_ts) / 3600.0)

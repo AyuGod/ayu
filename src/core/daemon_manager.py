@@ -12,15 +12,15 @@ from __future__ import annotations
 import json
 import logging
 import os
-import signal
 import socket
 import subprocess
 import sys
 import threading
 import time
-from dataclasses import asdict, dataclass, field
+from collections.abc import Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any
 
 import psutil
 
@@ -30,7 +30,6 @@ from core.config import (
     LOGS_DIR,
     PIDS_FILE,
     PROJECT_ROOT,
-    SCRIPTS_DIR,
     SETTINGS_FILE,
     STATE_FILE,
     VENV_PYTHON,
@@ -64,11 +63,11 @@ logger = logging.getLogger("core.daemon_manager")
 class DaemonSpec:
     name: str
     display_name: str
-    command: List[str]
+    command: list[str]
     cwd: Path
     window_mode: str  # "separate", "in_process", or "system"
-    port: Optional[int] = None
-    health_url: Optional[str] = None
+    port: int | None = None
+    health_url: str | None = None
     log_file: Path = field(init=False)
     description: str = ""
 
@@ -76,7 +75,7 @@ class DaemonSpec:
         self.log_file = LOGS_DIR / f"{self.name}.log"
 
 
-def get_daemon_specs() -> Dict[str, DaemonSpec]:
+def get_daemon_specs() -> dict[str, DaemonSpec]:
     """Build and return daemon specifications."""
     wa_bridge_dir = WHATSAPP_BRIDGE_DIR
     wa_client_exe = WHATSAPP_CLIENT_EXE
@@ -148,8 +147,8 @@ class DaemonStatus:
     name: str
     display_name: str
     state: str  # "HEALTHY", "STARTING", "DEGRADED", "CRASHED", "STOPPED"
-    pid: Optional[int]
-    port: Optional[int]
+    pid: int | None
+    port: int | None
     port_open: bool
     uptime_seconds: float
     cpu_percent: float
@@ -157,18 +156,18 @@ class DaemonStatus:
     restarts: int
     window_mode: str
     message: str
-    last_crash_time: Optional[float] = None
-    exit_code: Optional[int] = None
+    last_crash_time: float | None = None
+    exit_code: int | None = None
     status: str = "HEALTHY"  # "HEALTHY" or "UNHEALTHY"
     working_condition: str = "Operational"  # Descriptive working condition
 
 
 @dataclass
 class ZombieCleanReport:
-    headless_wt_killed: List[int]
-    stale_pids_purged: List[Tuple[str, int]]
-    ports_freed: List[Tuple[int, int]]  # (port, pid)
-    orphaned_daemons_killed: List[Tuple[str, int]]
+    headless_wt_killed: list[int]
+    stale_pids_purged: list[tuple[str, int]]
+    ports_freed: list[tuple[int, int]]  # (port, pid)
+    orphaned_daemons_killed: list[tuple[str, int]]
     total_cleaned: int = 0
     message: str = ""
 
@@ -192,7 +191,7 @@ class ZombieCleanReport:
         self.message = ", ".join(parts) if parts else "No zombie or stale processes detected"
 
 
-def find_headless_terminal_pids() -> List[int]:
+def find_headless_terminal_pids() -> list[int]:
     """
     Finds PIDs of orphaned/headless WindowsTerminal.exe instances that have NO visible window.
     On Windows, checks MainWindowHandle == 0 using PowerShell Get-Process safely.
@@ -209,7 +208,7 @@ def find_headless_terminal_pids() -> List[int]:
             "& { Get-Process -Name WindowsTerminal -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -eq 0 } | ForEach-Object { $_.Id } }",
         ]
         res = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=4.0)
-        pids: List[int] = []
+        pids: list[int] = []
         for line in res.stdout.strip().splitlines():
             line = line.strip()
             if line.isdigit():
@@ -248,7 +247,7 @@ def map_to_health_status(st_state: str, port_open: bool = True, requires_port: b
     return "UNHEALTHY"
 
 
-def map_to_working_condition(st_state: str, port_open: bool = True, port: Optional[int] = None) -> str:
+def map_to_working_condition(st_state: str, port_open: bool = True, port: int | None = None) -> str:
     """Descriptive working condition summary."""
     s = (st_state or "").upper()
     if s == "HEALTHY":
@@ -306,16 +305,16 @@ class ProcessManager:
 
     def __init__(self):
         self.specs = get_daemon_specs()
-        self._in_process_children: Dict[str, subprocess.Popen] = {}
-        self._restarts: Dict[str, int] = {}
-        self._start_times: Dict[str, float] = {}
+        self._in_process_children: dict[str, subprocess.Popen] = {}
+        self._restarts: dict[str, int] = {}
+        self._start_times: dict[str, float] = {}
         self._last_sync_time: float = 0.0
-        self._last_synced_snapshot: Tuple[Tuple[str, str, Optional[int]], ...] = ()
+        self._last_synced_snapshot: tuple[tuple[str, str, int | None], ...] = ()
         self._sync_interval_sec: float = 5.0
         self._bg_sync_running: bool = False
-        self._bg_sync_thread: Optional[threading.Thread] = None
+        self._bg_sync_thread: threading.Thread | None = None
 
-    def get_latest_logs(self, spec: DaemonSpec, max_lines: int = 5) -> List[str]:
+    def get_latest_logs(self, spec: DaemonSpec, max_lines: int = 5) -> list[str]:
         """Efficiently read the latest non-empty lines from the daemon's log file."""
         if not spec.log_file.is_file():
             return []
@@ -368,7 +367,7 @@ class ProcessManager:
                 logger.debug("Exception in background state sync loop: %s", e)
             time.sleep(interval_sec)
 
-    def _load_pids(self) -> Dict[str, int]:
+    def _load_pids(self) -> dict[str, int]:
         with _file_io_lock:
             if not PIDS_FILE.is_file():
                 return {}
@@ -377,13 +376,13 @@ class ProcessManager:
             except Exception:
                 return {}
 
-    def _save_pids(self, pids: Dict[str, int]) -> None:
+    def _save_pids(self, pids: dict[str, int]) -> None:
         try:
             _safe_write_json(PIDS_FILE, pids)
         except Exception as e:
             logger.warning("Failed to save PIDs file: %s", e)
 
-    def _load_state(self) -> Dict[str, Any]:
+    def _load_state(self) -> dict[str, Any]:
         with _file_io_lock:
             if not STATE_FILE.is_file():
                 return {}
@@ -392,13 +391,13 @@ class ProcessManager:
             except Exception:
                 return {}
 
-    def _save_state(self, state: Dict[str, Any]) -> None:
+    def _save_state(self, state: dict[str, Any]) -> None:
         try:
             _safe_write_json(STATE_FILE, state)
         except Exception as e:
             logger.warning("Failed to save state file: %s", e)
 
-    def _sync_daemon_state(self, name: str, status: DaemonStatus, proc: Optional[psutil.Process] = None) -> None:
+    def _sync_daemon_state(self, name: str, status: DaemonStatus, proc: psutil.Process | None = None) -> None:
         """Synchronously persist single daemon status and PID to pids.json and state.json."""
         pids = self._load_pids()
         if status.pid and status.state in ("HEALTHY", "STARTING", "DEGRADED"):
@@ -444,7 +443,7 @@ class ProcessManager:
         }
         self._save_state(state)
 
-    def _sync_all_states(self, statuses: Dict[str, DaemonStatus]) -> None:
+    def _sync_all_states(self, statuses: dict[str, DaemonStatus]) -> None:
         """Batch persist all daemon states, latest logs, and PIDs to pids.json and state.json with 5s cadence."""
         now = time.time()
         current_snapshot = tuple((s.name, s.state, s.pid) for s in statuses.values())
@@ -516,7 +515,7 @@ class ProcessManager:
             s.settimeout(timeout)
             return s.connect_ex(("127.0.0.1", port)) == 0
 
-    def find_running_process(self, spec: DaemonSpec) -> Optional[psutil.Process]:
+    def find_running_process(self, spec: DaemonSpec) -> psutil.Process | None:
         """
         Locates an existing running process for this daemon using:
         1. Child handle in current process.
@@ -755,7 +754,7 @@ class ProcessManager:
             self._sync_daemon_state(name, st, proc=None)
         return st
 
-    def get_all_statuses(self) -> Dict[str, DaemonStatus]:
+    def get_all_statuses(self) -> dict[str, DaemonStatus]:
         """Retrieve status for all managed daemons and update pids.json and state.json in real time."""
         statuses = {name: self.get_status(name, sync_files=False) for name in self.specs}
         self._sync_all_states(statuses)
@@ -779,7 +778,7 @@ class ProcessManager:
         state[name]["start_time"] = time.time()
         self._save_state(state)
 
-    def mark_started(self, name: str, pid: Optional[int] = None) -> None:
+    def mark_started(self, name: str, pid: int | None = None) -> None:
         """Mark a daemon as started in state tracking."""
         pids = self._load_pids()
         if pid:
@@ -797,7 +796,7 @@ class ProcessManager:
         state[name]["start_time"] = time.time()
         self._save_state(state)
 
-    def record_crash(self, name: str, exit_code: Optional[int] = None, reason: str = "") -> None:
+    def record_crash(self, name: str, exit_code: int | None = None, reason: str = "") -> None:
         """Record that a daemon crashed."""
         spec = self.specs.get(name)
         state = self._load_state()
@@ -887,7 +886,7 @@ class ProcessManager:
         self._save_state(state)
         return True
 
-    def stop_all(self) -> Dict[str, bool]:
+    def stop_all(self) -> dict[str, bool]:
         """Stop all managed daemons."""
         return {name: self.stop_daemon(name) for name in self.specs}
 
@@ -905,10 +904,10 @@ class ProcessManager:
         3. Stale listeners holding AYU dedicated ports (8080 WhatsApp, 7070 MGC).
         4. Orphaned/untracked AYU daemon processes matching daemon specs.
         """
-        headless_killed: List[int] = []
-        stale_pids: List[Tuple[str, int]] = []
-        ports_freed: List[Tuple[int, int]] = []
-        orphaned_killed: List[Tuple[str, int]] = []
+        headless_killed: list[int] = []
+        stale_pids: list[tuple[str, int]] = []
+        ports_freed: list[tuple[int, int]] = []
+        orphaned_killed: list[tuple[str, int]] = []
 
         current_pid = os.getpid()
 
@@ -985,7 +984,7 @@ class ProcessManager:
         # 3. Stale Port Listeners (8080 & 7070)
         if kill_stale_ports:
             target_ports = {spec.port for spec in self.specs.values() if spec.port}
-            found_listeners: List[Tuple[int, int]] = []
+            found_listeners: list[tuple[int, int]] = []
             try:
                 for conn in psutil.net_connections(kind="tcp"):
                     if conn.status == "LISTEN" and conn.laddr and conn.laddr.port in target_ports:
@@ -1069,7 +1068,7 @@ class ProcessManager:
             orphaned_daemons_killed=orphaned_killed,
         )
 
-    def launch_headless(self, name: str, *, force: bool = False) -> Tuple[bool, str]:
+    def launch_headless(self, name: str, *, force: bool = False) -> tuple[bool, str]:
         """
         Launch a daemon headlessly in the background with stdout/stderr routed to
         `.logs/.ayu/logs/<name>.log` and supervised for clean shutdown on exit.
@@ -1121,7 +1120,7 @@ class ProcessManager:
         *,
         clean_zombies: bool = True,
         force_restart: bool = True,
-    ) -> Dict[str, str]:
+    ) -> dict[str, str]:
         """Kill any stale/old daemon PIDs, then start all requested services headlessly."""
         if force_restart:
             for name in services:
@@ -1135,7 +1134,7 @@ class ProcessManager:
                 kill_stale_ports=True,
                 kill_orphaned=force_restart,
             )
-        results: Dict[str, str] = {}
+        results: dict[str, str] = {}
         for name in services:
             _ok, msg = self.launch_headless(name, force=force_restart)
             results[name] = msg
@@ -1144,6 +1143,6 @@ class ProcessManager:
     def stop_managed_services(
         self,
         services: Sequence[str] = ("whatsapp-mcp", "run_mgc", "instagram-mcp", "pc-monitor"),
-    ) -> Dict[str, bool]:
+    ) -> dict[str, bool]:
         """Stop all supervised background services cleanly."""
         return {name: self.stop_daemon(name) for name in services}

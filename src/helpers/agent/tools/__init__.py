@@ -15,9 +15,9 @@ from helpers.agent.tools.checkpoints import (
     get_checkpoint_store,
 )
 from helpers.agent.tools.editing import (
+    FilePatchOp,
     PatchHunk,
     PatchOpKind,
-    FilePatchOp,
     WorkspaceFileGuard,
     apply_patch_bundle,
     dry_run_patch_bundle,

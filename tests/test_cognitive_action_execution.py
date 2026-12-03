@@ -18,8 +18,10 @@ from typing import Any, Dict, List
 
 from brain.cognitive.core.engine import CognitiveEngineV3, EngineDecision
 from brain.cognitive.core.knobs import UserKnobs
-from brain.cognitive.execution.action_gate import ActionGate, ActionGateDecision, AutonomyLevel
 from brain.cognitive.security.action_gate import (
+    ActionGate,
+    ActionGateDecision,
+    AutonomyLevel,
     ProvenanceActionGate,
     evaluate_provenance_action_gate,
     IRREVERSIBLE_ACTIONS,

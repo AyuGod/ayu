@@ -9,7 +9,7 @@ post-call transitions strictly via OS hardware probes (never broken call_assista
 from __future__ import annotations
 
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from brain.awareness.proactive.contracts import (
     ModalityTier,
@@ -26,23 +26,25 @@ class CommunicationSocialSignals:
         self._was_in_call: bool = False
         self._call_started_ts: float = 0.0
         self._last_call_app: str = "call"
-        self._pending_wrapup: Optional[Tuple[float, float, str]] = None
+        self._pending_wrapup: tuple[float, float, str] | None = None
 
-    def from_cognitive_delivery(self, payload: Dict[str, Any]) -> Optional[ProactiveEvent]:
+    def from_cognitive_delivery(self, payload: dict[str, Any]) -> ProactiveEvent | None:
         """Convert an outbound CognitiveAdapter delivery dict into a ProactiveEvent."""
-        preview = str(payload.get("preview") or "").strip()
+        preview = str(payload.get("summary") or payload.get("preview") or "").strip()
         if not preview:
             return None
         sender = str(payload.get("sender") or "Contact").strip()
         ch = str(payload.get("channel") or "HUD_NOTICE")
         lane = str(payload.get("lane") or "ROUTINE")
         platform = str(payload.get("platform") or "chat")
+        category = str(payload.get("category") or "").strip().upper()
         is_crit = ch == "CRITICAL_ALERT" or lane == "CRITICAL"
 
+        title = f"[{category}] Message from {sender} ({platform})" if category else f"Message from {sender} ({platform})"
         return ProactiveEvent(
             pov=ProactivePOV.COMMUNICATION,
             event_type="URGENT_SOCIAL_INGRESS" if is_crit else "SOCIAL_MESSAGE_DELIVERY",
-            title=f"Message from {sender} ({platform})",
+            title=title,
             message=preview[:260],
             severity=0.92 if is_crit else (0.72 if ch == "VOICE_INTERRUPT" else 0.48),
             urgency=0.90 if is_crit else 0.68,
@@ -56,10 +58,10 @@ class CommunicationSocialSignals:
             metadata=dict(payload),
         )
 
-    def poll(self, sit: SituationSnapshot, now: Optional[float] = None) -> List[ProactiveEvent]:
+    def poll(self, sit: SituationSnapshot, now: float | None = None) -> list[ProactiveEvent]:
         """Detect OS-probe call start/end transitions for human-like post-call wrap-ups."""
         curr = time.time() if now is None else now
-        events: List[ProactiveEvent] = []
+        events: list[ProactiveEvent] = []
 
         if sit.in_call and not self._was_in_call:
             self._call_started_ts = curr

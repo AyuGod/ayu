@@ -21,7 +21,8 @@ import asyncio
 import inspect
 import json
 import logging
-from typing import Any, Callable, Dict, Optional, Set
+from collections.abc import Callable
+from typing import Any
 
 from tools.registry.registry import registry
 from tools.registry.toolroute import (
@@ -33,18 +34,18 @@ from tools.registry.toolroute import (
 logger = logging.getLogger("AYU.Tools.Dispatcher")
 
 # Custom dynamically registered handlers: name -> async/sync callable(args, context)
-_CUSTOM_HANDLERS: Dict[str, Callable[..., Any]] = {}
+_CUSTOM_HANDLERS: dict[str, Callable[..., Any]] = {}
 
 # Active background tasks to prevent garbage collection
-_BACKGROUND_TASKS: Set[asyncio.Task] = set()
+_BACKGROUND_TASKS: set[asyncio.Task] = set()
 
 
 # ── External MCP Server Dispatcher ────────────────────────────────────────────
 
 async def execute_mcp_tool(
     name: str,
-    args: Dict[str, Any],
-) -> Dict[str, Any]:
+    args: dict[str, Any],
+) -> dict[str, Any]:
     """Routes execution to external MCP bridges (Windows-MCP, WhatsApp-MCP, etc.)."""
     clean_name = name.strip()
     try:
@@ -112,9 +113,9 @@ auto_discover_mirror_routes()
 
 async def dispatch_tool(
     name: str,
-    args: Optional[Dict[str, Any]] = None,
-    context: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    args: dict[str, Any] | None = None,
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """
     Central dispatcher routing any tool execution across the AYU architecture.
     Empowered with Pre-Flight Semantic Interception and In-Flight Micro-Reflection.
@@ -194,7 +195,7 @@ async def dispatch_tool(
 
     # 1.1 Pre-Flight Experiential Grounding & Mistake Immunity
     try:
-        from helpers.ai.learning import LearningEngine, GroundingDecision
+        from helpers.ai.learning import GroundingDecision, LearningEngine
         learning_engine = LearningEngine.get_instance()
         target_path = clean_args.get("path") or clean_args.get("file_path")
         if target_path and isinstance(target_path, str) and len(target_path.strip()) > 2:
@@ -261,7 +262,7 @@ async def dispatch_tool(
     # 2. Execution Routine
     registry.discover_builtin_tools()
 
-    async def _execute_raw(t_name: str, t_args: Dict[str, Any]) -> Dict[str, Any]:
+    async def _execute_raw(t_name: str, t_args: dict[str, Any]) -> dict[str, Any]:
         # A. Custom Handlers Override
         if t_name in _CUSTOM_HANDLERS:
             handler = _CUSTOM_HANDLERS[t_name]
@@ -359,13 +360,13 @@ class ToolDispatcher:
     async def dispatch(
         self,
         name: str,
-        args: Optional[Dict[str, Any]] = None,
-        context: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, Any]:
+        args: dict[str, Any] | None = None,
+        context: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         return await dispatch_tool(name=name, args=args, context=context)
 
 
-_DISPATCHER_INSTANCE: Optional[ToolDispatcher] = None
+_DISPATCHER_INSTANCE: ToolDispatcher | None = None
 
 
 def get_tool_dispatcher() -> ToolDispatcher:

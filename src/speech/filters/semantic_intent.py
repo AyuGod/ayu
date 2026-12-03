@@ -21,21 +21,26 @@ import logging
 import math
 import threading
 from collections import OrderedDict
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any
 
 import numpy as np
 
 from core.config import (
     SEMANTIC_EMBEDDER_DIR as _DEFAULT_EMBEDDER_DIR,
+)
+from core.config import (
     SEMANTIC_HEAD_FILE as _DEFAULT_HEAD_FILE,
+)
+from core.config import (
     SEMANTIC_MEMORY_FILE as _DEFAULT_MEMORY_FILE,
 )
 
 logger = logging.getLogger("AYU.Speech.Filters.SemanticIntent")
 
-_SEED_AI_PROTOTYPES: Tuple[str, ...] = (
+_SEED_AI_PROTOTYPES: tuple[str, ...] = (
     # English commands & system requests
     "open terminal and run the tests",
     "find memory_cortex.py on the drive",
@@ -69,7 +74,7 @@ _SEED_AI_PROTOTYPES: Tuple[str, ...] = (
     "अगला गाना चलाओ या आवाज़ कम करो",
 )
 
-_SEED_HUMAN_PROTOTYPES: Tuple[str, ...] = (
+_SEED_HUMAN_PROTOTYPES: tuple[str, ...] = (
     # English peer chatter & third-person speech
     "did you eat lunch yet",
     "mom is dinner ready",
@@ -106,11 +111,11 @@ class E5OnnxEmbedder:
     Gracefully degrades (is_available=False) if model files or deps are absent.
     """
 
-    _instances: Dict[str, "E5OnnxEmbedder"] = {}
+    _instances: dict[str, E5OnnxEmbedder] = {}
     _instances_lock = threading.Lock()
 
     @classmethod
-    def get_shared(cls, model_dir: Optional[Path] = None) -> "E5OnnxEmbedder":
+    def get_shared(cls, model_dir: Path | None = None) -> E5OnnxEmbedder:
         target = Path(model_dir) if model_dir is not None else _DEFAULT_EMBEDDER_DIR
         key = str(target.resolve()) if target.exists() else str(target)
         with cls._instances_lock:
@@ -120,16 +125,16 @@ class E5OnnxEmbedder:
                 cls._instances[key] = inst
             return inst
 
-    def __init__(self, model_dir: Optional[Path] = None, cache_size: int = 256) -> None:
+    def __init__(self, model_dir: Path | None = None, cache_size: int = 256) -> None:
         self.model_dir = Path(model_dir) if model_dir is not None else _DEFAULT_EMBEDDER_DIR
         self._cache_size = max(32, int(cache_size))
         self._cache: OrderedDict[str, np.ndarray] = OrderedDict()
         self._init_lock = threading.Lock()
         self._infer_lock = threading.Lock()
         self._cache_lock = threading.Lock()
-        self._session: Optional[Any] = None
-        self._tokenizer: Optional[Any] = None
-        self._available: Optional[bool] = None
+        self._session: Any | None = None
+        self._tokenizer: Any | None = None
+        self._available: bool | None = None
         self._warmed = False
 
     def _ensure_loaded(self) -> bool:
@@ -183,7 +188,7 @@ class E5OnnxEmbedder:
         self._warmed = vec is not None
         return self._warmed
 
-    def embed(self, text: str, prefix: str = "query: ") -> Optional[np.ndarray]:
+    def embed(self, text: str, prefix: str = "query: ") -> np.ndarray | None:
         clean = (text or "").strip()
         if not clean or not self._ensure_loaded():
             return None
@@ -203,13 +208,13 @@ class E5OnnxEmbedder:
                     self._cache.popitem(last=False)
         return vec
 
-    def embed_batch(self, texts: Sequence[str], prefix: str = "query: ") -> Optional[np.ndarray]:
+    def embed_batch(self, texts: Sequence[str], prefix: str = "query: ") -> np.ndarray | None:
         items = [(t or "").strip() for t in texts if (t or "").strip()]
         if not items or not self._ensure_loaded():
             return None
-        results: List[Optional[np.ndarray]] = [None] * len(items)
-        missing_indices: List[int] = []
-        missing_keys: List[str] = []
+        results: list[np.ndarray | None] = [None] * len(items)
+        missing_indices: list[int] = []
+        missing_keys: list[str] = []
 
         with self._cache_lock:
             for idx, item in enumerate(items):
@@ -239,13 +244,13 @@ class E5OnnxEmbedder:
             return None
         return np.stack(valid).astype(np.float32)
 
-    def _encode_uncached(self, prefixed_text: str) -> Optional[np.ndarray]:
+    def _encode_uncached(self, prefixed_text: str) -> np.ndarray | None:
         batch = self._encode_batch_uncached([prefixed_text])
         if batch is None or len(batch) == 0:
             return None
         return batch[0]
 
-    def _encode_batch_uncached(self, prefixed_texts: Sequence[str]) -> Optional[np.ndarray]:
+    def _encode_batch_uncached(self, prefixed_texts: Sequence[str]) -> np.ndarray | None:
         if self._tokenizer is None or self._session is None:
             return None
         try:
@@ -254,7 +259,7 @@ class E5OnnxEmbedder:
                 encodings = self._tokenizer.encode_batch(list(prefixed_texts))
                 ids = np.array([e.ids for e in encodings], dtype=np.int64)
                 mask = np.array([e.attention_mask for e in encodings], dtype=np.int64)
-                feeds: Dict[str, Any] = {}
+                feeds: dict[str, Any] = {}
                 for inp in self._session.get_inputs():
                     if inp.name == "input_ids":
                         feeds[inp.name] = ids
@@ -302,9 +307,9 @@ class SemanticAddresseeEngine:
 
     def __init__(
         self,
-        embedder_dir: Optional[Path] = None,
-        head_path: Optional[Path] = None,
-        memory_path: Optional[Path] = None,
+        embedder_dir: Path | None = None,
+        head_path: Path | None = None,
+        memory_path: Path | None = None,
         max_memory_items: int = 500,
     ) -> None:
         self._embedder = E5OnnxEmbedder.get_shared(embedder_dir)
@@ -314,24 +319,24 @@ class SemanticAddresseeEngine:
 
         self._lock = threading.Lock()
         self._proto_ready = False
-        self._mean_vec: Optional[np.ndarray] = None
-        self._ai_centered: Optional[np.ndarray] = None
-        self._hm_centered: Optional[np.ndarray] = None
+        self._mean_vec: np.ndarray | None = None
+        self._ai_centered: np.ndarray | None = None
+        self._hm_centered: np.ndarray | None = None
 
         # Dynamic tool embeddings (raw unit vectors + centered vectors)
-        self._tool_raw: Optional[np.ndarray] = None
-        self._tool_centered: Optional[np.ndarray] = None
-        self._tool_texts: List[str] = []
+        self._tool_raw: np.ndarray | None = None
+        self._tool_centered: np.ndarray | None = None
+        self._tool_texts: list[str] = []
 
         # Online logistic head
         self._w = self.DEFAULT_HEAD_WEIGHTS.copy()
         self._b = float(self.DEFAULT_HEAD_BIAS)
 
         # Episodic k-NN correction ring buffer
-        self._mem_vecs: List[np.ndarray] = []
-        self._mem_labels: List[float] = []  # +1.0 for to_ai, -1.0 for to_human
-        self._mem_weights: List[float] = []
-        self._mem_texts: List[str] = []
+        self._mem_vecs: list[np.ndarray] = []
+        self._mem_labels: list[float] = []  # +1.0 for to_ai, -1.0 for to_human
+        self._mem_weights: list[float] = []
+        self._mem_texts: list[str] = []
 
         self._load_state()
 
@@ -368,21 +373,21 @@ class SemanticAddresseeEngine:
             return True
 
     @staticmethod
-    def _center_vec(vec: np.ndarray, mean_vec: Optional[np.ndarray]) -> np.ndarray:
+    def _center_vec(vec: np.ndarray, mean_vec: np.ndarray | None) -> np.ndarray:
         c = vec - mean_vec if mean_vec is not None else vec
         norm = float(np.linalg.norm(c))
         return (c / norm if norm > 1e-9 else vec).astype(np.float32)
 
     @staticmethod
-    def _center_matrix(mat: np.ndarray, mean_vec: Optional[np.ndarray]) -> np.ndarray:
+    def _center_matrix(mat: np.ndarray, mean_vec: np.ndarray | None) -> np.ndarray:
         c = mat - mean_vec[np.newaxis, :] if mean_vec is not None else mat
         norms = np.linalg.norm(c, axis=-1, keepdims=True)
         norms = np.where(norms > 1e-9, norms, 1.0)
         return (c / norms).astype(np.float32)
 
-    def register_tool_declarations(self, declarations: Sequence[Dict[str, Any]]) -> None:
+    def register_tool_declarations(self, declarations: Sequence[dict[str, Any]]) -> None:
         """Dynamically embeds active tool names/descriptions for semantic tool-domain awareness."""
-        texts: List[str] = []
+        texts: list[str] = []
         for decl in declarations or ():
             if not isinstance(decl, dict):
                 continue
@@ -408,9 +413,9 @@ class SemanticAddresseeEngine:
     def _extract_feature_vector(
         self,
         transcript: str,
-        recent_turns: Optional[Sequence[Dict[str, Any]]] = None,
+        recent_turns: Sequence[dict[str, Any]] | None = None,
         has_active_task_lease: bool = False,
-    ) -> Optional[Tuple[np.ndarray, Dict[str, float]]]:
+    ) -> tuple[np.ndarray, dict[str, float]] | None:
         clean = (transcript or "").strip()
         if not clean or not self._ensure_prototypes():
             return None
@@ -504,7 +509,7 @@ class SemanticAddresseeEngine:
     def score(
         self,
         transcript: str,
-        recent_turns: Optional[Sequence[Dict[str, Any]]] = None,
+        recent_turns: Sequence[dict[str, Any]] | None = None,
         has_active_task_lease: bool = False,
     ) -> SemanticIntentScore:
         extracted = self._extract_feature_vector(
@@ -610,7 +615,7 @@ class SemanticAddresseeEngine:
             self.save_state()
         return True
 
-    def train_from_events(self, labeled_events: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
+    def train_from_events(self, labeled_events: Sequence[dict[str, Any]]) -> dict[str, Any]:
         """Rebuilds episodic correction memory and calibrates logistic head from labeled events."""
         valid = [
             e for e in (labeled_events or [])
@@ -622,19 +627,19 @@ class SemanticAddresseeEngine:
             return {"status": "skipped", "reason": "Semantic embedder unavailable."}
 
         # Rebuild episodic memory from explicit/implicit feedback
-        features: List[np.ndarray] = []
-        targets: List[float] = []
-        sample_weights: List[float] = []
+        features: list[np.ndarray] = []
+        targets: list[float] = []
+        sample_weights: list[float] = []
 
         texts = [(e.get("transcript") or "").strip() for e in valid]
         raw_vecs = self._embedder.embed_batch(texts, prefix="query: ")
         if raw_vecs is None:
             return {"status": "skipped", "reason": "Batch embedding failed."}
 
-        new_mem_vecs: List[np.ndarray] = []
-        new_mem_labels: List[float] = []
-        new_mem_weights: List[float] = []
-        new_mem_texts: List[str] = []
+        new_mem_vecs: list[np.ndarray] = []
+        new_mem_labels: list[float] = []
+        new_mem_weights: list[float] = []
+        new_mem_texts: list[str] = []
 
         for evt, u_raw in zip(valid, raw_vecs):
             txt = (evt.get("transcript") or "").strip()

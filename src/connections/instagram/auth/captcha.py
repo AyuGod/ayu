@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import io
 import re
-from typing import Any, Optional
+from typing import Any
 
 from ..config import CACHE_INS_DIR, ig_log
 from ..utils import speak_native
@@ -64,7 +64,7 @@ def solve_text_captcha_with_gemini(page: Any) -> bool:
             if captcha_img:
                 break
 
-        img_bytes: Optional[bytes] = None
+        img_bytes: bytes | None = None
         if captcha_img:
             try:
                 img_bytes = captcha_img.screenshot()
@@ -97,8 +97,9 @@ def solve_text_captcha_with_gemini(page: Any) -> bool:
 
         cleaned_solution = ""
         try:
-            from src.speech import gemini
             from google.genai import types as gtypes
+
+            from src.speech import gemini
             part = gtypes.Part.from_bytes(data=img_bytes, mime_type="image/png")
             prompt = (
                 "Analyze this distorted text CAPTCHA image. Extract all alphanumeric characters in exact sequence. "

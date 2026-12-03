@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import threading
 import time
-from typing import Dict, List, Optional
 
 from brain.awareness.proactive.contracts import (
     ModalityTier,
@@ -56,11 +55,11 @@ class SocialPolicyEngine:
         self.escalation = EscalationManager()
         self.dual = DualController()
 
-        self._staging: Dict[str, ProactiveEvent] = {}
-        self._cooldown_until: Dict[str, float] = {}
-        self._dismiss_streak: Dict[str, int] = {}
-        self._dispatch_count: Dict[str, int] = {}
-        self._delivered_hashes: Dict[str, float] = {}
+        self._staging: dict[str, ProactiveEvent] = {}
+        self._cooldown_until: dict[str, float] = {}
+        self._dismiss_streak: dict[str, int] = {}
+        self._dispatch_count: dict[str, int] = {}
+        self._delivered_hashes: dict[str, float] = {}
         self._last_voice_turn_ts: float = 0.0
 
     # ── Ingestion & Cooldowns ────────────────────────────────────────────────
@@ -78,7 +77,7 @@ class SocialPolicyEngine:
         backoff = min(8.0, float(2 ** min(effective_streak, 3)))
         self._cooldown_until[key] = now + (self.base_cooldown_s * backoff * multiplier)
 
-    def export_state(self, now: Optional[float] = None) -> Dict[str, object]:
+    def export_state(self, now: float | None = None) -> dict[str, object]:
         """Serialize unexpired cooldowns and dispatch counts for restart durability."""
         curr = time.time() if now is None else now
         with self._lock:
@@ -86,7 +85,7 @@ class SocialPolicyEngine:
             counts = {k: int(v) for k, v in self._dispatch_count.items() if k in active_cd}
             return {"cooldown_until": active_cd, "dispatch_count": counts}
 
-    def load_state(self, data: object, now: Optional[float] = None) -> None:
+    def load_state(self, data: object, now: float | None = None) -> None:
         """Restore unexpired topic cooldowns from persisted proactive state."""
         if not isinstance(data, dict):
             return
@@ -109,7 +108,7 @@ class SocialPolicyEngine:
                     except (TypeError, ValueError):
                         pass
 
-    def stage_event(self, event: ProactiveEvent, now: Optional[float] = None) -> bool:
+    def stage_event(self, event: ProactiveEvent, now: float | None = None) -> bool:
         """Accept a candidate event into staging if not expired or on cooldown."""
         curr = time.time() if now is None else now
         if event.is_expired(curr):
@@ -261,10 +260,10 @@ class SocialPolicyEngine:
     def evaluate_staging(
         self,
         sit: SituationSnapshot,
-        now: Optional[float] = None,
+        now: float | None = None,
         *,
         auto_commit: bool = True,
-    ) -> List[SocialDecision]:
+    ) -> list[SocialDecision]:
         """
         Evaluate staged events against `sit` and return social decisions
         (coalescing compatible events during golden openings).
@@ -287,10 +286,10 @@ class SocialPolicyEngine:
                 reverse=True,
             )
 
-            decisions: List[SocialDecision] = []
-            voice_batch: List[ProactiveEvent] = []
-            voice_tiers: List[ModalityTier] = []
-            hud_batch: List[ProactiveEvent] = []
+            decisions: list[SocialDecision] = []
+            voice_batch: list[ProactiveEvent] = []
+            voice_tiers: list[ModalityTier] = []
+            hud_batch: list[ProactiveEvent] = []
             theta = max(0.32, self.dual.theta_eff() * 0.75)
 
             for ev in candidates:
@@ -419,8 +418,8 @@ class SocialPolicyEngine:
         self,
         decision: SocialDecision,
         *,
-        final_tier: Optional[ModalityTier] = None,
-        now: Optional[float] = None,
+        final_tier: ModalityTier | None = None,
+        now: float | None = None,
     ) -> None:
         """Finalize staging removal, cooldowns, and voice-gap timestamp after reasoning."""
         curr = time.time() if now is None else now

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any
 
 from helpers.agent.transcript_hygiene import assign_unique_call_ids, resolve_call_id
 
@@ -28,8 +28,8 @@ class InspectedToolCall:
     tool_call: Any
     call_id: str
     name: str
-    args: Dict[str, Any]
-    error: Optional[str] = None
+    args: dict[str, Any]
+    error: str | None = None
     is_truncated_args: bool = False
 
 
@@ -37,16 +37,16 @@ class InspectedToolCall:
 class CallInspectionReport:
     """Aggregate inspection outcome for one assistant tool-call batch."""
 
-    valid_calls: List[InspectedToolCall] = field(default_factory=list)
-    invalid_calls: List[InspectedToolCall] = field(default_factory=list)
+    valid_calls: list[InspectedToolCall] = field(default_factory=list)
+    invalid_calls: list[InspectedToolCall] = field(default_factory=list)
     truncated_args_detected: bool = False
     should_halt: bool = False
     halt_reason: str = ""
 
 
-def collect_declared_tool_names(tools: Optional[List[Dict[str, Any]]]) -> Set[str]:
+def collect_declared_tool_names(tools: list[dict[str, Any]] | None) -> set[str]:
     """Extract canonical tool names from OpenAI-format tool declarations."""
-    names: Set[str] = set()
+    names: set[str] = set()
     for item in tools or ():
         if not isinstance(item, dict):
             continue
@@ -58,12 +58,12 @@ def collect_declared_tool_names(tools: Optional[List[Dict[str, Any]]]) -> Set[st
     return names
 
 
-def collapse_duplicate_calls(tool_calls: List[Any]) -> List[Any]:
+def collapse_duplicate_calls(tool_calls: list[Any]) -> list[Any]:
     """Drop exact duplicate `(name, canonical_args)` calls within a single turn batch."""
     if len(tool_calls) <= 1:
         return list(tool_calls)
-    seen: Set[Tuple[str, str]] = set()
-    unique_calls: List[Any] = []
+    seen: set[tuple[str, str]] = set()
+    unique_calls: list[Any] = []
     for tc in tool_calls:
         fn = getattr(tc, "function", None)
         name = str(getattr(fn, "name", "") or "").strip()
@@ -85,12 +85,12 @@ def collapse_duplicate_calls(tool_calls: List[Any]) -> List[Any]:
 
 
 def inspect_proposed_calls(
-    tool_calls: List[Any],
+    tool_calls: list[Any],
     *,
-    valid_names: Optional[Set[str]] = None,
+    valid_names: set[str] | None = None,
     finish_reason: str = "stop",
     invalid_streak: int = 0,
-) -> Tuple[CallInspectionReport, int]:
+) -> tuple[CallInspectionReport, int]:
     """
     Validate a batch of tool calls and return `(CallInspectionReport, updated_streak)`.
     `invalid_streak` only increments when a batch contains ZERO valid calls.

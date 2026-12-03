@@ -19,15 +19,11 @@ from __future__ import annotations
 import math
 import random
 import time
-from typing import Any, Dict, List, Optional, Sequence, Tuple
-
-import numpy as np
+from collections.abc import Sequence
+from typing import Any
 
 from face.lypsyn.viseme import (
-    VISEMES,
     VisemeStream,
-    calculate_pcm_loudness,
-    convert_text_to_visemes,
     extract_spectral_formant_visemes,
 )
 
@@ -89,8 +85,8 @@ class ModelLipSync:
         self._viseme_stream = VisemeStream()
 
         # Dynamic schedule tracking (from Mark-LVI ui.py)
-        self._visemes: Optional[Tuple[List[Tuple[float, float, float]], float, float]] = None
-        self._vis_i: Optional[int] = None
+        self._visemes: tuple[list[tuple[float, float, float]], float, float] | None = None
+        self._vis_i: int | None = None
 
         # Jaw & viseme state variables
         self._mouth: float = 0.0          # Smoothed jaw opening (0.0..1.0)
@@ -125,7 +121,7 @@ class ModelLipSync:
         self._sway: float = 0.0
         self._yaw: float = 0.0
         self._pitch: float = 0.0
-        self._gaze: List[float] = [0.0, 0.0]
+        self._gaze: list[float] = [0.0, 0.0]
 
         # Speech state
         self._speaking: bool = False
@@ -155,7 +151,7 @@ class ModelLipSync:
         """Feeds upcoming assistant transcript words into the viseme queue."""
         self._viseme_stream.enqueue_text_visemes(text)
 
-    def push_visemes(self, frames: Sequence[Tuple[float, float, float]], hop: float, at: float) -> None:
+    def push_visemes(self, frames: Sequence[tuple[float, float, float]], hop: float, at: float) -> None:
         """Thread-safe: Hand over a schedule of (level, openness, width) frames.
         Appends consecutive batches into one continuous timeline to avoid chunk boundary gaps.
         """
@@ -192,7 +188,7 @@ class ModelLipSync:
             self._live_amp = lv
 
     def process_pcm_chunk(self, pcm_data: Any, sample_rate: int = 24000,
-                          at: Optional[float] = None) -> List[Tuple[float, float, float]]:
+                          at: float | None = None) -> list[tuple[float, float, float]]:
         """Processes a raw PCM audio chunk: extracts spectral formants, blends with text queue,
         and posts to the continuous playback timeline.
         """
@@ -206,7 +202,7 @@ class ModelLipSync:
         return blended_frames
 
     def _mouth_step(self, dt: float, amp: float, live: bool,
-                    v_open: Optional[float], v_level: Optional[float]) -> None:
+                    v_open: float | None, v_level: float | None) -> None:
         """One increment of the jaw and closure calculation (Mark-LVI core/avatar.py)."""
         if v_open is None:
             shape = 1.0
@@ -241,11 +237,11 @@ class ModelLipSync:
         if self._mouth < 0.002:
             self._mouth = 0.0
 
-    def step(self, dt: Optional[float] = None, amp: Optional[float] = None,
-             speaking: Optional[bool] = None, muted: bool = False,
-             state: str = "", v_open: Optional[float] = None,
-             v_wide: float = 0.0, v_level: Optional[float] = None,
-             now: Optional[float] = None) -> Dict[str, float]:
+    def step(self, dt: float | None = None, amp: float | None = None,
+             speaking: bool | None = None, muted: bool = False,
+             state: str = "", v_open: float | None = None,
+             v_wide: float = 0.0, v_level: float | None = None,
+             now: float | None = None) -> dict[str, float]:
         """Advances the model lipsync animation by dt seconds and returns the 8 morph target weights."""
         current_time = float(now) if now is not None else time.time()
         if dt is None:
@@ -277,7 +273,7 @@ class ModelLipSync:
         self._speech_blend += ((1.0 if live else 0.0) - self._speech_blend) * blend_rate
 
         # ── Schedule Playback & Sub-Stepping (Mark-LVI ui.py) ─────────────────
-        v_seq: Optional[List[Any]] = None
+        v_seq: list[Any] | None = None
         if sched is not None:
             frames, t0, hop = sched
             i = int((current_time - t0) / hop)
@@ -406,7 +402,7 @@ class ModelLipSync:
             live = self._speaking or (openness > 0.02)
             self._mouth_step(dt=0.02, amp=openness, live=live, v_open=openness, v_level=openness)
 
-    def get_morph_weights(self) -> Dict[str, float]:
+    def get_morph_weights(self) -> dict[str, float]:
         """Calculates and returns the exact 8 base targets and 57 MediaPipe blendshapes."""
         m = min(1.0, max(0.0, self._mouth))
         w = self._wide
@@ -543,7 +539,7 @@ class ModelLipSync:
             "viseme_uh": uh_val,
         }
 
-    def get_head_pose(self) -> Tuple[float, float, float]:
+    def get_head_pose(self) -> tuple[float, float, float]:
         """Returns head rotation (yaw, pitch, roll) in radians."""
         return (float(self._yaw), float(self._pitch), 0.0)
 

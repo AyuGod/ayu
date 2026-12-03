@@ -5,13 +5,10 @@ Provides zero-latency (<2ms) system and workspace coordinate discovery.
 
 from __future__ import annotations
 
-import os
 import platform
-import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Dict, Optional
-
+from typing import Any
 
 from core.config import PROJECT_ROOT as _WORKSPACE_ROOT
 
@@ -21,7 +18,7 @@ def find_workspace_root() -> Path:
     return _WORKSPACE_ROOT
 
 
-def get_git_branch(root: Path) -> Optional[str]:
+def get_git_branch(root: Path) -> str | None:
     """Lightweight git branch resolver reading HEAD directly without spawning git.exe."""
     head_file = root / ".git" / "HEAD"
     if head_file.is_file():
@@ -35,7 +32,7 @@ def get_git_branch(root: Path) -> Optional[str]:
     return None
 
 
-def get_runtime_context(workspace_root: Optional[Path] = None) -> Dict[str, Any]:
+def get_runtime_context(workspace_root: Path | None = None) -> dict[str, Any]:
     """
     Assembles real-time environmental coordinates.
     Zero external network calls; sub-millisecond execution.
@@ -68,7 +65,7 @@ def get_runtime_context(workspace_root: Optional[Path] = None) -> Dict[str, Any]
     }
 
 
-def render_spatial_context_prompt(workspace_root: Optional[Path] = None) -> str:
+def render_spatial_context_prompt(workspace_root: Path | None = None) -> str:
     """
     Renders a compact, human- and LLM-readable prompt block informing Gemini Live
     of its exact physical and project coordinates.

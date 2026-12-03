@@ -17,9 +17,8 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
 
-from helpers.ai.learning.grounding_resolver import GroundingDecision, GroundingResult
+from helpers.ai.learning.grounding_resolver import GroundingResult
 from helpers.ai.learning.mistake_vault import MistakeVault
 
 logger = logging.getLogger("AYU.Helpers.AI.Learning.DoubtClarifier")
@@ -40,13 +39,13 @@ class LocalePack:
     single_suggestion: str
     multiple_choices: str
     conjunction: str
-    vocabulary: Dict[str, EntityVocab] = field(default_factory=dict)
+    vocabulary: dict[str, EntityVocab] = field(default_factory=dict)
 
     def get_vocab(self, entity_type: str) -> EntityVocab:
         clean = (entity_type or "").lower().strip()
         if clean in self.vocabulary:
             return self.vocabulary[clean]
-        
+
         derived_noun = clean.replace("_", " ").split()[-1] if clean else "item"
         return EntityVocab(
             noun=derived_noun,
@@ -61,7 +60,7 @@ class ClarificationPrompt:
     spoken_text: str
     original_target: str
     suggested_target: str
-    candidates: List[Tuple[str, float]]
+    candidates: list[tuple[str, float]]
     entity_type: str
     language: str
 
@@ -80,7 +79,7 @@ def clean_acoustic_name(raw_name: str) -> str:
     return text.strip()
 
 
-def join_natural_list(items: List[str], conjunction: str = "and") -> str:
+def join_natural_list(items: list[str], conjunction: str = "and") -> str:
     """Joins candidate names with the locale's natural conjunction."""
     clean_items = [f"'{clean_acoustic_name(x)}'" for x in items if x]
     if not clean_items:
@@ -94,7 +93,7 @@ def join_natural_list(items: List[str], conjunction: str = "and") -> str:
 
 # ── Built-in Multilingual Locale Packs ────────────────────────────────────────
 
-def _build_default_locales() -> Dict[str, LocalePack]:
+def _build_default_locales() -> dict[str, LocalePack]:
     """Initializes standard international locale packs."""
     return {
         # 1. English
@@ -219,7 +218,7 @@ class LocaleRegistry:
         Falls back to English if locale is unknown.
         """
         c = (code or "hi-en").lower().strip()
-        
+
         if c in self._locales:
             return self._locales[c]
 
@@ -251,8 +250,8 @@ class DoubtClarifier:
 
     def __init__(
         self,
-        vault: Optional[MistakeVault] = None,
-        registry: Optional[LocaleRegistry] = None,
+        vault: MistakeVault | None = None,
+        registry: LocaleRegistry | None = None,
         cluster_delta: float = 0.12,
         max_spoken_options: int = 3,
     ):
@@ -275,7 +274,7 @@ class DoubtClarifier:
 
         vocab = locale.get_vocab(etype)
 
-        top_cluster: List[str] = []
+        top_cluster: list[str] = []
         if cands:
             top_score = cands[0][1]
             for cand_path, score in cands[:self.max_spoken_options]:

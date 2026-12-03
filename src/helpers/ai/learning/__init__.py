@@ -15,7 +15,7 @@ import logging
 import threading
 from typing import Any, Dict, List, Optional, Tuple
 
-from helpers.ai.learning.db import LearningDBManager, LEARNING_DB_PATH
+from helpers.ai.learning.db import LEARNING_DB_PATH, LearningDBManager
 from helpers.ai.learning.doubt_clarifier import (
     ClarificationPrompt,
     DoubtClarifier,
@@ -48,10 +48,10 @@ logger = logging.getLogger("AYU.Helpers.AI.Learning")
 class LearningEngine:
     """Unified Facade for the A.Y.U. Learning & Mistake Immunity Subsystem."""
 
-    _instance: Optional["LearningEngine"] = None
+    _instance: LearningEngine | None = None
     _lock = threading.RLock()
 
-    def __init__(self, db_manager: Optional[LearningDBManager] = None):
+    def __init__(self, db_manager: LearningDBManager | None = None):
         self.db = db_manager or LearningDBManager.get_instance()
         self.vault = MistakeVault(self.db)
         self.grounding = GroundingResolver(self.vault)
@@ -60,7 +60,7 @@ class LearningEngine:
         logger.info("[LearningEngine] Initialized unified learning engine under helpers.ai.learning.")
 
     @classmethod
-    def get_instance(cls, db_manager: Optional[LearningDBManager] = None) -> "LearningEngine":
+    def get_instance(cls, db_manager: LearningDBManager | None = None) -> LearningEngine:
         with cls._lock:
             if cls._instance is None:
                 cls._instance = cls(db_manager)
@@ -71,7 +71,7 @@ class LearningEngine:
     def ground_target(
         self,
         raw_target: str,
-        entity_type: Optional[str] = None,
+        entity_type: str | None = None,
     ) -> GroundingResult:
         """Grounds an unverified target before tool execution."""
         return self.grounding.resolve(raw_target, entity_type=entity_type)
@@ -117,8 +117,8 @@ class LearningEngine:
     def lookup_immunity(
         self,
         raw_alias: str,
-        entity_type: Optional[str] = None,
-    ) -> Optional[ResolvedEntity]:
+        entity_type: str | None = None,
+    ) -> ResolvedEntity | None:
         """Checks if a target has a vaccinated alias in learning.db."""
         return self.vault.lookup_alias(raw_alias, entity_type=entity_type)
 

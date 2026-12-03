@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import enum
 from dataclasses import dataclass
-from typing import Dict
 
 
 class TonePreset(str, enum.Enum):
@@ -34,7 +33,7 @@ class ToneProfile:
     energy: float               # 0.0..1.0
     voice_directive: str        # Concise natural-language prosody cue
 
-    def to_dict(self) -> Dict[str, object]:
+    def to_dict(self) -> dict[str, object]:
         return {
             "preset": self.preset.value,
             "pace": self.pace,
@@ -45,7 +44,7 @@ class ToneProfile:
         }
 
 
-TONE_PROFILES: Dict[TonePreset, ToneProfile] = {
+TONE_PROFILES: dict[TonePreset, ToneProfile] = {
     TonePreset.WARM_COMPANION: ToneProfile(
         preset=TonePreset.WARM_COMPANION,
         pace="conversational",

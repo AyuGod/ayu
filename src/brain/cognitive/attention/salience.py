@@ -16,8 +16,9 @@ from __future__ import annotations
 import logging
 import math
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any, Dict, Optional, Sequence, Tuple
+from typing import Any
 
 import numpy as np
 
@@ -32,7 +33,7 @@ logger = logging.getLogger("AYU.Cognitive.Salience")
 # =============================================================================
 class TokenBucket:
     """Rate limiter with continuous refill."""
-    def __init__(self, rate_per_s: float, capacity: float, now: float, initial: Optional[float] = None):
+    def __init__(self, rate_per_s: float, capacity: float, now: float, initial: float | None = None):
         self.rate, self.cap = rate_per_s, capacity
         self.tokens = capacity if initial is None else initial
         self.t = now
@@ -90,7 +91,7 @@ class SenderStats:
     replies: int = 0
     in_contacts: bool = False
     dismissals: int = 0
-    last_outgoing_ts: Optional[float] = None
+    last_outgoing_ts: float | None = None
 
 
 TRUST_BETA = dict(b0=-2.0, b1=0.9, b2=2.2, b3=0.35, b4=0.8)
@@ -151,13 +152,13 @@ class SalienceEngine:
         self.weights = {k: max(0.0, v) for k, v in self.weights.items()}
         self.w_ud = max(0.0, self.w_ud)
 
-    def z(self, f: Dict[str, float]) -> float:
+    def z(self, f: dict[str, float]) -> float:
         z = self.bias + sum(w * clamp(f.get(k, 0.0), 0, 1) for k, w in self.weights.items())
         return z + self.w_ud * clamp(f.get("U", 0.0), 0, 1) * clamp(f.get("D", 0.0), 0, 1)
 
     def evaluate(
         self,
-        f: Dict[str, float],
+        f: dict[str, float],
         trust: float,
         goal_rel: float,
         stakes: float,
@@ -184,10 +185,10 @@ class SalienceEngine:
     # Backward compatibility method
     def evaluate_salience(
         self,
-        features: Dict[str, float],
+        features: dict[str, float],
         source_trust: float,
         p_spam: float = 0.0,
-        now: Optional[float] = None,
+        now: float | None = None,
         text: str = "",
         stakes_origin: str = "CONTENT",
         sender_prov: Prov = Prov.EXTERNAL_UNTRUSTED,
@@ -215,7 +216,7 @@ class QuarantineGate:
     """
     def __init__(self, now: float):
         self.bucket = TokenBucket(1.0 / (4 * 3600.0), 2, now)
-        self.open: Dict[str, float] = {}
+        self.open: dict[str, float] = {}
 
     def route(self, sender_key: str, now: float) -> str:
         last = self.open.get(sender_key)
@@ -233,7 +234,7 @@ class BoundedTrustSalienceEngine(SalienceEngine):
         super().__init__()
         self.qgate = QuarantineGate(0.0)
 
-    def compute_salience(self, features: Dict[str, float], source_trust: float = 0.50, **kwargs: Any) -> Tuple[float, float, float]:
+    def compute_salience(self, features: dict[str, float], source_trust: float = 0.50, **kwargs: Any) -> tuple[float, float, float]:
         text = str(kwargs.get("text", "") or "")
         res = self.evaluate_salience(
             features=features,
@@ -252,7 +253,7 @@ class BoundedTrustSalienceEngine(SalienceEngine):
         return sal, float(res.eff_stakes), gate
 
     @classmethod
-    def extract_lexical_features(cls, text: str, **kwargs: Any) -> Dict[str, float]:
+    def extract_lexical_features(cls, text: str, **kwargs: Any) -> dict[str, float]:
         low = text.lower()
         is_crit = bool(re.search(r"\b(?:hospital|ambulance|emergency|icu|surgery|accident|sos|fire)\b", low))
         is_urg = is_crit or bool(re.search(r"\b(?:deadline|due|tomorrow|tonight|asap|urgent|immediately)\b", low))

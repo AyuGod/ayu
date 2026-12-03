@@ -7,12 +7,12 @@ until the wake phrase triggers active listening.
 """
 from __future__ import annotations
 
-from pathlib import Path
 import queue
 import subprocess
 import sys
 import threading
-from typing import Callable, Optional
+from collections.abc import Callable
+from pathlib import Path
 
 WAKE_MODEL = "hey_jarvis"
 DEFAULT_THRESHOLD = 0.5
@@ -49,7 +49,7 @@ def is_ready() -> bool:
 
 
 def install_and_download(logger: Callable[[str], None] = print,
-                         notify: Optional[Callable[[str], None]] = None) -> tuple[bool, str]:
+                         notify: Callable[[str], None] | None = None) -> tuple[bool, str]:
     """Downloads and prepares openwakeword model files."""
     _tell = notify or (lambda _msg: None)
     try:
@@ -89,11 +89,11 @@ class WakeDetector:
     Mic audio feeds frames; detection triggers on_detected / on_detect.
     """
 
-    def __init__(self, on_detected: Optional[Callable[[], None]] = None,
-                 on_detect: Optional[Callable[[], None]] = None,
+    def __init__(self, on_detected: Callable[[], None] | None = None,
+                 on_detect: Callable[[], None] | None = None,
                  threshold: float = DEFAULT_THRESHOLD,
                  logger: Callable[[str], None] = print,
-                 notify: Optional[Callable[[str], None]] = None):
+                 notify: Callable[[str], None] | None = None):
         cb = on_detected or on_detect
         if cb is None:
             raise ValueError("WakeDetector requires on_detected or on_detect callback.")
@@ -102,7 +102,7 @@ class WakeDetector:
         self._logger = logger
         self._notify = notify or (lambda _msg: None)
         self._queue: queue.Queue = queue.Queue(maxsize=50)
-        self._thread: Optional[threading.Thread] = None
+        self._thread: threading.Thread | None = None
         self._running = False
         self._model = None
         self._ready = False

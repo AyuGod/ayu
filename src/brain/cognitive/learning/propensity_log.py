@@ -10,8 +10,9 @@ from __future__ import annotations
 import collections
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable, Deque, Dict, List, Optional
+from typing import Any
 
 logger = logging.getLogger("AYU.Cognitive.PropensityLog")
 
@@ -22,11 +23,11 @@ class PropensityRecord:
     timestamp: float
     chosen_action: str
     propensity: float
-    context_vector: List[float]
-    available_actions: List[str]
-    observed_reward: Optional[float] = None
-    reward_timestamp: Optional[float] = None
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    context_vector: list[float]
+    available_actions: list[str]
+    observed_reward: float | None = None
+    reward_timestamp: float | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 class PropensityLogger:
@@ -36,18 +37,18 @@ class PropensityLogger:
 
     def __init__(self, capacity: int = 500):
         self.capacity = capacity
-        self._records: Dict[str, PropensityRecord] = {}
-        self._history: Deque[str] = collections.deque(maxlen=capacity)
+        self._records: dict[str, PropensityRecord] = {}
+        self._history: collections.deque[str] = collections.deque(maxlen=capacity)
 
     def log_decision(
         self,
         decision_id: str,
         chosen_action: str,
         propensity: float,
-        context_vector: List[float],
-        available_actions: List[str],
-        now: Optional[float] = None,
-        metadata: Optional[Dict[str, Any]] = None,
+        context_vector: list[float],
+        available_actions: list[str],
+        now: float | None = None,
+        metadata: dict[str, Any] | None = None,
     ) -> PropensityRecord:
         """Records a new decision with its behavioral policy propensity."""
         rec = PropensityRecord(
@@ -68,7 +69,7 @@ class PropensityLogger:
         self._history.append(decision_id)
         return rec
 
-    def record_reward(self, decision_id: str, reward: float, now: Optional[float] = None) -> bool:
+    def record_reward(self, decision_id: str, reward: float, now: float | None = None) -> bool:
         """Associates delayed user reward with the corresponding decision snapshot."""
         rec = self._records.get(decision_id)
         if not rec:
@@ -79,10 +80,10 @@ class PropensityLogger:
         logger.debug("[PropensityLog] Recorded reward=%.2f for decision %s", reward, decision_id)
         return True
 
-    def get_record(self, decision_id: str) -> Optional[PropensityRecord]:
+    def get_record(self, decision_id: str) -> PropensityRecord | None:
         return self._records.get(decision_id)
 
-    def compute_ips_expected_value(self, target_policy_fn: Callable[[List[float], str], float]) -> float:
+    def compute_ips_expected_value(self, target_policy_fn: Callable[[list[float], str], float]) -> float:
         """
         Computes standard Inverse Propensity Scoring (IPS) policy evaluation:
           V_IPS = (1 / N) * sum_i (pi_target(A_i | X_i) / pi_behavior(A_i | X_i)) * R_i

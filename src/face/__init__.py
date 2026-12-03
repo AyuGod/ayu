@@ -5,6 +5,7 @@ Powered by real-time multimodal lip-synchronization logic and high-performance 3
 
 from face.face_server import FaceServer, get_face_server
 from face.face_widget import Face3DWidget
+from face.lypsyn.lipsync import ModelLipSync
 from face.lypsyn.viseme import (
     VISEMES,
     VisemeStream,
@@ -14,7 +15,6 @@ from face.lypsyn.viseme import (
     extract_spectral_formant_visemes,
     normalize_to_latin,
 )
-from face.lypsyn.lipsync import ModelLipSync
 
 __all__ = [
     "ModelLipSync",

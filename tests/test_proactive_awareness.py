@@ -363,15 +363,27 @@ def test_emergency_bypasses_voice_gap_and_rough_call_stays_respectful(tmp_path):
 
 
 def test_seqlock_breakpoint_passive_backoff_ui_emit_and_mcp_cwd(tmp_path):
+    import importlib.util
+    import sys
+
     from brain.awareness.proactive import ModalityTier, ProactiveEvent, ProactivePOV, UserFlowState
     from brain.awareness.proactive.hooks.cognitive_hooks import HwSnapshot, SharedHwState
     from brain.awareness.proactive.situation import SituationEngine
     from brain.awareness.proactive.social_policy import SocialPolicyEngine
     from core.cognitive_bridge import AyuCognitiveBridge, reset_cognitive_bridge
+    from core.config import DASHBOARD_TS_DIR
     from core.situation import reset_situation_runtime
-    from dashboard.speech_worker import DashboardSessionUI
     from mgc import mgcfile
     from mgc.adapters import McpAdapter
+
+    sw_spec = importlib.util.spec_from_file_location(
+        "dashboard_ts_speech_worker", str(DASHBOARD_TS_DIR / "speech_worker.py")
+    )
+    assert sw_spec is not None and sw_spec.loader is not None
+    sw_mod = importlib.util.module_from_spec(sw_spec)
+    sys.modules["dashboard_ts_speech_worker"] = sw_mod
+    sw_spec.loader.exec_module(sw_mod)
+    DashboardSessionUI = getattr(sw_mod, "DashboardSessionUI")
 
     # 1. SharedHwState FLAG_BREAKPOINT propagates across process boundary into SituationEngine
     shm_state = SharedHwState()

@@ -25,10 +25,9 @@ import os
 import shutil
 import sqlite3
 import threading
-import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any
 
 from core.config import LOGS_DIR
 
@@ -36,11 +35,11 @@ logger = logging.getLogger("AYU.Core.SqliteSafe")
 
 SQLITE_RECOVERY_AUDIT_LOG = LOGS_DIR / "sqlite_recovery_audit.jsonl"
 
-_SIDECAR_SUFFIXES: Tuple[str, ...] = ("-wal", "-shm", "-journal")
+_SIDECAR_SUFFIXES: tuple[str, ...] = ("-wal", "-shm", "-journal")
 _MAX_ATTEMPTS_PER_FINGERPRINT = 3
 _MAX_BACKUP_RETENTION = 3
 _MIN_HEADROOM_BYTES = 64 * 1024 * 1024
-_PATH_LOCKS: Dict[str, threading.Lock] = {}
+_PATH_LOCKS: dict[str, threading.Lock] = {}
 _PATH_LOCKS_GUARD = threading.Lock()
 
 
@@ -55,7 +54,7 @@ def _lock_for(db_file: Path) -> threading.Lock:
 
 
 def _utc_iso() -> str:
-    return datetime.now(timezone.utc).astimezone().isoformat()
+    return datetime.now(UTC).astimezone().isoformat()
 
 
 def _emit_highlighted_audit(
@@ -65,14 +64,14 @@ def _emit_highlighted_audit(
     symptom: str,
     action: str,
     outcome: str,
-    backup_path: Optional[Path] = None,
-    quarantine_path: Optional[Path] = None,
+    backup_path: Path | None = None,
+    quarantine_path: Path | None = None,
     rows_salvaged: int = 0,
-    audit_log_path: Optional[Path] = None,
+    audit_log_path: Path | None = None,
 ) -> None:
     """Persist timestamped proof and print a highlighted visibility banner."""
     ts = _utc_iso()
-    record: Dict[str, Any] = {
+    record: dict[str, Any] = {
         "timestamp": ts,
         "label": label,
         "db_path": str(db_file),
@@ -127,7 +126,7 @@ def _sample_fingerprint(db_file: Path) -> str:
         return "unreadable"
 
 
-def _sidecars(db_file: Path) -> List[Path]:
+def _sidecars(db_file: Path) -> list[Path]:
     return [db_file.with_name(db_file.name + sfx) for sfx in _SIDECAR_SUFFIXES]
 
 
@@ -159,7 +158,7 @@ def _prune_old_backups(db_file: Path, keep: int = _MAX_BACKUP_RETENTION) -> None
         _remove_bundle(stale)
 
 
-def _create_forensic_backup(db_file: Path) -> Optional[Path]:
+def _create_forensic_backup(db_file: Path) -> Path | None:
     if not db_file.is_file():
         return None
     try:
@@ -211,7 +210,7 @@ def _record_attempt(db_file: Path, fp: str, *, success: bool) -> None:
         pass
 
 
-def _probe_connection(conn: sqlite3.Connection) -> Optional[str]:
+def _probe_connection(conn: sqlite3.Connection) -> str | None:
     try:
         row = conn.execute("PRAGMA quick_check(1);").fetchone()
         if row and str(row[0]).lower() == "ok":
@@ -240,7 +239,7 @@ def _configure_wal_or_fallback(conn: sqlite3.Connection, *, busy_timeout_ms: int
 
 
 def _try_rebuild_fts_and_reindex(db_file: Path) -> bool:
-    conn: Optional[sqlite3.Connection] = None
+    conn: sqlite3.Connection | None = None
     try:
         conn = sqlite3.connect(str(db_file), timeout=5.0)
         conn.execute("REINDEX;")
@@ -259,9 +258,9 @@ def _try_rebuild_fts_and_reindex(db_file: Path) -> bool:
             conn.close()
 
 
-def _try_iterdump_salvage(src_file: Path, dst_file: Path) -> Tuple[bool, int]:
-    src: Optional[sqlite3.Connection] = None
-    dst: Optional[sqlite3.Connection] = None
+def _try_iterdump_salvage(src_file: Path, dst_file: Path) -> tuple[bool, int]:
+    src: sqlite3.Connection | None = None
+    dst: sqlite3.Connection | None = None
     rows_hint = 0
     try:
         src = sqlite3.connect(str(src_file), timeout=5.0)
@@ -288,7 +287,7 @@ def _repair_or_quarantine_db(
     symptom: str,
     label: str,
     allow_quarantine: bool,
-    audit_log_path: Optional[Path] = None,
+    audit_log_path: Path | None = None,
 ) -> None:
     fp = _sample_fingerprint(db_file)
     attempts = _get_attempt_count(db_file, fp)
@@ -396,8 +395,8 @@ def open_resilient_sqlite(
     row_factory: Any = None,
     label: str = "state.db",
     allow_quarantine: bool = True,
-    sqlcipher_key: Optional[str] = None,
-    audit_log_path: Optional[Path] = None,
+    sqlcipher_key: str | None = None,
+    audit_log_path: Path | None = None,
     wal_mode: bool = True,
 ) -> sqlite3.Connection:
     """Open SQLite safely with WAL fallback, quick integrity verification, and auto-repair/quarantine."""
@@ -418,7 +417,7 @@ def open_resilient_sqlite(
 
     with _lock_for(db_file):
         for attempt in range(2):
-            conn: Optional[sqlite3.Connection] = None
+            conn: sqlite3.Connection | None = None
             try:
                 conn = _sql.connect(str(db_file), timeout=timeout, check_same_thread=check_same_thread)
                 if sqlcipher_key and _sql is not sqlite3:

@@ -13,14 +13,13 @@ from __future__ import annotations
 import json
 import logging
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from providers.base import (
     BaseLLMProvider,
     NormalizedLLMResponse,
     NormalizedToolCall,
     ProviderHealth,
-    read_env_var,
 )
 
 logger = logging.getLogger("AYU.Providers.Anthropic")
@@ -31,12 +30,12 @@ class AnthropicProvider(BaseLLMProvider):
 
     name: str = "anthropic"
     api_key_env_var: str = "ANTHROPIC_API_KEY"
-    default_models: List[str] = [
+    default_models: list[str] = [
         "claude-3-7-sonnet-20250219",
         "claude-3-5-sonnet-20241022",
         "claude-3-5-haiku-20241022",
     ]
-    escalation_models: List[str] = [
+    escalation_models: list[str] = [
         "claude-3-7-sonnet-20250219",
     ]
 
@@ -96,9 +95,9 @@ class AnthropicProvider(BaseLLMProvider):
 
     async def complete(
         self,
-        messages: List[Dict[str, Any]],
-        tools: Optional[List[Dict[str, Any]]] = None,
-        model: Optional[str] = None,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+        model: str | None = None,
         max_tokens: int = 1000,
         temperature: float = 0.2,
         **kwargs: Any,
@@ -112,11 +111,11 @@ class AnthropicProvider(BaseLLMProvider):
 
         # 1. Extract system instruction and format user/assistant turns cleanly (str or content-block list)
         system_payload: Any = ""
-        anthropic_messages: List[Dict[str, Any]] = []
+        anthropic_messages: list[dict[str, Any]] = []
 
-        def _as_blocks(val: Any) -> List[Dict[str, Any]]:
+        def _as_blocks(val: Any) -> list[dict[str, Any]]:
             if isinstance(val, list):
-                out: List[Dict[str, Any]] = []
+                out: list[dict[str, Any]] = []
                 for item in val:
                     if isinstance(item, dict):
                         out.append(dict(item))
@@ -144,7 +143,7 @@ class AnthropicProvider(BaseLLMProvider):
                     anthropic_messages.append({"role": "user", "content": obs_text})
 
         # Ensure turn alternation safely whether content is str or block list
-        cleaned_messages: List[Dict[str, Any]] = []
+        cleaned_messages: list[dict[str, Any]] = []
         for m in anthropic_messages:
             if cleaned_messages and cleaned_messages[-1]["role"] == m["role"]:
                 prev_c = cleaned_messages[-1]["content"]
@@ -171,7 +170,7 @@ class AnthropicProvider(BaseLLMProvider):
                     schema = t.get("parameters", {"type": "object", "properties": {}})
 
                 if name:
-                    tool_obj: Dict[str, Any] = {
+                    tool_obj: dict[str, Any] = {
                         "name": name,
                         "description": desc,
                         "input_schema": schema,
@@ -180,7 +179,7 @@ class AnthropicProvider(BaseLLMProvider):
                         tool_obj["cache_control"] = dict(t["cache_control"])
                     anthropic_tools.append(tool_obj)
 
-        payload: Dict[str, Any] = {
+        payload: dict[str, Any] = {
             "model": target_model,
             "max_tokens": max_tokens,
             "temperature": temperature,
@@ -215,7 +214,7 @@ class AnthropicProvider(BaseLLMProvider):
 
         # Extract text and tool_use blocks
         text_parts = []
-        tool_calls: List[NormalizedToolCall] = []
+        tool_calls: list[NormalizedToolCall] = []
         for block in data.get("content", []):
             b_type = block.get("type")
             if b_type == "text":

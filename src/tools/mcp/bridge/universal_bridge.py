@@ -19,8 +19,9 @@ import logging
 import os
 import re
 import time
+from collections.abc import Callable
 from contextlib import AsyncExitStack
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+from typing import Any
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
@@ -42,14 +43,14 @@ class GenericMCPBridge:
 
     def __init__(self, config: MCPServerConfig):
         self.config = config
-        self._stack: Optional[AsyncExitStack] = None
-        self._session: Optional[ClientSession] = None
-        self._session_loop: Optional[asyncio.AbstractEventLoop] = None
-        self._cached_tools: List[Dict[str, Any]] = []
-        self._name_map: Dict[str, str] = {}  # alias/namespaced -> canonical server tool name
-        self._lock: Optional[asyncio.Lock] = None
-        self._lock_loop: Optional[asyncio.AbstractEventLoop] = None
-        self._pid: Optional[int] = None
+        self._stack: AsyncExitStack | None = None
+        self._session: ClientSession | None = None
+        self._session_loop: asyncio.AbstractEventLoop | None = None
+        self._cached_tools: list[dict[str, Any]] = []
+        self._name_map: dict[str, str] = {}  # alias/namespaced -> canonical server tool name
+        self._lock: asyncio.Lock | None = None
+        self._lock_loop: asyncio.AbstractEventLoop | None = None
+        self._pid: int | None = None
 
     def _get_lock(self) -> asyncio.Lock:
         try:
@@ -98,7 +99,7 @@ class GenericMCPBridge:
         return True
 
     @property
-    def cached_tools(self) -> List[Dict[str, Any]]:
+    def cached_tools(self) -> list[dict[str, Any]]:
         return list(self._cached_tools)
 
     # ── Connection Lifecycle ─────────────────────────────────────────────────
@@ -246,7 +247,7 @@ class GenericMCPBridge:
 
     # ── Tool Discovery & Resolution ──────────────────────────────────────────
 
-    async def _refresh_tools(self) -> List[Dict[str, Any]]:
+    async def _refresh_tools(self) -> list[dict[str, Any]]:
         """Queries the server for its tool definitions and rebuilds resolution maps."""
         if not self._session:
             return []
@@ -302,7 +303,7 @@ class GenericMCPBridge:
                 self._name_map[f"{short_srv}__{v}"] = canon
                 self._name_map[f"{short_srv}_{v}"] = canon
 
-    def resolve_canonical_name(self, name: str) -> Optional[str]:
+    def resolve_canonical_name(self, name: str) -> str | None:
         """Resolves an incoming tool name (namespaced or bare) to the server's canonical tool name."""
         if not self._name_map and self._cached_tools:
             self._build_name_map()
@@ -332,7 +333,7 @@ class GenericMCPBridge:
         self,
         format_type: str = "gemini",
         use_prefix: bool = True,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """
         Generates schema declarations formatted for the target agent/LLM loop.
         Supported formats: 'gemini' (Google GenAI Live), 'openai' (function calling), 'anthropic', 'raw'.
@@ -368,9 +369,9 @@ class GenericMCPBridge:
     async def call_tool(
         self,
         tool_name: str,
-        arguments: Optional[Dict[str, Any]] = None,
-        timeout: Optional[float] = None,
-    ) -> Dict[str, Any]:
+        arguments: dict[str, Any] | None = None,
+        timeout: float | None = None,
+    ) -> dict[str, Any]:
         """
         Executes a tool on this MCP server and returns structured feedback.
         Feeds back stdout/stderr/error logs to allow LLM self-correction.
@@ -475,7 +476,7 @@ class GenericMCPBridge:
                     "saved_images": [m["file_path"] for m in saved_images],
                 }
 
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 duration_ms = (time.perf_counter() - t_start) * 1000.0
                 err_msg = f"Tool '{canonical}' timed out after {call_timeout}s."
                 logger.warning("[%s] %s", self.server_name, err_msg)
@@ -580,7 +581,7 @@ class GenericMCPBridge:
             "output": f"[Execution Failure] Tool '{canonical}' on '{self.server_name}' failed to complete.",
         }
 
-    async def dispatch_tool(self, name: str, arguments: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    async def dispatch_tool(self, name: str, arguments: dict[str, Any] | None = None) -> dict[str, Any]:
         """Alias for call_tool for dispatcher consistency."""
         return await self.call_tool(name, arguments)
 
@@ -597,7 +598,7 @@ class GenericMCPBridge:
         if name.startswith("_"):
             raise AttributeError(f"'{self.__class__.__name__}' object has no attribute '{name}'")
 
-        async def _dynamic_tool_caller(*args, **kwargs) -> Dict[str, Any]:
+        async def _dynamic_tool_caller(*args, **kwargs) -> dict[str, Any]:
             tool_args = dict(kwargs)
             if args:
                 if len(args) == 1 and isinstance(args[0], dict):

@@ -6,8 +6,7 @@ Notification helpers and browser process management utilities.
 
 from __future__ import annotations
 
-import time
-from typing import Any, Dict, Optional
+from typing import Any
 
 from .config import load_unified_config
 
@@ -16,7 +15,7 @@ def speak_native(
     text: str,
     sender: str = "INSTAGRAM STORY",
     message: str = "",
-    extra: Optional[Dict[str, Any]] = None,
+    extra: dict[str, Any] | None = None,
 ) -> None:
     """
     Dispatches high-priority notification to Luna's local notify bridge.

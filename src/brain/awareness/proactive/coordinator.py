@@ -14,16 +14,9 @@ import json
 import logging
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
-
-from core.config import (
-    PROACTIVE_EMOTION_FILE,
-    PROACTIVE_EVENTS_LOG,
-    PROACTIVE_REASONING_LOG,
-    PROACTIVE_STATE_FILE,
-    save_json_config,
-)
+from typing import Any
 
 from brain.awareness.proactive.communication import CommunicationSocialSignals
 from brain.awareness.proactive.contracts import (
@@ -44,6 +37,13 @@ from brain.awareness.proactive.social_policy import SocialPolicyEngine
 from brain.awareness.proactive.system import SystemRuntimeSignals
 from brain.awareness.proactive.temporal import TemporalRhythmSignals
 from brain.memory.routine import DailyRoutineStore, get_daily_routine_store
+from core.config import (
+    PROACTIVE_EMOTION_FILE,
+    PROACTIVE_EVENTS_LOG,
+    PROACTIVE_REASONING_LOG,
+    PROACTIVE_STATE_FILE,
+    save_json_config,
+)
 
 logger = logging.getLogger("AYU.Awareness.ProactiveCoordinator")
 
@@ -57,14 +57,14 @@ class ProactiveCoordinator:
     def __init__(
         self,
         *,
-        situation_engine: Optional[SituationEngine] = None,
-        social_policy: Optional[SocialPolicyEngine] = None,
-        cognitive_adapter: Optional[Any] = None,
+        situation_engine: SituationEngine | None = None,
+        social_policy: SocialPolicyEngine | None = None,
+        cognitive_adapter: Any | None = None,
         allow_network_env: bool = True,
         persist_telemetry: bool = True,
-        state_file: Optional[Path] = None,
-        events_log: Optional[Path] = None,
-        routine_store: Optional[DailyRoutineStore] = None,
+        state_file: Path | None = None,
+        events_log: Path | None = None,
+        routine_store: DailyRoutineStore | None = None,
     ) -> None:
         self._lock = threading.RLock()
         self.situation = situation_engine or SituationEngine()
@@ -89,13 +89,13 @@ class ProactiveCoordinator:
         self._last_routine_sync_ts: float = 0.0
         self._bind_cognitive_state_from_adapter(cognitive_adapter)
 
-        self._listeners: List[Callable[[CompanionTurn], Any]] = []
-        self._spine_unsub: Optional[Callable[[], None]] = None
-        self._async_wakeup: Optional[asyncio.Event] = None
-        self._loop: Optional[asyncio.AbstractEventLoop] = None
-        self._recent_turns: List[Dict[str, Any]] = []
+        self._listeners: list[Callable[[CompanionTurn], Any]] = []
+        self._spine_unsub: Callable[[], None] | None = None
+        self._async_wakeup: asyncio.Event | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._recent_turns: list[dict[str, Any]] = []
         self._last_state_persist_ts: float = 0.0
-        self._last_persisted_sig: Optional[tuple[str, str]] = None
+        self._last_persisted_sig: tuple[str, str] | None = None
         self._load_persisted_state()
 
     def _load_persisted_state(self) -> None:
@@ -110,7 +110,7 @@ class ProactiveCoordinator:
         except Exception as exc:
             logger.debug("[ProactiveCoordinator] State restore skipped: %s", exc)
 
-    def _build_state_payload(self, sit: SituationSnapshot, affect_dict: Any, now: float) -> Dict[str, Any]:
+    def _build_state_payload(self, sit: SituationSnapshot, affect_dict: Any, now: float) -> dict[str, Any]:
         return {
             "situation": sit.to_dict(),
             "affect": affect_dict,
@@ -139,7 +139,7 @@ class ProactiveCoordinator:
             if callback in self._listeners:
                 self._listeners.remove(callback)
 
-    def bind_async_loop(self, loop: Optional[asyncio.AbstractEventLoop] = None) -> asyncio.Event:
+    def bind_async_loop(self, loop: asyncio.AbstractEventLoop | None = None) -> asyncio.Event:
         """Bind an asyncio.Event so external EventSpine impulses wake up the loop in <50ms."""
         target_loop = loop or asyncio.get_running_loop()
         self._loop = target_loop
@@ -190,14 +190,14 @@ class ProactiveCoordinator:
 
         self._spine_unsub = spine.subscribe(_on_sensor_event)
 
-    def emit_event(self, event: ProactiveEvent, *, now: Optional[float] = None) -> bool:
+    def emit_event(self, event: ProactiveEvent, *, now: float | None = None) -> bool:
         """Directly stage a `ProactiveEvent` from any host hook and trigger instant wakeup."""
         accepted = self.policy.stage_event(event, now=now)
         if accepted:
             self._signal_wakeup()
         return accepted
 
-    def ingest_cognitive_delivery(self, payload: Dict[str, Any]) -> bool:
+    def ingest_cognitive_delivery(self, payload: dict[str, Any]) -> bool:
         """Convert a `CognitiveAdapter` delivery payload into a staged `ProactiveEvent`."""
         ev = self.communication.from_cognitive_delivery(payload)
         if ev is None:
@@ -266,12 +266,12 @@ class ProactiveCoordinator:
     def step(
         self,
         *,
-        now: Optional[float] = None,
-        hw_override: Optional[Any] = None,
-        window_override: Optional[Dict[str, Any]] = None,
-        study_override: Optional[Dict[str, Any]] = None,
-        allow_network: Optional[bool] = None,
-    ) -> List[CompanionTurn]:
+        now: float | None = None,
+        hw_override: Any | None = None,
+        window_override: dict[str, Any] | None = None,
+        study_override: dict[str, Any] | None = None,
+        allow_network: bool | None = None,
+    ) -> list[CompanionTurn]:
         """
         Execute one full proactive perception -> situation -> social -> phrasing cycle.
         Thread-safe and fast when network checks are throttled.
@@ -297,7 +297,7 @@ class ProactiveCoordinator:
         )
 
         # Collect signals from all 6 POV producers
-        candidates: List[ProactiveEvent] = []
+        candidates: list[ProactiveEvent] = []
         candidates.extend(self.sensory.poll(sit, now=curr))
         candidates.extend(self.communication.poll(sit, now=curr))
         candidates.extend(self.memory.poll(sit, now=curr))
@@ -318,7 +318,7 @@ class ProactiveCoordinator:
             return []
 
         user_name = safe_get_user_name()
-        turns: List[CompanionTurn] = []
+        turns: list[CompanionTurn] = []
         with self._lock:
             listeners = list(self._listeners)
 
@@ -347,7 +347,7 @@ class ProactiveCoordinator:
 
         return turns
 
-    def _auto_snooze_dispatched_commitments(self, events: List[ProactiveEvent], now: float) -> None:
+    def _auto_snooze_dispatched_commitments(self, events: list[ProactiveEvent], now: float) -> None:
         """Bump next_eval_ts by +1h in CommitmentLedger when a commitment reminder fires."""
         cog = getattr(self.memory, "_cog", None)
         ledger = getattr(getattr(cog, "engine", None), "ledger", None)
@@ -367,7 +367,7 @@ class ProactiveCoordinator:
                 except Exception:
                     pass
 
-    def get_status(self) -> Dict[str, Any]:
+    def get_status(self) -> dict[str, Any]:
         sit = self.situation.get_latest_snapshot()
         eff = self.emotion.get_latest()
         return {

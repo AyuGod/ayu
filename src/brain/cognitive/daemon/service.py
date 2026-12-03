@@ -15,9 +15,15 @@ import signal
 import sys
 import time
 
-from brain.cognitive.arbitration.timing import veto_class, receptivity
+from brain.cognitive.arbitration.timing import receptivity, veto_class
+
 from .monitor import get_pc_monitor, get_shared_hw_state, start_pc_monitor, stop_pc_monitor
-from .win32_sensors import get_foreground_window_info, get_idle_seconds, get_user_notification_state, detect_active_calls
+from .win32_sensors import (
+    detect_active_calls,
+    get_foreground_window_info,
+    get_idle_seconds,
+    get_user_notification_state,
+)
 
 
 def cmd_run() -> None:

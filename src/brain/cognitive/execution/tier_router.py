@@ -16,8 +16,6 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass, field
-from typing import Dict, Optional, Tuple
-
 
 logger = logging.getLogger("AYU.Cognitive.Execution.TierRouter")
 
@@ -54,7 +52,7 @@ class ValueOfComputationRouter:
         self.risk_th = risk_threshold
         self.novelty_th = novelty_threshold
 
-        self._habits: Dict[str, DistilledHabit] = {}
+        self._habits: dict[str, DistilledHabit] = {}
 
     def register_habit(
         self,
@@ -79,13 +77,13 @@ class ValueOfComputationRouter:
     def route_decision(
         self,
         is_security_alert: bool = False,
-        calendar_due_minutes: Optional[float] = None,
+        calendar_due_minutes: float | None = None,
         pattern_key: str = "",
         novelty: float = 0.10,
         risk: float = 0.10,
         expected_utility_delta: float = 0.30,
         est_llm_latency_sec: float = 2.0,
-    ) -> Tuple[int, str]:
+    ) -> tuple[int, str]:
         """
         Determines execution tier:
         Returns: (tier_level [0, 1, 2], routing_reason)
@@ -135,7 +133,7 @@ class ConformalActionGate:
     def evaluate_conformal_safety(
         self,
         predicted_useful_prob: float,
-    ) -> Tuple[bool, str]:
+    ) -> tuple[bool, str]:
         """
         Computes conformal prediction set:
         Returns: (is_singleton_useful, reason)

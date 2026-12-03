@@ -10,16 +10,16 @@ from __future__ import annotations
 import contextlib
 import datetime
 import json
-import re
 import sqlite3
 import threading
 import weakref
+from collections.abc import Generator
 from pathlib import Path
-from typing import Any, Dict, Generator, List, Optional, Set, Union
+from typing import Any
 
-from core.config import MEMORY_DB_PATH as _DEFAULT_DB_PATH
 from brain.memory.manager.migrations import get_current_version, run_migrations
 from brain.memory.manager.structured_logger import get_logger
+from core.config import MEMORY_DB_PATH as _DEFAULT_DB_PATH
 
 logger = get_logger("DatabaseManager")
 
@@ -34,7 +34,7 @@ class DatabaseManager:
     - Full-text search via FTS5 with LIKE fallback.
     """
 
-    def __init__(self, db_path: Optional[Union[str, Path]] = None):
+    def __init__(self, db_path: str | Path | None = None):
         self.db_path = Path(db_path) if db_path else _DEFAULT_DB_PATH
         self._lock = threading.RLock()
         self._local = threading.local()
@@ -111,7 +111,7 @@ class DatabaseManager:
 
         logger.info("Closed %d tracked database connection(s)", closed)
 
-    def __enter__(self) -> "DatabaseManager":
+    def __enter__(self) -> DatabaseManager:
         return self
 
     def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
@@ -140,13 +140,13 @@ class DatabaseManager:
 
     def start_conversation(
         self,
-        conversation_id: Optional[str] = None,
-        title: Optional[str] = None,
-        metadata: Optional[Dict[str, Any]] = None,
+        conversation_id: str | None = None,
+        title: str | None = None,
+        metadata: dict[str, Any] | None = None,
     ) -> str:
         """Creates or registers a new conversation session."""
         if not conversation_id:
-            now_str = datetime.datetime.now(datetime.timezone.utc).strftime(
+            now_str = datetime.datetime.now(datetime.UTC).strftime(
                 "%Y%m%d_%H%M%S"
             )
             conversation_id = f"session_{now_str}"
@@ -190,7 +190,7 @@ class DatabaseManager:
                     (status, conversation_id),
                 )
 
-    def list_conversations(self, limit: int = 50) -> List[Dict[str, Any]]:
+    def list_conversations(self, limit: int = 50) -> list[dict[str, Any]]:
         """Returns recent conversation sessions."""
         with self._lock:
             conn = self.get_connection()
@@ -213,7 +213,7 @@ class DatabaseManager:
         role: str,
         content: str,
         tokens: int = 0,
-        metadata: Optional[Dict[str, Any]] = None,
+        metadata: dict[str, Any] | None = None,
     ) -> int:
         """Logs a single message into the conversation transcript."""
         if role not in ("user", "assistant", "system", "tool"):
@@ -244,8 +244,8 @@ class DatabaseManager:
                 return cursor.lastrowid or 0
 
     def get_messages(
-        self, conversation_id: Optional[str] = None, limit: int = 50
-    ) -> List[Dict[str, Any]]:
+        self, conversation_id: str | None = None, limit: int = 50
+    ) -> list[dict[str, Any]]:
         """Retrieves recent messages from a specific conversation or globally."""
         with self._lock:
             conn = self.get_connection()
@@ -278,7 +278,7 @@ class DatabaseManager:
 
     def search_messages(
         self, query: str, limit: int = 10
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """Full-text search across dialogue history using SQLite FTS5."""
         clean_q = query.strip()
         if not clean_q:
@@ -363,7 +363,7 @@ class DatabaseManager:
             except Exception:
                 return raw
 
-    def kv_search(self, query: str, limit: int = 10) -> List[Dict[str, Any]]:
+    def kv_search(self, query: str, limit: int = 10) -> list[dict[str, Any]]:
         """Searches persistent KV entries by key or value."""
         q_norm = f"%{query.strip().lower()}%"
         with self._lock:
@@ -382,7 +382,7 @@ class DatabaseManager:
             )
             return [dict(row) for row in cursor.fetchall()]
 
-    def kv_get_all(self) -> Dict[str, Dict[str, Any]]:
+    def kv_get_all(self) -> dict[str, dict[str, Any]]:
         """Returns all KV pairs grouped by category."""
         with self._lock:
             conn = self.get_connection()
@@ -390,7 +390,7 @@ class DatabaseManager:
                 "SELECT category, key, value FROM memory_kv "
                 "ORDER BY category, key"
             )
-            data: Dict[str, Dict[str, Any]] = {}
+            data: dict[str, dict[str, Any]] = {}
             for row in cursor.fetchall():
                 cat = row["category"]
                 k = row["key"]

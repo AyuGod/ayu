@@ -7,9 +7,10 @@ results are returned to the speech engine.
 from __future__ import annotations
 
 import logging
-from pathlib import Path
 import re
-from typing import Any, Callable, Coroutine, Dict, Optional
+from collections.abc import Callable, Coroutine
+from pathlib import Path
+from typing import Any
 
 from helpers.ai.locator import locate_file_hierarchy
 
@@ -42,11 +43,11 @@ def distill_spoken_output(output_text: str, max_chars: int = 400) -> str:
 
 async def micro_reflect_and_heal(
     name: str,
-    args: Dict[str, Any],
-    initial_result: Dict[str, Any],
-    context: Optional[Dict[str, Any]] = None,
-    tool_executor: Optional[Callable[[str, Dict[str, Any]], Coroutine[Any, Any, Dict[str, Any]]]] = None,
-) -> Optional[Dict[str, Any]]:
+    args: dict[str, Any],
+    initial_result: dict[str, Any],
+    context: dict[str, Any] | None = None,
+    tool_executor: Callable[[str, dict[str, Any]], Coroutine[Any, Any, dict[str, Any]]] | None = None,
+) -> dict[str, Any] | None:
     """
     Inspects tool execution result for errors or empty outputs.
     If a recoverable failure is detected, executes sub-80ms micro-healing

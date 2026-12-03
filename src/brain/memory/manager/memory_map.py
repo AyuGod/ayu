@@ -10,10 +10,10 @@ from __future__ import annotations
 import json
 import threading
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple, Union
+from typing import Any
 
-from core.config import MEMORY_MAP_PATH as _DEFAULT_MAP_PATH
 from brain.memory.manager.structured_logger import get_logger
+from core.config import MEMORY_MAP_PATH as _DEFAULT_MAP_PATH
 
 logger = get_logger("MemoryMap")
 
@@ -25,15 +25,15 @@ def get_default_map_path() -> Path:
 
 # ── Cached Map State ─────────────────────────────────────────────────────────
 
-_CACHED_MAP_DATA: Optional[Dict[str, Any]] = None
+_CACHED_MAP_DATA: dict[str, Any] | None = None
 _CACHED_MAP_MTIME: float = 0.0
 _MAP_LOCK = threading.Lock()
 
 
 def load_memory_map(
-    map_path: Optional[Union[str, Path]] = None,
+    map_path: str | Path | None = None,
     reload: bool = False,
-) -> Dict[str, Any]:
+) -> dict[str, Any]:
     """Loads and caches routing section mappings from memory.map.
 
     Automatically re-reads the file if it has been modified on disk.
@@ -123,8 +123,8 @@ def load_memory_map(
 
 
 def get_user_section_map(
-    map_path: Optional[Union[str, Path]] = None,
-) -> Tuple[Dict[str, str], str]:
+    map_path: str | Path | None = None,
+) -> tuple[dict[str, str], str]:
     """Returns (user_section_map, default_user_section) loaded from memory.map."""
     data = load_memory_map(map_path)
     return (
@@ -134,8 +134,8 @@ def get_user_section_map(
 
 
 def get_system_section_map(
-    map_path: Optional[Union[str, Path]] = None,
-) -> Tuple[Dict[str, Tuple[str, str]], Tuple[str, str]]:
+    map_path: str | Path | None = None,
+) -> tuple[dict[str, tuple[str, str]], tuple[str, str]]:
     """Returns (system_section_map, default_system_section) loaded from memory.map."""
     data = load_memory_map(map_path)
     return (

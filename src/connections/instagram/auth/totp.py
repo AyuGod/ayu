@@ -12,12 +12,11 @@ import hmac
 import re
 import struct
 import time
-from typing import Optional
 
 from ..config import ig_log
 
 
-def generate_totp_code(secret: str) -> Optional[str]:
+def generate_totp_code(secret: str) -> str | None:
     """Generates a standard 6-digit TOTP code from an authenticator secret (RFC 6238)."""
     try:
         cleaned = re.sub(r"[^A-Z2-7]", "", str(secret).upper())

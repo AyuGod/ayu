@@ -28,7 +28,6 @@ import argparse
 import sys
 import time
 from pathlib import Path
-from typing import List, Optional, Union
 
 import numpy as np
 
@@ -107,10 +106,10 @@ def cmd_enroll(args):
     num_samples = args.samples
     duration = args.duration
 
-    print(f"\n╔══════════════════════════════════════════════════════╗")
+    print("\n╔══════════════════════════════════════════════════════╗")
     print(f"║  A.Y.U Voice Enrollment — ID: '{voice_id}'")
     print(f"║  Recording {num_samples} utterances of {duration:.1f}s each")
-    print(f"╚══════════════════════════════════════════════════════╝\n")
+    print("╚══════════════════════════════════════════════════════╝\n")
 
     # Check if voice_id already exists
     existing = pipeline.speaker_verifier.list_voices()
@@ -135,7 +134,7 @@ def cmd_enroll(args):
         "Quiet/casual:     'Show me the logs' (softer voice)",
     ]
 
-    clips: List[np.ndarray] = []
+    clips: list[np.ndarray] = []
     for i in range(num_samples):
         prompt = suggested_prompts[i] if i < len(suggested_prompts) else f"Say anything natural ({i+1}/{num_samples})"
         print(f"\n  [{i+1}/{num_samples}] {prompt}")
@@ -146,7 +145,7 @@ def cmd_enroll(args):
             time.sleep(0.5)
 
     print(f"\n  Enrolling {len(clips)} samples for '{voice_id}'...")
-    samples_input: List[Union[np.ndarray, bytes]] = list(clips)  # type-safe copy
+    samples_input: list[np.ndarray | bytes] = list(clips)  # type-safe copy
     success = pipeline.enroll_user_voice(samples_input, voice_id=voice_id)
 
     if success:
@@ -158,7 +157,7 @@ def cmd_enroll(args):
             print(f"     Stored at: {info['profile_path']}")
 
         # Verification self-test
-        print(f"\n  Running self-verification test...")
+        print("\n  Running self-verification test...")
         test_clip = _record_utterance(duration=2.0, countdown=False)
         is_match, similarity, matched_id = pipeline.speaker_verifier.verify_speaker(test_clip)
         if is_match:
@@ -179,7 +178,7 @@ def cmd_list(args):
 
     if not voices:
         print("  (none)")
-        print(f"\n  Enroll a voice with:  python -m src.speech.filters.enroll_cli enroll --id <name>")
+        print("\n  Enroll a voice with:  python -m src.speech.filters.enroll_cli enroll --id <name>")
         return
 
     for vid in voices:
@@ -214,14 +213,14 @@ def cmd_test(args):
     target_vid = matched_id or details.get("best_candidate_voice_id")
     v_th = pipeline.speaker_verifier.get_voice_threshold(target_vid)
 
-    print(f"\n  ┌─────────────────────────────────────┐")
+    print("\n  ┌─────────────────────────────────────┐")
     if is_match:
         print(f"  │  ✅ MATCH: '{matched_id}'")
     else:
-        print(f"  │  ❌ NO MATCH (unknown speaker)")
+        print("  │  ❌ NO MATCH (unknown speaker)")
     print(f"  │  Similarity: {similarity:.3f}")
     print(f"  │  Threshold:  {v_th:.3f}")
-    print(f"  └─────────────────────────────────────┘")
+    print("  └─────────────────────────────────────┘")
 
 
 def cmd_remove(args):
@@ -270,7 +269,7 @@ def cmd_calibrate(args):
     pipeline = _get_pipeline()
     metrics = pipeline.get_metrics()
 
-    print(f"\n  Calibration Metrics:")
+    print("\n  Calibration Metrics:")
     print(f"  {'─' * 40}")
     for key, value in metrics.items():
         print(f"  {key:<25} {value}")

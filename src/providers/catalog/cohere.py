@@ -7,10 +7,9 @@ Supports command-r-plus and command-r models with automatic schema translation.
 
 from __future__ import annotations
 
-import json
 import logging
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from providers.base import (
     BaseLLMProvider,
@@ -27,12 +26,12 @@ class CohereProvider(BaseLLMProvider):
 
     name: str = "cohere"
     api_key_env_var: str = "COHERE_API_KEY"
-    default_models: List[str] = [
+    default_models: list[str] = [
         "command-r-plus-08-2024",
         "command-r-08-2024",
         "command-r",
     ]
-    escalation_models: List[str] = [
+    escalation_models: list[str] = [
         "command-r-plus-08-2024",
     ]
 
@@ -83,9 +82,9 @@ class CohereProvider(BaseLLMProvider):
 
     async def complete(
         self,
-        messages: List[Dict[str, Any]],
-        tools: Optional[List[Dict[str, Any]]] = None,
-        model: Optional[str] = None,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+        model: str | None = None,
         max_tokens: int = 1000,
         temperature: float = 0.2,
         **kwargs: Any,
@@ -128,7 +127,7 @@ class CohereProvider(BaseLLMProvider):
                         },
                     })
 
-        payload: Dict[str, Any] = {
+        payload: dict[str, Any] = {
             "model": target_model,
             "messages": cohere_messages,
             "temperature": temperature,
@@ -162,7 +161,7 @@ class CohereProvider(BaseLLMProvider):
             if item.get("type") == "text":
                 text_content += item.get("text", "")
 
-        tool_calls: List[NormalizedToolCall] = []
+        tool_calls: list[NormalizedToolCall] = []
         for tc in msg.get("tool_calls", []):
             fn = tc.get("function", {})
             tool_calls.append(

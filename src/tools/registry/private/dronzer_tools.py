@@ -17,7 +17,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-from typing import Any, Dict, List, Optional, Set
+from typing import Any
 
 from routers.dronzer import get_dronzer_router
 
@@ -25,7 +25,7 @@ logger = logging.getLogger("AYU.Tools.Private.Dronzer")
 
 # ── Canonical Tool Schemas ────────────────────────────────────────────────────
 
-DRONZER_TOOL_DEFINITIONS: List[Dict[str, Any]] = [
+DRONZER_TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
         "name": "dronzer_execute",
         "description": (
@@ -197,7 +197,7 @@ DRONZER_TOOL_DEFINITIONS: List[Dict[str, Any]] = [
     },
 ]
 
-DRONZER_TOOL_NAMES: Set[str] = {t["name"] for t in DRONZER_TOOL_DEFINITIONS}
+DRONZER_TOOL_NAMES: set[str] = {t["name"] for t in DRONZER_TOOL_DEFINITIONS}
 
 # Aliases for the private plugin auto-discovery protocol
 TOOL_DEFINITIONS = DRONZER_TOOL_DEFINITIONS
@@ -208,9 +208,9 @@ TOOL_NAMES = DRONZER_TOOL_NAMES
 
 async def execute_dronzer_tool(
     tool_name: str,
-    args: Dict[str, Any],
-    context: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    args: dict[str, Any],
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """
     Executes a Dronzer tool request and formats structured results for LLMs.
     Provides automatic multimodal frame delivery to Gemini Live's vision engine.

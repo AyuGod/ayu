@@ -9,7 +9,6 @@ job-completion notices via `core/config.py` paths.
 from __future__ import annotations
 
 import time
-from typing import List, Optional
 
 import psutil
 
@@ -37,7 +36,7 @@ class SystemRuntimeSignals:
         self._last_ram_alert: float = 0.0
         self._last_ram_crit_alert: float = 0.0
         self._last_bat_alert: float = 0.0
-        self._manual_queue: List[ProactiveEvent] = []
+        self._manual_queue: list[ProactiveEvent] = []
         global _ACTIVE_RUNTIME_SIGNALS
         _ACTIVE_RUNTIME_SIGNALS = self
         try:
@@ -83,7 +82,7 @@ class SystemRuntimeSignals:
             )
         )
 
-    def poll(self, sit: SituationSnapshot, now: Optional[float] = None) -> List[ProactiveEvent]:
+    def poll(self, sit: SituationSnapshot, now: float | None = None) -> list[ProactiveEvent]:
         curr = time.time() if now is None else now
         events = list(self._manual_queue)
         self._manual_queue.clear()
@@ -166,10 +165,10 @@ class SystemRuntimeSignals:
         return events
 
 
-_ACTIVE_RUNTIME_SIGNALS: Optional["SystemRuntimeSignals"] = None
+_ACTIVE_RUNTIME_SIGNALS: SystemRuntimeSignals | None = None
 
 
-def get_active_runtime_signals() -> Optional["SystemRuntimeSignals"]:
+def get_active_runtime_signals() -> SystemRuntimeSignals | None:
     return _ACTIVE_RUNTIME_SIGNALS
 
 
@@ -180,7 +179,7 @@ def emit_job_completion_signal(job_name: str, summary: str, *, success: bool = T
     return False
 
 
-def emit_security_alert_signal(tool_name: str, reason: str, *, tainted: bool = False) -> bool:
+def emit_security_alert_signal(tool_name: str, reason: str, tainted: bool = False) -> bool:
     if _ACTIVE_RUNTIME_SIGNALS is not None:
         _ACTIVE_RUNTIME_SIGNALS.emit_security_alert(tool_name, reason, tainted=tainted)
         return True

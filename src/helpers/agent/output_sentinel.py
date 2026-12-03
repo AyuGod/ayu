@@ -15,7 +15,6 @@ import math
 import re
 from collections import Counter
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
 
 MIN_ECHO_CHECK_CHARS = 400
 _ECHO_WINDOW_CHARS = 60
@@ -32,7 +31,7 @@ _OPEN_THOUGHT_RE = re.compile(
 )
 
 
-def extract_visible_reply(text: str) -> Tuple[str, bool]:
+def extract_visible_reply(text: str) -> tuple[str, bool]:
     """Return `(visible_text, had_thought_markup)` with reasoning blocks stripped."""
     if not text:
         return "", False
@@ -67,7 +66,7 @@ def detect_echo_loop(text: str) -> bool:
 
     window = _ECHO_WINDOW_CHARS
     needed = max(_MIN_ECHO_REPEATS, math.ceil(n * _ECHO_COVERAGE_RATIO / window))
-    counts: Dict[str, int] = {}
+    counts: dict[str, int] = {}
     for i in range(n - window + 1):
         key = text[i : i + window]
         c = counts.get(key, 0) + 1
@@ -86,7 +85,7 @@ class BlankAttemptRecord:
     zero_output: bool
 
     @property
-    def signature(self) -> Tuple[str, str, str]:
+    def signature(self) -> tuple[str, str, str]:
         return (self.model, self.provider, self.finish_reason)
 
 
@@ -96,7 +95,7 @@ class BlankReplyMonitor:
     def __init__(self, max_retries: int = 2) -> None:
         self.max_retries = max(1, int(max_retries))
         self.consecutive_blanks: int = 0
-        self.history: List[BlankAttemptRecord] = []
+        self.history: list[BlankAttemptRecord] = []
 
     def reset(self) -> None:
         self.consecutive_blanks = 0
@@ -108,7 +107,7 @@ class BlankReplyMonitor:
         model: str = "",
         provider: str = "",
         finish_reason: str = "stop",
-        usage_tokens: Optional[Dict[str, int]] = None,
+        usage_tokens: dict[str, int] | None = None,
     ) -> str:
         """Return `"nudge"` if retry is allowed, or `"abort"` on deterministic/exhausted blanks."""
         usage_present = isinstance(usage_tokens, dict) and bool(usage_tokens)
@@ -146,7 +145,7 @@ class LengthCutoffMonitor:
     def __init__(self, max_continuations: int = 3) -> None:
         self.max_continuations = max(1, int(max_continuations))
         self.continuations_used: int = 0
-        self.segments: List[str] = []
+        self.segments: list[str] = []
 
     def reset(self) -> None:
         self.continuations_used = 0
@@ -212,7 +211,7 @@ class StreamThoughtFilter:
         if not delta:
             return ""
         self._buf += delta
-        out: List[str] = []
+        out: list[str] = []
 
         while self._buf:
             low = self._buf.lower()

@@ -24,9 +24,10 @@ import threading
 import time
 import uuid
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Deque, Dict, List, Optional
+from typing import Any
 
 from core.config import AYU_DIR, PROJECT_ROOT
 from tools.registry.runtime_utils import build_shell_command, redact_secrets
@@ -58,26 +59,26 @@ class BackgroundProcessSession:
     cwd: str
     owner_task_id: str = "default"
     session_key: str = ""
-    pid: Optional[int] = None
-    process: Optional[subprocess.Popen[bytes]] = None
+    pid: int | None = None
+    process: subprocess.Popen[bytes] | None = None
     started_at: float = 0.0
     exited: bool = False
-    exit_code: Optional[int] = None
+    exit_code: int | None = None
     completion_reason: str = "running"  # running | exited | killed | failed_start
     output_buffer: str = ""
     poll_cursor: int = 0
     dropped_chars: int = 0
     notify_on_complete: bool = False
-    watch_patterns: List[str] = field(default_factory=list)
+    watch_patterns: list[str] = field(default_factory=list)
     handoff_note: str = ""
-    _compiled_watches: List[re.Pattern[str]] = field(default_factory=list, repr=False)
+    _compiled_watches: list[re.Pattern[str]] = field(default_factory=list, repr=False)
     _watch_hits: int = field(default=0, repr=False)
     _watch_suppressed: int = field(default=0, repr=False)
     _watch_disabled: bool = field(default=False, repr=False)
     _watch_cooldown_until: float = field(default=0.0, repr=False)
     _watch_consecutive_strikes: int = field(default=0, repr=False)
     _completion_event: threading.Event = field(default_factory=threading.Event, repr=False)
-    _event_callback: Optional[Callable[[Dict[str, Any]], None]] = field(default=None, repr=False)
+    _event_callback: Callable[[dict[str, Any]], None] | None = field(default=None, repr=False)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def append_output(self, text: str) -> None:
@@ -96,9 +97,9 @@ class BackgroundProcessRegistry:
     """Singleton thread-safe registry managing background shell processes."""
 
     def __init__(self) -> None:
-        self._sessions: Dict[str, BackgroundProcessSession] = {}
+        self._sessions: dict[str, BackgroundProcessSession] = {}
         self._lock = threading.Lock()
-        self._global_watch_timestamps: Deque[float] = deque()
+        self._global_watch_timestamps: deque[float] = deque()
         self._global_cooldown_until: float = 0.0
 
     def _evict_if_needed(self) -> None:
@@ -144,7 +145,7 @@ class BackgroundProcessRegistry:
         except Exception as exc:
             logger.debug("[BgProcess] Checkpoint write skipped: %s", exc)
 
-    def _resolve_session(self, session_id: str) -> Optional[BackgroundProcessSession]:
+    def _resolve_session(self, session_id: str) -> BackgroundProcessSession | None:
         clean = (session_id or "").strip()
         if not clean:
             return None
@@ -253,7 +254,9 @@ class BackgroundProcessRegistry:
                     pass
             self._persist_checkpoint()
             try:
-                from brain.awareness.proactive.system.runtime_signals import emit_job_completion_signal
+                from brain.awareness.proactive.system.runtime_signals import (
+                    emit_job_completion_signal,
+                )
                 _cmd_preview = redact_secrets(sess.command)[:80]
                 _ok = (sess.exit_code == 0 and sess.completion_reason == "exited")
                 emit_job_completion_signal(
@@ -282,19 +285,19 @@ class BackgroundProcessRegistry:
         self,
         command: str,
         *,
-        cwd: Optional[str] = None,
+        cwd: str | None = None,
         owner_task_id: str = "default",
         session_key: str = "",
-        watch_patterns: Optional[List[str]] = None,
+        watch_patterns: list[str] | None = None,
         notify_on_complete: bool = False,
-        event_callback: Optional[Callable[[Dict[str, Any]], None]] = None,
-    ) -> Dict[str, Any]:
+        event_callback: Callable[[dict[str, Any]], None] | None = None,
+    ) -> dict[str, Any]:
         """Start *command* asynchronously in the background and return immediately with ``session_id``."""
         self._evict_if_needed()
         target_cwd = str(Path(cwd or PROJECT_ROOT).resolve())
         session_id = f"proc_{uuid.uuid4().hex[:12]}"
 
-        compiled: List[re.Pattern[str]] = []
+        compiled: list[re.Pattern[str]] = []
         raw_watches = [p for p in (watch_patterns or []) if p.strip()]
         for pat in raw_watches[:10]:
             try:
@@ -367,7 +370,7 @@ class BackgroundProcessRegistry:
             ),
         }
 
-    def list_sessions(self, owner_task_id: Optional[str] = None) -> Dict[str, Any]:
+    def list_sessions(self, owner_task_id: str | None = None) -> dict[str, Any]:
         with self._lock:
             sessions = list(self._sessions.values())
         items = []
@@ -387,7 +390,7 @@ class BackgroundProcessRegistry:
                 })
         return {"success": True, "processes": items, "output": json.dumps({"processes": items}, ensure_ascii=False)}
 
-    def poll(self, session_id: str) -> Dict[str, Any]:
+    def poll(self, session_id: str) -> dict[str, Any]:
         sess = self._resolve_session(session_id)
         if sess is None:
             return {"success": False, "error": f"Unknown background session '{session_id}'.", "output": f"Session '{session_id}' not found."}
@@ -404,7 +407,7 @@ class BackgroundProcessRegistry:
                 "output": new_out or f"[no new output; status={sess.completion_reason}]",
             }
 
-    def read_log(self, session_id: str, offset: Optional[int] = None, limit: int = 200) -> Dict[str, Any]:
+    def read_log(self, session_id: str, offset: int | None = None, limit: int = 200) -> dict[str, Any]:
         sess = self._resolve_session(session_id)
         if sess is None:
             return {"success": False, "error": f"Unknown background session '{session_id}'.", "output": f"Session '{session_id}' not found."}
@@ -428,7 +431,7 @@ class BackgroundProcessRegistry:
                 "output": "\n".join(slice_lines) if slice_lines else "[log buffer is empty]",
             }
 
-    def wait(self, session_id: str, timeout: Optional[float] = 30.0) -> Dict[str, Any]:
+    def wait(self, session_id: str, timeout: float | None = 30.0) -> dict[str, Any]:
         sess = self._resolve_session(session_id)
         if sess is None:
             return {"success": False, "error": f"Unknown background session '{session_id}'.", "output": f"Session '{session_id}' not found."}
@@ -449,7 +452,7 @@ class BackgroundProcessRegistry:
                 "output": new_out or f"[wait ended; completed={finished}, status={sess.completion_reason}]",
             }
 
-    def kill_process(self, session_id: str) -> Dict[str, Any]:
+    def kill_process(self, session_id: str) -> dict[str, Any]:
         sess = self._resolve_session(session_id)
         if sess is None:
             return {"success": False, "error": f"Unknown background session '{session_id}'.", "output": f"Session '{session_id}' not found."}
@@ -481,7 +484,7 @@ class BackgroundProcessRegistry:
             "output": f"Process '{sess.id}' (PID {sess.pid}) terminated.",
         }
 
-    def write_stdin(self, session_id: str, data: str, *, submit: bool = False) -> Dict[str, Any]:
+    def write_stdin(self, session_id: str, data: str, *, submit: bool = False) -> dict[str, Any]:
         sess = self._resolve_session(session_id)
         if sess is None:
             return {"success": False, "error": f"Unknown background session '{session_id}'.", "output": f"Session '{session_id}' not found."}
@@ -496,7 +499,7 @@ class BackgroundProcessRegistry:
         except Exception as exc:
             return {"success": False, "error": str(exc), "output": f"Failed writing stdin: {exc}"}
 
-    def close_stdin(self, session_id: str) -> Dict[str, Any]:
+    def close_stdin(self, session_id: str) -> dict[str, Any]:
         sess = self._resolve_session(session_id)
         if sess is None:
             return {"success": False, "error": f"Unknown background session '{session_id}'.", "output": f"Session '{session_id}' not found."}
@@ -508,7 +511,7 @@ class BackgroundProcessRegistry:
                 pass
         return {"success": True, "session_id": sess.id, "output": f"Closed stdin on '{sess.id}'."}
 
-    def handoff_process(self, session_id: str, to_owner: str, note: str = "") -> Dict[str, Any]:
+    def handoff_process(self, session_id: str, to_owner: str, note: str = "") -> dict[str, Any]:
         sess = self._resolve_session(session_id)
         if sess is None:
             return {"success": False, "error": f"Unknown background session '{session_id}'.", "output": f"Session '{session_id}' not found."}
@@ -533,7 +536,7 @@ class BackgroundProcessRegistry:
                 pass
 
 
-_BG_REGISTRY: Optional[BackgroundProcessRegistry] = None
+_BG_REGISTRY: BackgroundProcessRegistry | None = None
 _BG_LOCK = threading.Lock()
 
 
@@ -547,9 +550,9 @@ def get_bg_process_registry() -> BackgroundProcessRegistry:
 
 
 def execute_manage_process(
-    args: Dict[str, Any],
-    context: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    args: dict[str, Any],
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Unified dispatcher handler for ``manage_process``."""
     ctx = context or {}
     reg = get_bg_process_registry()

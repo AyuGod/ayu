@@ -16,10 +16,9 @@ import logging
 import os
 import time
 from dataclasses import dataclass, field
-from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
-from core.config import ENV_FILE, PROJECT_ROOT as _WORKSPACE_ROOT
+from core.config import ENV_FILE
 
 logger = logging.getLogger("AYU.Providers.Base")
 
@@ -66,13 +65,13 @@ class NormalizedToolCall:
 @dataclass
 class NormalizedLLMResponse:
     """Uniform model response object consumed by ReAct agents and companions."""
-    content: Optional[str]
-    tool_calls: List[NormalizedToolCall] = field(default_factory=list)
+    content: str | None
+    tool_calls: list[NormalizedToolCall] = field(default_factory=list)
     provider_name: str = ""
     model_name: str = ""
     finish_reason: str = "stop"
     latency_ms: float = 0.0
-    usage_tokens: Optional[Dict[str, int]] = None
+    usage_tokens: dict[str, int] | None = None
 
     @property
     def has_tool_calls(self) -> bool:
@@ -84,10 +83,10 @@ class ProviderHealth:
     """Diagnostic health status for an LLM provider."""
     provider_name: str
     is_healthy: bool
-    status_code: Optional[int] = None
+    status_code: int | None = None
     latency_ms: float = 0.0
     message: str = "OK"
-    available_models: List[str] = field(default_factory=list)
+    available_models: list[str] = field(default_factory=list)
 
 
 class BaseLLMProvider(abc.ABC):
@@ -95,8 +94,8 @@ class BaseLLMProvider(abc.ABC):
 
     name: str
     api_key_env_var: str
-    default_models: List[str]
-    escalation_models: List[str]
+    default_models: list[str]
+    escalation_models: list[str]
 
     def __init__(self) -> None:
         if not hasattr(self, "name"):
@@ -128,9 +127,9 @@ class BaseLLMProvider(abc.ABC):
     @abc.abstractmethod
     async def complete(
         self,
-        messages: List[Dict[str, Any]],
-        tools: Optional[List[Dict[str, Any]]] = None,
-        model: Optional[str] = None,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+        model: str | None = None,
         max_tokens: int = 1000,
         temperature: float = 0.2,
         **kwargs: Any,
@@ -150,9 +149,9 @@ class OpenAICompatibleProvider(BaseLLMProvider):
         name: str,
         base_url: str,
         api_key_env_var: str,
-        default_models: List[str],
-        escalation_models: Optional[List[str]] = None,
-        default_headers: Optional[Dict[str, str]] = None,
+        default_models: list[str],
+        escalation_models: list[str] | None = None,
+        default_headers: dict[str, str] | None = None,
     ) -> None:
         self.name = name
         self.base_url = base_url.rstrip("/")
@@ -215,9 +214,9 @@ class OpenAICompatibleProvider(BaseLLMProvider):
 
     async def complete(
         self,
-        messages: List[Dict[str, Any]],
-        tools: Optional[List[Dict[str, Any]]] = None,
-        model: Optional[str] = None,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+        model: str | None = None,
         max_tokens: int = 1000,
         temperature: float = 0.2,
         **kwargs: Any,
@@ -226,7 +225,7 @@ class OpenAICompatibleProvider(BaseLLMProvider):
         client = self._get_async_client()
         selected_model = model or (self.default_models[0] if self.default_models else "gpt-4o")
 
-        req_kwargs: Dict[str, Any] = {
+        req_kwargs: dict[str, Any] = {
             "model": selected_model,
             "messages": messages,
             "temperature": temperature,
@@ -261,7 +260,7 @@ class OpenAICompatibleProvider(BaseLLMProvider):
         msg = choice.message
         content = getattr(msg, "content", None)
 
-        tool_calls: List[NormalizedToolCall] = []
+        tool_calls: list[NormalizedToolCall] = []
         raw_tc = getattr(msg, "tool_calls", None) or []
         for tc in raw_tc:
             fn = tc.function

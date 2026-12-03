@@ -20,26 +20,27 @@ import shutil
 import subprocess
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+from typing import Any
 
-from core.config import APP_MAP_FILE, PROJECT_ROOT
+from core.config import APP_MAP_FILE
 
 logger = logging.getLogger("AYU.Actions.System.OpenApp")
 
 _SYSTEM = platform.system()
 
-_CACHED_ALIASES: Optional[Dict[str, Dict[str, str]]] = None
+_CACHED_ALIASES: dict[str, dict[str, str]] | None = None
 _CACHED_MTIME: float = 0.0
 _ALIAS_LOCK = threading.Lock()
 
 # Idempotency / Debounce cache to prevent duplicate multi-trigger process spawning
 _DEBOUNCE_WINDOW_SECONDS: float = 4.0
-_RECENT_LAUNCHES: Dict[str, float] = {}
+_RECENT_LAUNCHES: dict[str, float] = {}
 _DEBOUNCE_LOCK = threading.Lock()
 
 # Fallback minimal dictionary in case app.map is inaccessible
-_DEFAULT_FALLBACK_ALIASES: Dict[str, Dict[str, str]] = {
+_DEFAULT_FALLBACK_ALIASES: dict[str, dict[str, str]] = {
     "chrome": {"Windows": "chrome", "Darwin": "Google Chrome", "Linux": "google-chrome"},
     "vscode": {"Windows": "code", "Darwin": "Visual Studio Code", "Linux": "code"},
     "code": {"Windows": "code", "Darwin": "Visual Studio Code", "Linux": "code"},
@@ -60,7 +61,7 @@ def get_app_map_path() -> Path:
     return APP_MAP_FILE
 
 
-def load_launch_aliases(reload: bool = False) -> Dict[str, Dict[str, str]]:
+def load_launch_aliases(reload: bool = False) -> dict[str, dict[str, str]]:
     """
     Load and hot-reload application launch aliases from app.map.
     Auto-detects disk modifications via mtime.
@@ -94,7 +95,7 @@ def load_launch_aliases(reload: bool = False) -> Dict[str, Dict[str, str]]:
         return _CACHED_ALIASES
 
 
-def normalize_app_name(raw: str, system: Optional[str] = None) -> str:
+def normalize_app_name(raw: str, system: str | None = None) -> str:
     """
     Normalize human or conversational app names (e.g. 'google chrome', 'terminal')
     to the target OS executable/command using app.map.
@@ -237,7 +238,7 @@ def _launch_linux(app_name: str) -> bool:
     return False
 
 
-_OS_LAUNCHERS: Dict[str, Callable[[str], bool]] = {
+_OS_LAUNCHERS: dict[str, Callable[[str], bool]] = {
     "Windows": _launch_windows,
     "Darwin": _launch_macos,
     "Linux": _launch_linux,
@@ -248,7 +249,7 @@ _OS_LAUNCHERS: Dict[str, Callable[[str], bool]] = {
 # 3. Process Verification
 # ---------------------------------------------------------------------------
 
-def verify_app_running(app_name: str) -> Tuple[bool, str]:
+def verify_app_running(app_name: str) -> tuple[bool, str]:
     """
     Verify if the requested application is running in the OS process table.
     """
@@ -280,8 +281,8 @@ def verify_app_running(app_name: str) -> Tuple[bool, str]:
 # ---------------------------------------------------------------------------
 
 def open_app(
-    parameters: Optional[Union[Dict[str, Any], str]] = None,
-    app_name: Optional[str] = None,
+    parameters: dict[str, Any] | str | None = None,
+    app_name: str | None = None,
     target: str = "auto",
     **kwargs: Any,
 ) -> str:

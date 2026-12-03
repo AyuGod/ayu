@@ -12,31 +12,34 @@ Provides:
 from brain.cognitive.learning.bandit import (
     BanditDecision,
     ContextualLinUCBBandit,
-    ThompsonActionBandit,
     DelayArm,
+    ThompsonActionBandit,
 )
 from brain.cognitive.learning.db_flusher import AsyncBatchDatabaseFlusher
 from brain.cognitive.learning.dual_ascent import (
-    DualController,
     DualAscentCalibrator,
+    DualController,
     FeedbackObservation,
 )
-from brain.cognitive.learning.propensity_log import PropensityLogger, PropensityRecord
-from brain.cognitive.learning.shadow_mode import ShadowEvaluationHarness, ShadowDecision
 from brain.cognitive.learning.feedback_router import (
+    FeatureSnapshot,
     Labels,
+    SplitHeadLearner,
+    delivery_propensity,
+    net_value_lcb,
+    required_n,
     route_feedback,
     route_feedback_labels,
-    delivery_propensity,
     select_uplift_cards,
     uplift_labels,
-    FeatureSnapshot,
-    SplitHeadLearner,
-    required_n,
-    net_value_lcb,
     wilson_upper,
 )
-from brain.cognitive.learning.uplift_review import select_daily_uplift_review_cards, UpliftReviewCard
+from brain.cognitive.learning.propensity_log import PropensityLogger, PropensityRecord
+from brain.cognitive.learning.shadow_mode import ShadowDecision, ShadowEvaluationHarness
+from brain.cognitive.learning.uplift_review import (
+    UpliftReviewCard,
+    select_daily_uplift_review_cards,
+)
 
 __all__ = [
     "BanditDecision",

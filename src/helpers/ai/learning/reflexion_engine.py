@@ -20,8 +20,9 @@ import enum
 import json
 import logging
 import re
-from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
 
 from helpers.ai.learning.mistake_vault import MistakeVault
 
@@ -41,7 +42,7 @@ class FeedbackDetectionResult:
     confidence: float
     method: DetectionMethod
     reason: str
-    extracted_target: Optional[str] = None
+    extracted_target: str | None = None
 
 
 @dataclass
@@ -55,20 +56,20 @@ class PostMortemSummary:
 
 # ── Tier 3: Deterministic Semantic Pattern Fallback ───────────────────────────
 
-SEMANTIC_CORRECTIVE_PATTERNS: List[re.Pattern] = [
+SEMANTIC_CORRECTIVE_PATTERNS: list[re.Pattern] = [
     # Category 1: Explicit Error / Mistake / Fault declaration
     re.compile(r"\b(galti|galat|mistake|wrong|incorrect|false|bug|blunder|fault|error|erroneous)\b", re.IGNORECASE),
-    
+
     # Category 2: Intent Divergence / "I meant / I asked for / Not this"
     re.compile(r"\b(meant|wanted|asked\s+for|meant\s+to\s+say|instead\s+of|rather\s+than)\b", re.IGNORECASE),
     re.compile(r"\b(chahta\s+tha|bol\s+raha\s+tha|kehna\s+tha|ye\s+nahi|woh\s+nahi|nahi\s+ye|wahan\s+nahi|yahan\s+nahi|nahi\s+milna\s+tha|nahi\s+tha)\b", re.IGNORECASE),
-    
+
     # Category 3: Target / Path / Identity Queries
     re.compile(r"\b(kahan\s+(dhundh|dekh)|where\s+(are\s+you\s+)?(looking|searching)|which\s+(path|folder|dir|directory)|sahi\s+naam|actual\s+(name|repo|project|folder|dir|path)|real\s+(name|repo|project|folder)|full\s+name)\b", re.IGNORECASE),
-    
+
     # Category 4: Directive Re-examination / Friction Indicators
     re.compile(r"\b(fir\s+se|wapas|dobara|re-?check|check\s+again|try\s+again|achhe\s+se\s+check|properly|(me|mein)\s+(dekho|dhoondho|check\s+karo))\b", re.IGNORECASE),
-    
+
     # Category 5: Failure / Ineffective Action
     re.compile(r"\b(did\s+not\s+work|not\s+working|failed|nahi\s+mila|mil\s+nahi\s+raha|couldn't\s+find)\b", re.IGNORECASE),
 ]
@@ -76,10 +77,10 @@ SEMANTIC_CORRECTIVE_PATTERNS: List[re.Pattern] = [
 
 # ── Smart Neural Classifier Adapter ───────────────────────────────────────────
 
-SmartClassifierFn = Callable[[str, Dict[str, Any]], Optional[Dict[str, Any]]]
+SmartClassifierFn = Callable[[str, dict[str, Any]], dict[str, Any] | None]
 
 
-def _default_smart_classifier(text: str, context: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def _default_smart_classifier(text: str, context: dict[str, Any]) -> dict[str, Any] | None:
     """Default lightweight LLM invocation using the project's FAST speech/gemini gateway."""
     try:
         from speech.gemini import create_gemini_client
@@ -117,13 +118,13 @@ class ReflexionEngine:
 
     def __init__(
         self,
-        vault: Optional[MistakeVault] = None,
-        smart_classifier: Optional[SmartClassifierFn] = None,
-        custom_patterns: Optional[List[re.Pattern]] = None,
+        vault: MistakeVault | None = None,
+        smart_classifier: SmartClassifierFn | None = None,
+        custom_patterns: list[re.Pattern] | None = None,
     ):
         self.vault = vault or MistakeVault()
         self.smart_classifier = smart_classifier
-        self._target_attempt_history: Dict[str, int] = {}
+        self._target_attempt_history: dict[str, int] = {}
         self._patterns = list(SEMANTIC_CORRECTIVE_PATTERNS)
         if custom_patterns:
             self._patterns.extend(custom_patterns)
@@ -164,7 +165,7 @@ class ReflexionEngine:
         self,
         text: str,
         prior_action_failed: bool = False,
-        context: Optional[Dict[str, Any]] = None,
+        context: dict[str, Any] | None = None,
         allow_neural: bool = True,
     ) -> FeedbackDetectionResult:
         if not text:
@@ -252,7 +253,7 @@ class ReflexionEngine:
         self,
         text: str,
         prior_action_failed: bool = False,
-        context: Optional[Dict[str, Any]] = None,
+        context: dict[str, Any] | None = None,
     ) -> bool:
         """Compatibility boolean method for pipelines."""
         return self.detect_feedback(

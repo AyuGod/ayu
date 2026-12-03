@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any
 
 from tools.registry.registry import registry
 
 
-def _handle_clarify(args: Dict[str, Any], context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def _handle_clarify(args: dict[str, Any], context: dict[str, Any] | None = None) -> dict[str, Any]:
     from helpers.agent.tools.file_workspace import execute_clarify
     return execute_clarify(args, context=context or {})
 
 
-_CLARIFY_SCHEMA: Dict[str, Any] = {
+_CLARIFY_SCHEMA: dict[str, Any] = {
     "name": "clarify",
     "description": (
         "Ask the user/operator a concise, structured clarifying question when an intent, target path/app, "

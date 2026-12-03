@@ -14,7 +14,6 @@ from __future__ import annotations
 import enum
 import logging
 import time
-from typing import Dict, Optional
 
 logger = logging.getLogger("AYU.Providers.CircuitBreaker")
 
@@ -39,13 +38,13 @@ class CircuitBreaker:
         self.max_transient_failures = max_consecutive_transient_failures
 
         # State mapping: provider_name -> ProviderState
-        self._states: Dict[str, ProviderState] = {}
+        self._states: dict[str, ProviderState] = {}
         # Cooldown deadlines: provider_name -> timestamp
-        self._cooldown_until: Dict[str, float] = {}
+        self._cooldown_until: dict[str, float] = {}
         # Consecutive failure counters
-        self._consecutive_errors: Dict[str, int] = {}
+        self._consecutive_errors: dict[str, int] = {}
         # Reasons for disability
-        self._trip_reasons: Dict[str, str] = {}
+        self._trip_reasons: dict[str, str] = {}
 
     def is_available(self, provider_name: str) -> bool:
         """Instant in-memory check to see if a provider is eligible for requests."""
@@ -84,7 +83,7 @@ class CircuitBreaker:
         self,
         provider_name: str,
         error: Exception | str,
-        status_code: Optional[int] = None,
+        status_code: int | None = None,
     ) -> ProviderState:
         """
         Analyzes the failure and transitions the provider into COOLDOWN or DISABLED_PERMANENT.
@@ -139,7 +138,7 @@ class CircuitBreaker:
 
         return self._states.get(clean, ProviderState.ACTIVE)
 
-    def reset(self, provider_name: Optional[str] = None) -> None:
+    def reset(self, provider_name: str | None = None) -> None:
         """Resets breaker state for a specific provider or all providers."""
         if provider_name:
             clean = provider_name.lower().strip()
@@ -154,7 +153,7 @@ class CircuitBreaker:
             self._trip_reasons.clear()
 
 
-_GLOBAL_CIRCUIT_BREAKER: Optional[CircuitBreaker] = None
+_GLOBAL_CIRCUIT_BREAKER: CircuitBreaker | None = None
 
 
 def get_circuit_breaker() -> CircuitBreaker:

@@ -5,14 +5,14 @@ from __future__ import annotations
 import json
 import logging
 import time
-from typing import Any, Dict, Optional
+from typing import Any
 
 from tools.registry.registry import registry
 
 logger = logging.getLogger("AYU.Tools.Memory")
 
 
-def _resolve_memory(ctx: Dict[str, Any]) -> Any:
+def _resolve_memory(ctx: dict[str, Any]) -> Any:
     memory = ctx.get("memory")
     if not memory and ctx.get("session_engine"):
         memory = getattr(ctx["session_engine"], "_memory", None)
@@ -26,9 +26,9 @@ def _resolve_memory(ctx: Dict[str, Any]) -> Any:
 
 
 def execute_save_memory(
-    args: Dict[str, Any],
-    context: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    args: dict[str, Any],
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Stores key-value memory into persistent memory vaults (USER.md / MEMORIES.md)."""
     ctx = context or {}
     target = args.get("target") or args.get("category", "operator")
@@ -89,9 +89,9 @@ def execute_save_memory(
 
 
 def execute_recall_memory(
-    args: Dict[str, Any],
-    context: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    args: dict[str, Any],
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Retrieves relevant facts and preferences matching query across memory vaults."""
     ctx = context or {}
     query = str(args.get("query", "")).strip()
@@ -129,9 +129,9 @@ def execute_recall_memory(
 
 
 def execute_manage_commitment(
-    args: Dict[str, Any],
-    context: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    args: dict[str, Any],
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Updates, reschedules, completes, or lists cognitive commitments."""
     try:
         from core.cognitive_bridge import get_cognitive_bridge

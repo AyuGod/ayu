@@ -18,8 +18,9 @@ import hmac
 import json
 import logging
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Union
+from typing import Any
 
 from brain.cognitive.sensory.coverage import SensorCoverageMonitor
 
@@ -53,17 +54,17 @@ class BridgeValidator:
 
     def __init__(
         self,
-        device_secrets: Dict[str, bytes],
+        device_secrets: dict[str, bytes],
         max_skew_s: float = 120.0,
         max_text: int = 4000,
     ):
         self.secrets = device_secrets
         self.skew = max_skew_s
         self.max_text = max_text
-        self.last_seq: Dict[str, int] = {}
+        self.last_seq: dict[str, int] = {}
 
     @staticmethod
-    def sign(env: Dict[str, Any], secret: bytes) -> str:
+    def sign(env: dict[str, Any], secret: bytes) -> str:
         body = json.dumps(
             {k: v for k, v in env.items() if k != "mac"},
             sort_keys=True,
@@ -72,7 +73,7 @@ class BridgeValidator:
         )
         return hmac.new(secret, body.encode(), hashlib.sha256).hexdigest()
 
-    def validate(self, env: Dict[str, Any], now: float) -> Dict[str, Any]:
+    def validate(self, env: dict[str, Any], now: float) -> dict[str, Any]:
         for k, t in self.FIELDS.items():
             if k not in env or not isinstance(env[k], t) or (t is int and isinstance(env[k], bool)):
                 raise BridgeError(f"bad field {k}")
@@ -99,7 +100,7 @@ class MobileNotificationEnvelope:
     is_group: bool = False
     action_taken: str = "POSTED"        # "POSTED" | "MOBILE_REPLIED" | "MOBILE_DISMISSED"
     timestamp: float = field(default_factory=time.time)
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 class PhoneBridge:
@@ -118,13 +119,13 @@ class PhoneBridge:
 
     def __init__(
         self,
-        coverage_monitor: Optional[SensorCoverageMonitor] = None,
-        validator: Optional[BridgeValidator] = None,
+        coverage_monitor: SensorCoverageMonitor | None = None,
+        validator: BridgeValidator | None = None,
     ):
         self.coverage_monitor = coverage_monitor
         self.validator = validator
-        self._ingress_callbacks: List[Callable[[MobileNotificationEnvelope], None]] = []
-        self._action_callbacks: List[Callable[[MobileNotificationEnvelope], None]] = []
+        self._ingress_callbacks: list[Callable[[MobileNotificationEnvelope], None]] = []
+        self._action_callbacks: list[Callable[[MobileNotificationEnvelope], None]] = []
 
     def register_ingress_callback(self, cb: Callable[[MobileNotificationEnvelope], None]) -> None:
         self._ingress_callbacks.append(cb)
@@ -138,8 +139,8 @@ class PhoneBridge:
 
     def ingest_envelope(
         self,
-        envelope_data: Union[Dict[str, Any], MobileNotificationEnvelope],
-        now: Optional[float] = None,
+        envelope_data: dict[str, Any] | MobileNotificationEnvelope,
+        now: float | None = None,
     ) -> MobileNotificationEnvelope:
         """
         Parses raw JSON from Android companion, validates if validator configured,

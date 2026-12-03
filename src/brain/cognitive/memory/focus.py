@@ -16,7 +16,7 @@ import logging
 import math
 import time
 from dataclasses import dataclass, field
-from typing import Any, Deque, Dict, List, Optional, Tuple
+from typing import Any
 
 import numpy as np
 
@@ -33,7 +33,7 @@ class WorkingMemoryItem:
     timestamp: float
     is_user_authored: bool = False
     occurrence_count: int = 1
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 class WorkingFocusManager:
@@ -46,7 +46,7 @@ class WorkingFocusManager:
         capacity: int = 200,
         tau_focus_seconds: float = 600.0,       # 10 minutes focus decay
         dedup_window_seconds: float = 60.0,
-        dim: Optional[int] = None,
+        dim: int | None = None,
     ):
         self.capacity = capacity
         self.tau_F = tau_focus_seconds
@@ -59,8 +59,8 @@ class WorkingFocusManager:
                 dim = 384
         self.dim = int(dim)
 
-        self._window: Deque[WorkingMemoryItem] = collections.deque(maxlen=capacity)
-        self._fingerprint_index: Dict[str, Tuple[str, float]] = {}  # hash -> (item_id, ts)
+        self._window: collections.deque[WorkingMemoryItem] = collections.deque(maxlen=capacity)
+        self._fingerprint_index: dict[str, tuple[str, float]] = {}  # hash -> (item_id, ts)
 
     def _compute_fingerprint(self, source: str, actor: str, content: str) -> str:
         canonical = f"{source.strip().lower()}|{actor.strip().lower()}|{content.strip().lower()}"
@@ -74,9 +74,9 @@ class WorkingFocusManager:
         content: str,
         vector: np.ndarray,
         is_user_authored: bool = False,
-        now: Optional[float] = None,
-        metadata: Optional[Dict[str, Any]] = None,
-    ) -> Tuple[WorkingMemoryItem, bool]:
+        now: float | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> tuple[WorkingMemoryItem, bool]:
         """
         Ingests an event into working memory with temporal deduplication.
         Returns: (item, is_duplicate)
@@ -115,7 +115,7 @@ class WorkingFocusManager:
         self._fingerprint_index[fp] = (item_id, curr_time)
         return item, False
 
-    def compute_focus_vector(self, now: Optional[float] = None) -> np.ndarray:
+    def compute_focus_vector(self, now: float | None = None) -> np.ndarray:
         """
         Computes current working focus vector F_t:
           F_t = normalize( sum_i exp(-(t - t_i)/tau_F) * w_eng * v_i )
@@ -167,8 +167,8 @@ class WorkingFocusManager:
     def evaluate_topic_switch_alignment(
         self,
         proposal_vector: np.ndarray,
-        now: Optional[float] = None,
-    ) -> Tuple[float, bool]:
+        now: float | None = None,
+    ) -> tuple[float, bool]:
         """
         Calculates context alignment with active train of thought:
         Returns: (cosine_with_focus, is_severe_topic_switch)
@@ -186,6 +186,6 @@ class WorkingFocusManager:
         return cos, is_severe_switch
 
     @property
-    def recent_items(self) -> List[WorkingMemoryItem]:
+    def recent_items(self) -> list[WorkingMemoryItem]:
         return list(self._window)
 

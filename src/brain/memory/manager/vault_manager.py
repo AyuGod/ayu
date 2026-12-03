@@ -13,9 +13,8 @@ import datetime
 import re
 import threading
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any
 
-from core.config import MEMORY_VAULT_DIR as _DEFAULT_VAULT_DIR
 from brain.memory.manager.memory_map import (
     get_default_map_path,
     get_system_section_map,
@@ -23,6 +22,7 @@ from brain.memory.manager.memory_map import (
 )
 from brain.memory.manager.structured_logger import get_logger
 from brain.memory.manager.vault_schema import validate_vault
+from core.config import MEMORY_VAULT_DIR as _DEFAULT_VAULT_DIR
 
 logger = get_logger("VaultManager")
 
@@ -37,8 +37,8 @@ class VaultManager:
 
     def __init__(
         self,
-        vault_dir: Optional[Union[str, Path]] = None,
-        map_path: Optional[Union[str, Path]] = None,
+        vault_dir: str | Path | None = None,
+        map_path: str | Path | None = None,
     ):
         self.vault_dir = Path(vault_dir) if vault_dir else get_default_vault_dir()
         self.map_path = Path(map_path) if map_path else get_default_map_path()
@@ -66,7 +66,7 @@ class VaultManager:
                     ", ".join(r.missing_required),
                 )
 
-    def get_vault_status(self) -> Dict[str, Any]:
+    def get_vault_status(self) -> dict[str, Any]:
         """Returns health and status of the vault files."""
         return {
             "vault_dir": str(self.vault_dir),
@@ -139,11 +139,11 @@ class VaultManager:
     def append_memory(
         self,
         *args: Any,
-        title: Optional[str] = None,
-        content: Optional[str] = None,
-        section: Optional[str] = None,
-        tag: Optional[str] = None,
-        category: Optional[str] = None,
+        title: str | None = None,
+        content: str | None = None,
+        section: str | None = None,
+        tag: str | None = None,
+        category: str | None = None,
     ) -> bool:
         """Appends a new distilled memory into MEMORIES.md under the target section.
 
@@ -256,10 +256,10 @@ class VaultManager:
     def update_user_preference(
         self,
         *args: Any,
-        key: Optional[str] = None,
-        value: Optional[str] = None,
-        section: Optional[str] = None,
-        category: Optional[str] = None,
+        key: str | None = None,
+        value: str | None = None,
+        section: str | None = None,
+        category: str | None = None,
     ) -> bool:
         """Updates or adds an Operator preference or trait to USER.md and logs to changelog.
 
@@ -366,13 +366,13 @@ class VaultManager:
 
     def search_vault(
         self, query: str, limit: int = 5
-    ) -> List[Dict[str, str]]:
+    ) -> list[dict[str, str]]:
         """Searches across USER.md, SOUL.md, and MEMORIES.md for text matches."""
         q_norm = query.strip().lower()
         if not q_norm:
             return []
 
-        hits: List[Dict[str, str]] = []
+        hits: list[dict[str, str]] = []
         for name, path in [
             ("USER", self.user_file),
             ("MEMORIES", self.memories_file),

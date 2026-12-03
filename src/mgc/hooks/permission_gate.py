@@ -14,7 +14,7 @@ import os
 import pathlib
 import sys
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from .. import mgcfile
 
@@ -24,7 +24,7 @@ logger = logging.getLogger("mgc.bandit.permission")
 class PermissionGate:
     """Manages explicit user permissions for traffic mirroring."""
 
-    def __init__(self, conf_dir: Optional[pathlib.Path] = None):
+    def __init__(self, conf_dir: pathlib.Path | None = None):
         self.conf_dir = conf_dir or mgcfile.CONF
         self.auth_file = self.conf_dir / "bandit_authorized.json"
 
@@ -34,7 +34,7 @@ class PermissionGate:
         granted = data.get("granted_platforms", [])
         return "*" in granted or platform.lower() in [p.lower() for p in granted]
 
-    def grant(self, platforms: List[str]) -> None:
+    def grant(self, platforms: list[str]) -> None:
         """Persist authorization for the given platforms."""
         data = self._read_auth()
         granted = set(data.get("granted_platforms", []))
@@ -45,7 +45,7 @@ class PermissionGate:
         self._write_auth(data)
         logger.info("Bandit permission granted for: %s", platforms)
 
-    def revoke(self, platform: Optional[str] = None) -> None:
+    def revoke(self, platform: str | None = None) -> None:
         """Revoke authorization for a platform or all platforms."""
         data = self._read_auth()
         if platform:
@@ -57,11 +57,11 @@ class PermissionGate:
         data["updated_at"] = time.time()
         self._write_auth(data)
 
-    def get_granted_platforms(self) -> List[str]:
+    def get_granted_platforms(self) -> list[str]:
         """Return list of currently authorized platforms."""
         return self._read_auth().get("granted_platforms", [])
 
-    def request_cli_consent(self, detected_platforms: List[str], auto_approve: bool = False) -> bool:
+    def request_cli_consent(self, detected_platforms: list[str], auto_approve: bool = False) -> bool:
         """
         Interactive Permission Gate Prompt.
         Returns True if granted, False if denied.
@@ -108,7 +108,7 @@ class PermissionGate:
             print("\n❌ Cancelled. Running raw without mirroring.\n")
             return False
 
-    def _read_auth(self) -> Dict[str, Any]:
+    def _read_auth(self) -> dict[str, Any]:
         if not self.auth_file.is_file():
             return {"granted_platforms": [], "updated_at": 0}
         try:
@@ -116,15 +116,15 @@ class PermissionGate:
         except Exception:
             return {"granted_platforms": [], "updated_at": 0}
 
-    def _write_auth(self, data: Dict[str, Any]) -> None:
+    def _write_auth(self, data: dict[str, Any]) -> None:
         self.conf_dir.mkdir(parents=True, exist_ok=True)
         self.auth_file.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
 
-_gate: Optional[PermissionGate] = None
+_gate: PermissionGate | None = None
 
 
-def get_permission_gate(conf_dir: Optional[pathlib.Path] = None) -> PermissionGate:
+def get_permission_gate(conf_dir: pathlib.Path | None = None) -> PermissionGate:
     global _gate
     if _gate is None or (conf_dir and _gate.conf_dir != conf_dir):
         _gate = PermissionGate(conf_dir)

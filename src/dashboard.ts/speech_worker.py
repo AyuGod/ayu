@@ -14,8 +14,9 @@ import os
 import sys
 import threading
 import time
+from collections.abc import Callable, Sequence
 from datetime import datetime
-from typing import Any, Callable, Dict, Optional, Sequence
+from typing import Any
 
 logger = logging.getLogger("DashSpeechWorker")
 
@@ -143,7 +144,7 @@ class DashboardSessionUI:
         self.push_to_talk = False
         self.current_state = "IDLE"
         self.auto_confirm = False
-        self._pending_confirms: Dict[str, Callable[[], Any]] = {}
+        self._pending_confirms: dict[str, Callable[[], Any]] = {}
         self._confirm_counter = 0
         self._last_level_emit: float = 0.0
         self._last_level_val: float = 0.0
@@ -277,9 +278,9 @@ class DashboardSessionUI:
         question: str,
         original_target: str = "",
         suggested_target: str = "",
-        candidates: Optional[Sequence[Any]] = None,
+        candidates: Sequence[Any] | None = None,
         entity_type: str = "DIRECTORY",
-        doubt_id: Optional[str] = None,
+        doubt_id: str | None = None,
     ) -> None:
         """Dispatches experiential doubt disambiguation card to chat panel."""
         self._confirm_counter += 1
@@ -365,28 +366,28 @@ class LiveSessionWorker:
     def __init__(
         self,
         on_event: Callable[[str, str], None],
-        ui_dispatch: Optional[Callable[[Callable[[], None]], None]] = None,
+        ui_dispatch: Callable[[Callable[[], None]], None] | None = None,
     ) -> None:
         self.on_event = on_event
         self.ui_dispatch = ui_dispatch
         self.ui = DashboardSessionUI(self._emit_event)
-        self.engine: Optional[Any] = None
-        self.thread: Optional[threading.Thread] = None
-        self.loop: Optional[asyncio.AbstractEventLoop] = None
+        self.engine: Any | None = None
+        self.thread: threading.Thread | None = None
+        self.loop: asyncio.AbstractEventLoop | None = None
         self._running = False
         self._lock = threading.Lock()
 
         # Dynamic Audio Endpoint Management
-        self.input_device: Optional[str] = None
-        self.output_device: Optional[str] = None
+        self.input_device: str | None = None
+        self.output_device: str | None = None
         self.assume_headphones: bool = False
 
         # Hotplug Watcher Tracking
-        self._last_default_in: Optional[int] = None
-        self._last_default_out: Optional[int] = None
-        self._last_spk_id: Optional[str] = None
-        self._last_hp_state: Optional[bool] = None
-        self._watcher_thread: Optional[threading.Thread] = None
+        self._last_default_in: int | None = None
+        self._last_default_out: int | None = None
+        self._last_spk_id: str | None = None
+        self._last_hp_state: bool | None = None
+        self._watcher_thread: threading.Thread | None = None
         self._watcher_running: bool = False
 
         if audio_devices is not None:
@@ -501,7 +502,7 @@ class LiveSessionWorker:
 
         self.engine._resolve_audio_device = _custom_resolve
 
-    def set_audio_device(self, direction: str, device_name: Optional[str]) -> None:
+    def set_audio_device(self, direction: str, device_name: str | None) -> None:
         """Updates active audio hardware device and re-initializes endpoints."""
         clean_name = device_name if device_name and device_name not in ("Default Microphone", "Default Speaker") else None
         if direction == "input":
@@ -584,11 +585,16 @@ class LiveSessionWorker:
                 spk_id = None
                 spk_friendly = None
                 try:
-                    from pycaw.pycaw import AudioUtilities
-                    spk = AudioUtilities.GetSpeakers()
-                    if spk is not None:
-                        spk_id = getattr(spk, "id", None)
-                        spk_friendly = getattr(spk, "FriendlyName", None) or str(spk)
+                    from core.com_guard import com_initialized
+                    with com_initialized():
+                        from pycaw.pycaw import AudioUtilities
+                        spk = AudioUtilities.GetSpeakers()
+                        try:
+                            if spk is not None:
+                                spk_id = getattr(spk, "id", None)
+                                spk_friendly = getattr(spk, "FriendlyName", None) or str(spk)
+                        finally:
+                            spk = None
                 except Exception:
                     pass
 

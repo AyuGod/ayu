@@ -15,7 +15,6 @@ import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
 
 _MAX_SCAN_BYTES = 256 * 1024
 _PY_EXTS = (".py", ".pyi")
@@ -42,7 +41,7 @@ class SecurityFinding:
 class CodeRiskScanner:
     """Inspects file content for hazardous patterns using AST (Python) + scoped regex."""
 
-    _JS_RULES: Tuple[Tuple[str, re.Pattern[str], str], ...] = (
+    _JS_RULES: tuple[tuple[str, re.Pattern[str], str], ...] = (
         (
             "js-child-exec",
             re.compile(r"\bchild_process\b[^\n]*\bexec\s*\(|\bexecSync\s*\("),
@@ -57,9 +56,9 @@ class CodeRiskScanner:
 
     _GENERIC_EXEC_RE = re.compile(r"\b(?:eval|exec)\s*\(")
 
-    def scan_python_ast(self, content: str) -> List[SecurityFinding]:
+    def scan_python_ast(self, content: str) -> list[SecurityFinding]:
         """Structural Python AST check avoiding false positives in comments and strings."""
-        findings: List[SecurityFinding] = []
+        findings: list[SecurityFinding] = []
         seen: set[str] = set()
         try:
             tree = ast.parse(content)
@@ -155,7 +154,7 @@ class CodeRiskScanner:
 
         return findings
 
-    def scan(self, path: str, content: str) -> List[SecurityFinding]:
+    def scan(self, path: str, content: str) -> list[SecurityFinding]:
         if os.environ.get("AYU_SECURITY_GUIDANCE_DISABLE", "").lower() in _TRUTHY:
             return []
         if not content or len(content.encode("utf-8", errors="replace")) > _MAX_SCAN_BYTES:
@@ -166,7 +165,7 @@ class CodeRiskScanner:
         if low.endswith(_PY_EXTS):
             return self.scan_python_ast(content)
         if low.endswith(_JS_EXTS):
-            out: List[SecurityFinding] = []
+            out: list[SecurityFinding] = []
             for rule_id, rx, advice in self._JS_RULES:
                 m = rx.search(content)
                 if m:
@@ -181,7 +180,7 @@ class CodeRiskScanner:
 _SCANNER = CodeRiskScanner()
 
 
-def inspect_written_content(path: str, content: str) -> Tuple[bool, str]:
+def inspect_written_content(path: str, content: str) -> tuple[bool, str]:
     """
     Audit written code content and return `(blocked, advisory_block)`.
     Default behavior is warn-only (`blocked=False`); set `AYU_SECURITY_GUIDANCE_BLOCK=1` to block.

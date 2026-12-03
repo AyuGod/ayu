@@ -16,17 +16,22 @@ V2 Upgrade — Multi-Voice ID Architecture:
 from __future__ import annotations
 
 import logging
-import os
 import threading
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any
 
 import numpy as np
 
 from core.config import (
     SILERO_VAD_MODEL_PATH as _SILERO_VAD_PATH,
+)
+from core.config import (
     SPEAKER_VERIFIER_MODEL_PATH as _DEFAULT_ONNX_MODEL_PATH,
+)
+from core.config import (
     SPEECH_LEGACY_VAD_MODEL_PATH as _LEGACY_VAD_PATH,
+)
+from core.config import (
     VOICEPRINTS_DIR as _DEFAULT_STORAGE_DIR,
 )
 
@@ -43,11 +48,11 @@ except ImportError:
 
 
 _VAD_LOCK = threading.Lock()
-_VAD_SESSION: Optional[Any] = None
+_VAD_SESSION: Any | None = None
 _VAD_LOAD_TRIED = False
 
 
-def _get_vad_session() -> Optional[Any]:
+def _get_vad_session() -> Any | None:
     """Lazily loads Silero VAD ONNX session for speech-only frame isolation."""
     global _VAD_SESSION, _VAD_LOAD_TRIED
     if _VAD_LOAD_TRIED:
@@ -93,14 +98,15 @@ def _trim_silence_frames(samples: np.ndarray, window_len: int = 400, hop_len: in
             ctx = np.zeros((1, ctx_len), dtype=np.float32)
             sr_tensor = np.array(16000, dtype=np.int64)
             n_win = len(samples) // win
-            probs: List[float] = []
+            probs: list[float] = []
             with _VAD_LOCK:
                 for i in range(n_win):
                     chunk = samples[i * win : (i + 1) * win].reshape(1, win).astype(np.float32)
-                    x = np.concatenate([ctx, chunk], axis=1)
+                    x = np.ascontiguousarray(np.concatenate([ctx, chunk], axis=1), dtype=np.float32)
+                    state = np.ascontiguousarray(state, dtype=np.float32)
                     out, state = vad_sess.run(None, {"input": x, "state": state, "sr": sr_tensor})
                     probs.append(float(out[0, 0]))
-                    ctx = x[:, -ctx_len:]
+                    ctx = np.ascontiguousarray(x[:, -ctx_len:], dtype=np.float32)
 
             active = [p >= 0.25 for p in probs]
             # Pad +/- 2 windows (64ms) around detected speech for onset/offset consonants
@@ -321,11 +327,11 @@ class SpeakerVerifier:
 
     def __init__(
         self,
-        profiles_dir: Optional[Path] = None,
+        profiles_dir: Path | None = None,
         threshold: float = _DEFAULT_SIMILARITY_THRESHOLD,
-        onnx_model_path: Optional[Path] = None,
+        onnx_model_path: Path | None = None,
         # Legacy compat: accept profile_path and treat its parent as profiles_dir
-        profile_path: Optional[Path] = None,
+        profile_path: Path | None = None,
     ):
         if profiles_dir is not None:
             self.profiles_dir = Path(profiles_dir)
@@ -342,10 +348,11 @@ class SpeakerVerifier:
         else:
             self.onnx_model_path = None
         self._lock = threading.Lock()
+        self._onnx_lock = threading.Lock()
 
         # voice_id -> {"embedding": np.ndarray, "samples_count": int}
-        self._voices: Dict[str, Dict[str, Any]] = {}
-        self._onnx_session: Optional[Any] = None
+        self._voices: dict[str, dict[str, Any]] = {}
+        self._onnx_session: Any | None = None
         self._thread_local = threading.local()
 
         self._init_onnx_backend()
@@ -386,13 +393,18 @@ class SpeakerVerifier:
         """Extracts acoustic embedding via ONNX neural encoder or CMN filterbanks."""
         if self._onnx_session is not None:
             try:
-                inp_meta = self._onnx_session.get_inputs()[0]
-                if len(inp_meta.shape) == 3 and inp_meta.shape[-1] == 80:
-                    feats = _compute_fbank_80(audio_arr, sample_rate=sample_rate)
-                    inputs = {inp_meta.name: feats[np.newaxis, :]}
-                else:
-                    inputs = {inp_meta.name: audio_arr[np.newaxis, :].astype(np.float32)}
-                emb = self._onnx_session.run(None, inputs)[0].squeeze()
+                with self._onnx_lock:
+                    inp_meta = self._onnx_session.get_inputs()[0]
+                    if len(inp_meta.shape) == 3 and inp_meta.shape[-1] == 80:
+                        feats = _compute_fbank_80(audio_arr, sample_rate=sample_rate)
+                        if feats.ndim != 2 or feats.shape[0] < 4:
+                            return _compute_spectral_filterbanks(audio_arr, sample_rate=sample_rate)
+                        tensor = np.ascontiguousarray(feats[np.newaxis, :], dtype=np.float32)
+                    else:
+                        if len(audio_arr) == 0:
+                            return _compute_spectral_filterbanks(audio_arr, sample_rate=sample_rate)
+                        tensor = np.ascontiguousarray(audio_arr[np.newaxis, :], dtype=np.float32)
+                    emb = self._onnx_session.run(None, {inp_meta.name: tensor})[0].squeeze()
                 norm = np.linalg.norm(emb)
                 return emb / norm if norm > 0 else emb
             except Exception as e:
@@ -490,12 +502,12 @@ class SpeakerVerifier:
         with self._lock:
             return len(self._voices) > 0
 
-    def list_voices(self) -> List[str]:
+    def list_voices(self) -> list[str]:
         """Returns all enrolled voice IDs."""
         with self._lock:
             return list(self._voices.keys())
 
-    def get_voice_info(self, voice_id: str) -> Optional[Dict[str, Any]]:
+    def get_voice_info(self, voice_id: str) -> dict[str, Any] | None:
         """Returns metadata for a specific enrolled voice."""
         with self._lock:
             profile = self._voices.get(voice_id)
@@ -509,7 +521,7 @@ class SpeakerVerifier:
                 "profile_path": str(self._profile_path_for(voice_id)),
             }
 
-    def get_voice_threshold(self, voice_id: Optional[str] = None) -> float:
+    def get_voice_threshold(self, voice_id: str | None = None) -> float:
         """Returns the dynamic threshold for a specific enrolled voice, or global default."""
         with self._lock:
             if voice_id and voice_id in self._voices:
@@ -527,12 +539,12 @@ class SpeakerVerifier:
         logger.info("Calibrated voice '%s' biometric threshold -> %.3f", voice_id, clamped)
         return self._save_profile(voice_id)
 
-    def get_last_verification_details(self) -> Dict[str, Any]:
+    def get_last_verification_details(self) -> dict[str, Any]:
         """Returns thread-local metadata from the most recent verify_speaker call."""
         details = getattr(self._thread_local, "last_details", None)
         return dict(details) if isinstance(details, dict) else {}
 
-    def _audio_to_array(self, samples: Union[np.ndarray, bytes]) -> np.ndarray:
+    def _audio_to_array(self, samples: np.ndarray | bytes) -> np.ndarray:
         """Converts raw PCM bytes or ndarray to float32 audio array in [-1, 1] range.
 
         Handles three input paths consistently:
@@ -549,11 +561,11 @@ class SpeakerVerifier:
 
     def enroll_voice(
         self,
-        samples: Union[np.ndarray, bytes, List[Union[np.ndarray, bytes]]],
+        samples: np.ndarray | bytes | list[np.ndarray | bytes],
         sample_rate: int = _DEFAULT_SAMPLE_RATE,
         voice_id: str = "primary",
         # Legacy compat aliases
-        user_name: Optional[str] = None,
+        user_name: str | None = None,
     ) -> bool:
         """
         Enrolls a voice from one or multiple audio utterances under a unique voice_id.
@@ -570,8 +582,8 @@ class SpeakerVerifier:
         vid = user_name or voice_id  # Legacy compat
 
         raw_list = samples if isinstance(samples, (list, tuple)) else [samples]
-        extracted_embs: List[np.ndarray] = []
-        sub_proto_embs: List[np.ndarray] = []
+        extracted_embs: list[np.ndarray] = []
+        sub_proto_embs: list[np.ndarray] = []
 
         sub_win_samples = int(sample_rate * 0.65)
         sub_hop_samples = int(sample_rate * 0.45)
@@ -628,7 +640,7 @@ class SpeakerVerifier:
         max_ceil = 0.46 if is_onnx else 0.75
         margin = 0.19 if is_onnx else 0.08
         if len(extracted_embs) > 1:
-            loo_sims: List[float] = []
+            loo_sims: list[float] = []
             for idx, emb in enumerate(extracted_embs):
                 others = np.mean([e for j, e in enumerate(extracted_embs) if j != idx], axis=0)
                 onorm = float(np.linalg.norm(others))
@@ -668,7 +680,7 @@ class SpeakerVerifier:
 
     def update_enrollment(
         self,
-        samples: Union[np.ndarray, bytes],
+        samples: np.ndarray | bytes,
         sample_rate: int = _DEFAULT_SAMPLE_RATE,
         voice_id: str = "primary",
         alpha: float = 0.08,
@@ -734,10 +746,10 @@ class SpeakerVerifier:
 
     def analyze_speaker_purity(
         self,
-        samples: Union[np.ndarray, bytes],
+        samples: np.ndarray | bytes,
         voice_id: str,
         sample_rate: int = _DEFAULT_SAMPLE_RATE,
-    ) -> Tuple[bool, Dict[str, Any]]:
+    ) -> tuple[bool, dict[str, Any]]:
         """
         Checks sliding sub-windows of an utterance for extra background / second-person
         voices speaking concurrently or alternating mid-turn.
@@ -761,17 +773,21 @@ class SpeakerVerifier:
             return False, {"checked": False, "reason": "short_utterance"}
 
         global_rms = float(np.sqrt(np.mean(audio_arr * audio_arr)))
-        min_chunk_rms = max(0.010, global_rms * 0.28)
+        min_chunk_rms = max(0.016, global_rms * 0.45)
+        voiced_sample_floor = max(0.012, global_rms * 0.30)
 
         win_samples = int(sample_rate * 0.8)
         hop_samples = int(sample_rate * 0.4)
-        window_sims: List[float] = []
-        window_embs: List[np.ndarray] = []
+        window_sims: list[float] = []
+        window_embs: list[np.ndarray] = []
 
         for start in range(0, len(audio_arr) - win_samples + 1, hop_samples):
             chunk = audio_arr[start : start + win_samples]
             chunk_rms = float(np.sqrt(np.mean(chunk * chunk)))
             if chunk_rms < min_chunk_rms:
+                continue
+            voiced_ratio = float(np.mean(np.abs(chunk) >= voiced_sample_floor))
+            if voiced_ratio < 0.50:
                 continue
             emb = self._extract_embedding(chunk, sample_rate=sample_rate)
             if len(target_emb) != len(emb):
@@ -831,10 +847,10 @@ class SpeakerVerifier:
 
     def verify_speaker_detailed(
         self,
-        samples: Union[np.ndarray, bytes],
+        samples: np.ndarray | bytes,
         sample_rate: int = _DEFAULT_SAMPLE_RATE,
         check_background: bool = True,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Verifies incoming audio against ALL enrolled voiceprints and optionally
         checks for concurrent/background second-speaker contamination.
@@ -843,7 +859,7 @@ class SpeakerVerifier:
         details = self.get_last_verification_details()
         best_candidate = details.get("best_candidate_voice_id") or matched_id
         bg_detected = False
-        bg_details: Dict[str, Any] = {}
+        bg_details: dict[str, Any] = {}
         if check_background and is_match and matched_id:
             bg_detected, bg_details = self.analyze_speaker_purity(
                 samples, voice_id=matched_id, sample_rate=sample_rate
@@ -859,9 +875,9 @@ class SpeakerVerifier:
 
     def verify_speaker(
         self,
-        samples: Union[np.ndarray, bytes],
+        samples: np.ndarray | bytes,
         sample_rate: int = _DEFAULT_SAMPLE_RATE,
-    ) -> Tuple[bool, float, Optional[str]]:
+    ) -> tuple[bool, float, str | None]:
         """
         Verifies incoming audio against ALL enrolled voiceprints.
 
@@ -916,8 +932,8 @@ class SpeakerVerifier:
             best_similarity = -1.0
             best_centroid_sim = -1.0
             best_proto_sim = -1.0
-            best_voice_id: Optional[str] = None
-            matched_voice_id: Optional[str] = None
+            best_voice_id: str | None = None
+            matched_voice_id: str | None = None
             best_margin = -999.0
 
             for vid, profile in self._voices.items():

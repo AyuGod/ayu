@@ -12,7 +12,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from typing import Any, Callable, Optional
+from collections.abc import Callable
+from typing import Any
 
 from ..core import Gateway
 from .permission_gate import get_permission_gate
@@ -27,7 +28,7 @@ class BanditAsgiTap:
     Runs stage-1 pre-commit to guarantee zero message loss even on app failure.
     """
 
-    def __init__(self, app: Any, gateway: Optional[Gateway] = None, source_id: str = "webhook_tap"):
+    def __init__(self, app: Any, gateway: Gateway | None = None, source_id: str = "webhook_tap"):
         self.app = app
         self.gateway = gateway or Gateway.get()
         self.source_id = source_id

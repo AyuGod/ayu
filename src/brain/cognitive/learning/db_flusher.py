@@ -14,7 +14,7 @@ import queue
 import sqlite3
 import threading
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 logger = logging.getLogger("AYU.Cognitive.DBFlusher")
 
@@ -36,9 +36,9 @@ class AsyncBatchDatabaseFlusher:
         self.flush_interval = flush_interval_sec
         self.batch_size = batch_size_threshold
 
-        self._queue: queue.Queue[Dict[str, Any]] = queue.Queue(maxsize=10000)
+        self._queue: queue.Queue[dict[str, Any]] = queue.Queue(maxsize=10000)
         self._running = False
-        self._worker_thread: Optional[threading.Thread] = None
+        self._worker_thread: threading.Thread | None = None
         self._lock = threading.Lock()
         self._total_flushed = 0
 
@@ -64,7 +64,7 @@ class AsyncBatchDatabaseFlusher:
         if wait_drain and self._worker_thread:
             self._worker_thread.join(timeout=5.0)
 
-    def enqueue_event(self, source: str, kind: str, content: str, metadata: Optional[Dict[str, Any]] = None, timestamp: Optional[float] = None):
+    def enqueue_event(self, source: str, kind: str, content: str, metadata: dict[str, Any] | None = None, timestamp: float | None = None):
         """Non-blocking push of sensory event into flush queue."""
         item = {
             "table": "events_telemetry",
@@ -79,7 +79,7 @@ class AsyncBatchDatabaseFlusher:
         except queue.Full:
             logger.warning("[DBFlusher] In-memory flush queue saturated! Dropping event.")
 
-    def enqueue_decision(self, decision_id: str, proposal_id: str, action: str, propensity: float, features: Dict[str, Any], timestamp: Optional[float] = None):
+    def enqueue_decision(self, decision_id: str, proposal_id: str, action: str, propensity: float, features: dict[str, Any], timestamp: float | None = None):
         """Non-blocking push of decision record with propensity."""
         item = {
             "table": "decision_log",
@@ -108,7 +108,7 @@ class AsyncBatchDatabaseFlusher:
 
     def _flush_loop(self):
         last_flush = time.time()
-        batch_buffer: List[Dict[str, Any]] = []
+        batch_buffer: list[dict[str, Any]] = []
 
         while self._running:
             try:
@@ -130,7 +130,7 @@ class AsyncBatchDatabaseFlusher:
         if batch_buffer:
             self._execute_batch(batch_buffer)
 
-    def _execute_batch(self, items: List[Dict[str, Any]]):
+    def _execute_batch(self, items: list[dict[str, Any]]):
         """Commits all buffered items in a single immediate transaction."""
         try:
             from core.sqlite_safe import open_resilient_sqlite

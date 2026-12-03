@@ -8,14 +8,13 @@ Instagrapi REST client fallback, story sentry, and background DM daemon.
 from __future__ import annotations
 
 import json
-import logging
-import os
 import re
 import threading
 import time
 import webbrowser
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple, TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from instagrapi import Client
@@ -48,7 +47,6 @@ from .config import (
     save_unified_config,
 )
 from .database import (
-    get_all_threads,
     get_insta_db,
     get_known_insta_message_hashes,
     get_thread_by_id,
@@ -170,27 +168,27 @@ class InstagramService:
     and background DM polling.
     """
 
-    _instance: Optional["InstagramService"] = None
+    _instance: InstagramService | None = None
     _instance_lock = threading.Lock()
 
     @classmethod
-    def instance(cls) -> "InstagramService":
+    def instance(cls) -> InstagramService:
         with cls._instance_lock:
             if cls._instance is None:
                 cls._instance = InstagramService()
             return cls._instance
 
     def __init__(self) -> None:
-        self._client: Optional[Client] = None
+        self._client: Client | None = None
         self._running: bool = False
-        self._thread: Optional[threading.Thread] = None
-        self._reply_callback: Optional[Callable[[str, str, str, bool], Optional[str]]] = None
-        self._auto_threads: Set[str] = set()
-        self._last_processed_msgs: Dict[str, str] = {}
+        self._thread: threading.Thread | None = None
+        self._reply_callback: Callable[[str, str, str, bool], str | None] | None = None
+        self._auto_threads: set[str] = set()
+        self._last_processed_msgs: dict[str, str] = {}
         self._lock = threading.Lock()
         self._authenticated: bool = False
-        self._invalidated_sessionid: Optional[str] = None
-        self._browser_worker: Optional[BrowserInstagramWorker] = None
+        self._invalidated_sessionid: str | None = None
+        self._browser_worker: BrowserInstagramWorker | None = None
         self._last_login_attempt_time: float = 0.0
         self._LOGIN_COOLDOWN_SECONDS: float = 180.0
 
@@ -348,14 +346,14 @@ class InstagramService:
                 _login_active = False
                 _login_completed_event.set()
 
-    def get_browser_worker(self) -> Optional[BrowserInstagramWorker]:
+    def get_browser_worker(self) -> BrowserInstagramWorker | None:
         with self._lock:
             if self._browser_worker is None or not self._browser_worker.is_alive():
                 self._browser_worker = BrowserInstagramWorker(self)
                 self._browser_worker.start()
             return self._browser_worker
 
-    def load_credentials(self) -> Tuple[str, str]:
+    def load_credentials(self) -> tuple[str, str]:
         """Reads Instagram username and password/sessionid from the unified `insta.json`."""
         try:
             data = load_unified_config()
@@ -538,7 +536,7 @@ class InstagramService:
             raise
 
     def set_prompt_callback(
-        self, callback: Callable[[str, str, str, bool], Optional[str]]
+        self, callback: Callable[[str, str, str, bool], str | None]
     ) -> None:
         """Sets the incoming DM callback for voice prompts / auto-responses."""
         self._reply_callback = callback
@@ -547,7 +545,7 @@ class InstagramService:
         self._auto_threads.add(thread_id)
         ig_log(f"Thread {thread_id} added to auto-mode.")
 
-    def load_watched_story_users(self) -> List[str]:
+    def load_watched_story_users(self) -> list[str]:
         return _load_watched_story_users()
 
     def add_watched_story_user(self, username: str) -> str:
@@ -644,7 +642,7 @@ class InstagramService:
 
     def check_watched_stories(
         self, ctx: Any = None, announce: bool = True
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """
         Scans all allowed story watch users for newly posted Instagram stories.
         Persists detected stories into `insta.db` and dispatches proactive voice/HUD alerts.
@@ -654,10 +652,10 @@ class InstagramService:
             return []
 
         seen_cache = _load_seen_stories()
-        new_stories_found: List[Dict[str, Any]] = []
+        new_stories_found: list[dict[str, Any]] = []
 
         for username in watched:
-            story_info: Optional[Dict[str, Any]] = None
+            story_info: dict[str, Any] | None = None
             browser_checked = False
 
             # 1. Try Browser Engine first
@@ -753,7 +751,7 @@ class InstagramService:
 
     def send_dm(
         self, recipient: str, message_text: str, open_in_browser: bool = True
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Sends an Instagram Direct Message to a username, alias, or thread ID.
         Optionally launches the chat thread in the user's default browser.
@@ -808,7 +806,7 @@ class InstagramService:
                 self.mark_session_expired(str(exc))
             raise
 
-        thread_id: Optional[str] = None
+        thread_id: str | None = None
         ig_log(f"Sending DM via API to '{recipient}': {message_text[:40]}...")
         clean_recip = re.sub(r"[^\w.]", "", recipient.lower()).strip()
 
@@ -909,12 +907,12 @@ class InstagramService:
             "browser_url": browser_url,
         }
 
-    def get_inbox(self, amount: int = 5) -> List[Dict[str, Any]]:
+    def get_inbox(self, amount: int = 5) -> list[dict[str, Any]]:
         """Retrieves recent inbox conversations and unread messages."""
         if not self.is_authenticated():
             raise InstagramSessionExpired("Instagram is not authenticated.")
 
-        raw_threads: Optional[List[Dict[str, Any]]] = None
+        raw_threads: list[dict[str, Any]] | None = None
 
         if self.is_browser_ready():
             try:
@@ -942,7 +940,7 @@ class InstagramService:
 
         if raw_threads:
             # Enrich browser threads with canonical handle and display name
-            enriched: List[Dict[str, Any]] = []
+            enriched: list[dict[str, Any]] = []
             for t in raw_threads:
                 tid = str(t.get("thread_id") or "").strip()
                 t_info = get_thread_by_id(tid) if tid else None
@@ -978,7 +976,7 @@ class InstagramService:
         try:
             cl = self.get_client(require_auth=True)
             threads = cl.direct_threads(amount=amount)
-            results: List[Dict[str, Any]] = []
+            results: list[dict[str, Any]] = []
             my_user_id = str(cl.user_id) if hasattr(cl, "user_id") else ""
 
             for t in threads:
@@ -1027,7 +1025,7 @@ class InstagramService:
         self,
         recipient_or_thread_id: str,
         amount: int = 10,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Retrieves recent chronological messages from a specific conversation thread with a user or thread ID.
         Resolves aliases (e.g. 'sister' -> 'invisibleinreallife') and maps usernames to numeric thread IDs.
@@ -1039,7 +1037,7 @@ class InstagramService:
         resolved_username = _resolve_instagram_alias(raw_target)
         clean_target = resolved_username.lstrip("@").strip()
 
-        tid: Optional[str] = (
+        tid: str | None = (
             clean_target
             if clean_target.isdigit() and len(clean_target) > 8
             else None
@@ -1069,7 +1067,7 @@ class InstagramService:
                 target_display_name = t_row.get("full_name") or ""
 
         # 2. Try Instagrapi API retrieval
-        messages: List[Dict[str, Any]] = []
+        messages: list[dict[str, Any]] = []
         try:
             cl = self.get_client(require_auth=True)
             my_user_id = str(cl.user_id) if hasattr(cl, "user_id") else ""
@@ -1188,7 +1186,7 @@ class InstagramService:
 
     def post_photo(
         self, image_path: str, caption: str = "", open_in_browser: bool = True
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Directly publishes a photo to the Instagram feed and opens it in the browser."""
         p = Path(image_path).resolve()
         if not p.exists():
@@ -1223,9 +1221,9 @@ class InstagramService:
         self,
         video_path: str,
         caption: str = "",
-        thumbnail_path: Optional[str] = None,
+        thumbnail_path: str | None = None,
         open_in_browser: bool = True,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Directly publishes a video/Reel to Instagram and opens it in the browser."""
         p = Path(video_path).resolve()
         if not p.exists():
@@ -1264,7 +1262,7 @@ class InstagramService:
             "caption": caption,
         }
 
-    def get_user_profile(self, username: str) -> Dict[str, Any]:
+    def get_user_profile(self, username: str) -> dict[str, Any]:
         """Looks up profile metrics and details for any handle and persists to `insta.db`."""
         cl = self.get_client(require_auth=True)
         username = _resolve_instagram_alias(username.strip())
@@ -1374,8 +1372,8 @@ class InstagramService:
                         tid, sender_username, sender_fullname, sender_uid
                     )
 
-                    messages_to_record: List[Dict[str, Any]] = []
-                    new_incoming_messages: List[str] = []
+                    messages_to_record: list[dict[str, Any]] = []
+                    new_incoming_messages: list[str] = []
 
                     thread_msgs = thread.messages or []
                     last_watermark_id, last_watermark_ts = get_thread_watermark(tid)

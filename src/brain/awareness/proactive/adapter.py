@@ -18,8 +18,9 @@ import asyncio
 import logging
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any
 
 from .contracts import (
     CompanionTurn,
@@ -44,7 +45,7 @@ class ProactiveAdapter:
 
     def __init__(
         self,
-        coordinator: Optional[ProactiveCoordinator] = None,
+        coordinator: ProactiveCoordinator | None = None,
         *,
         poll_interval_s: float = 4.0,
     ) -> None:
@@ -52,28 +53,28 @@ class ProactiveAdapter:
         self.coordinator = coordinator or ProactiveCoordinator()
         self.poll_interval_s = max(0.5, float(poll_interval_s))
 
-        self._speak_cb: Optional[Callable[[CompanionTurn], Any]] = None
-        self._ui_cb: Optional[Callable[[CompanionTurn], Any]] = None
-        self._turn_listeners: List[Callable[[CompanionTurn], Any]] = []
+        self._speak_cb: Callable[[CompanionTurn], Any] | None = None
+        self._ui_cb: Callable[[CompanionTurn], Any] | None = None
+        self._turn_listeners: list[Callable[[CompanionTurn], Any]] = []
         self._attached_engine: Any = None
         self._attached_ui: Any = None
 
         self._bg_running = False
-        self._bg_thread: Optional[threading.Thread] = None
+        self._bg_thread: threading.Thread | None = None
         self.coordinator.add_listener(self._dispatch_turn)
 
     @classmethod
     def auto(
         cls,
         *,
-        cognitive: Optional[Any] = None,
+        cognitive: Any | None = None,
         allow_network: bool = True,
         persist_telemetry: bool = True,
         subscribe_spine: bool = True,
         poll_interval_s: float = 4.0,
-        state_file: Optional[Path] = None,
-        events_log: Optional[Path] = None,
-    ) -> "ProactiveAdapter":
+        state_file: Path | None = None,
+        events_log: Path | None = None,
+    ) -> ProactiveAdapter:
         """Zero-config factory wiring hooks, EventSpine, SituationEngine & SocialPolicy."""
         coord = ProactiveCoordinator(
             situation_engine=SituationEngine(),
@@ -89,7 +90,7 @@ class ProactiveAdapter:
         return cls(coordinator=coord, poll_interval_s=poll_interval_s)
 
     @classmethod
-    def from_config(cls, **kwargs: Any) -> "ProactiveAdapter":
+    def from_config(cls, **kwargs: Any) -> ProactiveAdapter:
         """Alias matching `CognitiveAdapter.from_config` ergonomics."""
         return cls.auto(**kwargs)
 
@@ -98,11 +99,11 @@ class ProactiveAdapter:
     def mount(
         self,
         *,
-        speak: Optional[Callable[[CompanionTurn], Any]] = None,
-        notify_ui: Optional[Callable[[CompanionTurn], Any]] = None,
-        cognitive: Optional[Any] = None,
-        ui: Optional[Any] = None,
-    ) -> "ProactiveAdapter":
+        speak: Callable[[CompanionTurn], Any] | None = None,
+        notify_ui: Callable[[CompanionTurn], Any] | None = None,
+        cognitive: Any | None = None,
+        ui: Any | None = None,
+    ) -> ProactiveAdapter:
         """Attach host callbacks/ports cleanly in one fluent call."""
         with self._lock:
             if speak is not None:
@@ -115,7 +116,7 @@ class ProactiveAdapter:
                 self.coordinator.bind_cognitive(cognitive)
         return self
 
-    def attach(self, engine: Any) -> "ProactiveAdapter":
+    def attach(self, engine: Any) -> ProactiveAdapter:
         """
         Duck-typed plug-in for any voice/agent engine (`LiveSessionEngine` or custom).
         Automatically binds `service_hooks`, `ui`, and `asyncio.Event` instant wakeup.
@@ -166,14 +167,14 @@ class ProactiveAdapter:
         hooks["evaluate_proactive_assistance"] = _evaluate_proactive_hook
         return self
 
-    def on_turn(self, callback: Callable[[CompanionTurn], Any]) -> "ProactiveAdapter":
+    def on_turn(self, callback: Callable[[CompanionTurn], Any]) -> ProactiveAdapter:
         """Register an additional listener for every emitted `CompanionTurn`."""
         with self._lock:
             if callback not in self._turn_listeners:
                 self._turn_listeners.append(callback)
         return self
 
-    def remove_turn_listener(self, callback: Callable[[CompanionTurn], Any]) -> "ProactiveAdapter":
+    def remove_turn_listener(self, callback: Callable[[CompanionTurn], Any]) -> ProactiveAdapter:
         """Unregister a turn listener from both adapter and underlying coordinator."""
         with self._lock:
             if callback in self._turn_listeners:
@@ -245,8 +246,8 @@ class ProactiveAdapter:
         allow_coalesce: bool = True,
         min_tier: ModalityTier = ModalityTier.HUD_WHISPER,
         max_tier: ModalityTier = ModalityTier.SOFT_VOICE_NUDGE,
-        metadata: Optional[Dict[str, Any]] = None,
-        now: Optional[float] = None,
+        metadata: dict[str, Any] | None = None,
+        now: float | None = None,
     ) -> bool:
         """Emit a custom proactive trigger cleanly from any caller without constructing dataclasses."""
         pov_enum = pov if isinstance(pov, ProactivePOV) else ProactivePOV(str(pov).lower().strip())
@@ -271,12 +272,12 @@ class ProactiveAdapter:
     def sync_voice_state(
         self,
         *,
-        ai_speaking: Optional[bool] = None,
-        focus_mode: Optional[bool] = None,
-        vad_prob: Optional[float] = None,
-        user_mood_valence: Optional[float] = None,
-        rms_energy: Optional[float] = None,
-        speech_burst_rate: Optional[float] = None,
+        ai_speaking: bool | None = None,
+        focus_mode: bool | None = None,
+        vad_prob: float | None = None,
+        user_mood_valence: float | None = None,
+        rms_energy: float | None = None,
+        speech_burst_rate: float | None = None,
         ai_turn_completed: bool = False,
     ) -> None:
         self.coordinator.situation.update_voice_state(
@@ -295,7 +296,7 @@ class ProactiveAdapter:
     def notify_input_agitation(self, intensity: float) -> None:
         self.coordinator.situation.notify_input_agitation(intensity)
 
-    def ingest_delivery(self, payload: Dict[str, Any]) -> bool:
+    def ingest_delivery(self, payload: dict[str, Any]) -> bool:
         return self.coordinator.ingest_cognitive_delivery(payload)
 
     def record_feedback(self, dedup_key: str, interaction: str, r_soft: float = 0.5) -> None:
@@ -309,10 +310,10 @@ class ProactiveAdapter:
     def evaluate_situation(self) -> SituationSnapshot:
         return self.coordinator.situation.evaluate()
 
-    def tick(self, *, now: Optional[float] = None, allow_network: Optional[bool] = None) -> List[CompanionTurn]:
+    def tick(self, *, now: float | None = None, allow_network: bool | None = None) -> list[CompanionTurn]:
         return self.coordinator.step(now=now, allow_network=allow_network)
 
-    def start(self) -> "ProactiveAdapter":
+    def start(self) -> ProactiveAdapter:
         """Start optional background polling thread (for hosts without an async loop)."""
         with self._lock:
             if self._bg_running:
@@ -341,7 +342,7 @@ class ProactiveAdapter:
             th.join(timeout=1.5)
         self._bg_thread = None
 
-    def get_status(self) -> Dict[str, Any]:
+    def get_status(self) -> dict[str, Any]:
         status = self.coordinator.get_status()
         status["hooks_health"] = probe_all_hooks_health()
         status["background_running"] = self._bg_running

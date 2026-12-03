@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import Callable, List, Optional, Set
+from collections.abc import Callable
 
 from brain.cognitive.attention.situations import Situation, SituationTracker
 from brain.cognitive.memory.commitment_engine import (
@@ -33,11 +33,11 @@ class ResolutionEngine:
     def __init__(
         self,
         tracker: SituationTracker,
-        commitment_engine: Optional[SplitStateCommitmentEngine] = None,
+        commitment_engine: SplitStateCommitmentEngine | None = None,
     ):
         self.tracker = tracker
         self.commitment_engine = commitment_engine or SplitStateCommitmentEngine()
-        self._resolution_callbacks: List[Callable[[Situation, str], None]] = []
+        self._resolution_callbacks: list[Callable[[Situation, str], None]] = []
 
     def on_resolution(self, callback: Callable[[Situation, str], None]):
         """Register a callback invoked when a situation is resolved."""
@@ -49,17 +49,17 @@ class ResolutionEngine:
         channel_id: str = "",
         recipient: str = "",
         content: str = "",
-        entities: Optional[Set[str]] = None,
-        now: Optional[float] = None,
+        entities: set[str] | None = None,
+        now: float | None = None,
         has_attachment: bool = False,
-    ) -> List[str]:
+    ) -> list[str]:
         """
         Inspects an outgoing action by the operator, classifies 4-state intent,
         resolves truly completed situations, and creates commitments for deferred tasks.
         Returns list of resolved situation IDs.
         """
         current_time = now if now is not None else time.time()
-        resolved_ids: List[str] = []
+        resolved_ids: list[str] = []
         action_entities = set(entities) if entities else set()
         if recipient:
             action_entities.add(recipient.lower().strip())
@@ -112,6 +112,6 @@ class ResolutionEngine:
 
         return resolved_ids
 
-    def get_open_commitments(self) -> List[CommitmentRecord]:
+    def get_open_commitments(self) -> list[CommitmentRecord]:
         """Returns all open or snoozed commitments."""
         return self.commitment_engine.get_open_commitments()

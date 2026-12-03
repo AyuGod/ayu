@@ -21,14 +21,15 @@ import logging
 import math
 import os
 import re
-import sqlite3
 import secrets
+import sqlite3
 import threading
 import time
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from brain.cognitive.memory.commitment_classifier import DualCommitmentClassifier
@@ -240,7 +241,7 @@ class Commitment:
     status: str = "OPEN"        # OPEN | SNOOZED | COMPLETED | EXPIRED
     snooze_count: int = 0
     next_eval_ts: float = 0.0
-    replied_ts: Optional[float] = None
+    replied_ts: float | None = None
     needs_renegotiation: bool = False
 
     # Backward compatibility properties
@@ -256,7 +257,7 @@ class Commitment:
     def effort_hours(self) -> float:
         return self.effort_s / 3600.0
 
-    def current_priority(self, now: Optional[float] = None) -> float:
+    def current_priority(self, now: float | None = None) -> float:
         curr = now if now is not None else time.time()
         s = self.due_ts - curr - self.effort_s
         w = 0.5 + 0.5 * self.due_conf
@@ -280,13 +281,13 @@ class DurableJournal:
         self.path = path
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
 
-    def append(self, kind: str, payload: Dict[str, Any]) -> None:
+    def append(self, kind: str, payload: dict[str, Any]) -> None:
         with open(self.path, "a", encoding="utf-8") as fh:
             fh.write(json.dumps({"k": kind, "p": payload}, ensure_ascii=False) + "\n")
             fh.flush()
             os.fsync(fh.fileno())
 
-    def replay(self) -> Iterable[Tuple[str, Dict[str, Any]]]:
+    def replay(self) -> Iterable[tuple[str, dict[str, Any]]]:
         if not os.path.exists(self.path):
             return
         with open(self.path, encoding="utf-8") as fh:
@@ -306,17 +307,17 @@ class CommitmentLedger:
 
     def __init__(
         self,
-        journal: Optional[DurableJournal] = None,
+        journal: DurableJournal | None = None,
         tz: ZoneInfo = IST,
-        conn: Optional[sqlite3.Connection] = None,
+        conn: sqlite3.Connection | None = None,
         *,
-        embedder: Optional[Any] = None,
-        classifier: Optional[DualCommitmentClassifier] = None,
+        embedder: Any | None = None,
+        classifier: DualCommitmentClassifier | None = None,
         sync_verify: bool = False,
         use_default_llm: bool = True,
     ):
         self._lock = threading.RLock()
-        self.items: Dict[str, Commitment] = {}
+        self.items: dict[str, Commitment] = {}
         self.journal, self.tz, self.conn = journal, tz, conn
         cache_path = (Path(journal.path).parent / "commitment_verdicts.json") if journal is not None else None
         self.classifier = classifier or DualCommitmentClassifier(
@@ -397,7 +398,7 @@ class CommitmentLedger:
             self.journal.append(kind, asdict(c))
 
     @classmethod
-    def recover(cls, journal: DurableJournal, tz: ZoneInfo = IST) -> "CommitmentLedger":
+    def recover(cls, journal: DurableJournal, tz: ZoneInfo = IST) -> CommitmentLedger:
         led = cls(None, tz)
         for _, p in journal.replay():
             led.items[p["cid"]] = Commitment(**p)
@@ -417,11 +418,11 @@ class CommitmentLedger:
         text: str,
         *,
         direction: str,
-        lexical_hits: Optional[Dict[str, bool]],
+        lexical_hits: dict[str, bool] | None,
         deadline_src: str,
-        vec: Optional[Any],
+        vec: Any | None,
         on_confirm: Any,
-    ) -> Optional[Commitment]:
+    ) -> Commitment | None:
         """Run Stage-1 gate + Stage-2 LLM cross-check (sync in tests, async when live)."""
         v1 = self.classifier.stage1_screen(
             text,
@@ -454,7 +455,7 @@ class CommitmentLedger:
         self.classifier.submit_async(_verify_and_commit)
         return None
 
-    def is_incoming_request_candidate(self, text: str, vec: Optional[Any] = None) -> bool:
+    def is_incoming_request_candidate(self, text: str, vec: Any | None = None) -> bool:
         """Fast Stage-1 check for whether an inbound chat message is an actionable request."""
         dl = parse_deadline(text, time.time(), self.tz, default_h=24.0)
         v = self.classifier.stage1_screen(
@@ -474,8 +475,8 @@ class CommitmentLedger:
         sit_id: str,
         now: float,
         prov: Prov,
-        vec: Optional[Any] = None,
-    ) -> Optional[Commitment]:
+        vec: Any | None = None,
+    ) -> Commitment | None:
         """Creates INCOMING_REQUEST or WAITING_ON_OTHER from a bound contact after Dual Stage-1/2 screening."""
         if prov < Prov.EXTERNAL_CONTACT:
             return None
@@ -517,14 +518,14 @@ class CommitmentLedger:
         counterparty: str,
         now: float,
         has_attachment: bool = False,
-        vec: Optional[Any] = None,
-    ) -> Tuple[str, List[Commitment]]:
+        vec: Any | None = None,
+    ) -> tuple[str, list[Commitment]]:
         """
         Processes outgoing communication with typed closure (P-15),
         thread-scoped semantic/LLM reply resolution/rescheduling, and Dual commitment screening.
         """
         a = analyze_outgoing(text, has_attachment)
-        made: List[Commitment] = []
+        made: list[Commitment] = []
         sit_id = getattr(sit, "sid", getattr(sit, "id", ""))
         th_id = getattr(sit, "thread_id", "")
 
@@ -643,7 +644,7 @@ class CommitmentLedger:
         counterparty: str,
         now: float,
         has_attachment: bool = False,
-    ) -> List[str]:
+    ) -> list[str]:
         """Counterparty answered a WAITING timer: attachment -> COMPLETED, else discounted to 35%."""
         touched = []
         for c in self.items.values():
@@ -667,7 +668,7 @@ class CommitmentLedger:
         c.needs_renegotiation = c.snooze_count >= 3
         self._log("status", c)
 
-    def proactive_snooze(self, cid: str, now: Optional[float] = None, delta_s: float = H) -> Optional[Commitment]:
+    def proactive_snooze(self, cid: str, now: float | None = None, delta_s: float = H) -> Commitment | None:
         """Auto-snooze an alerted commitment for `delta_s` (1h default) without escalating manual snooze_count."""
         curr = now if now is not None else time.time()
         with self._lock:
@@ -684,10 +685,10 @@ class CommitmentLedger:
         action: str,
         commitment_id: str = "",
         new_due: str = "",
-        offset_hours: Optional[float] = None,
-        now: Optional[float] = None,
+        offset_hours: float | None = None,
+        now: float | None = None,
         reason: str = "",
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Authoritative handler for live voice/user `manage_commitment` tool calls."""
         curr = now if now is not None else time.time()
         act = (action or "").strip().lower()
@@ -771,7 +772,7 @@ class CommitmentLedger:
         pi = 1.0 - (1.0 - c.base_priority) * math.exp(-1.5 * rho)
         return clamp(pi * (0.35 if c.replied_ts else 1.0), 0.0, 1.0)
 
-    def due_for_attention(self, now: float) -> List[Commitment]:
+    def due_for_attention(self, now: float) -> list[Commitment]:
         out = []
         for c in self.items.values():
             if c.status == "SNOOZED" and now >= c.next_eval_ts:
@@ -782,7 +783,7 @@ class CommitmentLedger:
                 out.append(c)
         return sorted(out, key=lambda c: -self.priority(c, now))
 
-    def get_open_commitments(self) -> List[Commitment]:
+    def get_open_commitments(self) -> list[Commitment]:
         return [c for c in self.items.values() if c.status in ("OPEN", "SNOOZED")]
 
     def create_commitment(
@@ -792,7 +793,7 @@ class CommitmentLedger:
         counterparty: str = "",
         thread_id: str = "",
         due_offset_hours: float = 12.0,
-        now: Optional[float] = None,
+        now: float | None = None,
     ) -> Commitment:
         curr = now if now is not None else time.time()
         c = self._new(
@@ -813,10 +814,10 @@ class CommitmentLedger:
         sit: Any,
         reply_text: str = "",
         counterparty: str = "",
-        now: Optional[float] = None,
+        now: float | None = None,
         has_attachment: bool = False,
         **kwargs: Any,
-    ) -> Tuple[str, Optional[Commitment]]:
+    ) -> tuple[str, Commitment | None]:
         """Backward-compatible adapter mapping process_outgoing_action to apply_outgoing."""
         curr = now if now is not None else time.time()
         label, made = self.apply_outgoing(

@@ -20,7 +20,7 @@ import math
 import threading
 import time
 from dataclasses import dataclass
-from typing import Any, Dict, Optional
+from typing import Any
 
 from brain.awareness.proactive.contracts import SituationSnapshot, UserFlowState
 from brain.awareness.proactive.hooks.cognitive_hooks import clamp
@@ -49,7 +49,7 @@ class AffectiveState:
     care_stance: CareStance
     emotional_summary: str
 
-    def to_dict(self) -> Dict[str, Any]:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "timestamp": round(self.timestamp, 3),
             "valence": round(self.valence, 3),
@@ -74,7 +74,7 @@ class AffectiveStateEngine:
         self._last_ts: float = time.time()
         self._peak_recent_frustration: float = 0.0
         self._has_critical_active: bool = False
-        self._latest: Optional[AffectiveState] = None
+        self._latest: AffectiveState | None = None
 
     def register_emotional_impulse(
         self,
@@ -93,7 +93,7 @@ class AffectiveStateEngine:
         with self._lock:
             self._has_critical_active = bool(active)
 
-    def update(self, sit: SituationSnapshot, now: Optional[float] = None) -> AffectiveState:
+    def update(self, sit: SituationSnapshot, now: float | None = None) -> AffectiveState:
         """Evolve emotional state smoothly toward observed situational signals."""
         curr = float(now if now is not None else sit.timestamp or time.time())
         with self._lock:
@@ -175,7 +175,7 @@ class AffectiveStateEngine:
             )
             return self._latest
 
-    def get_latest(self) -> Optional[AffectiveState]:
+    def get_latest(self) -> AffectiveState | None:
         with self._lock:
             return self._latest
 

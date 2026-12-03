@@ -9,12 +9,10 @@ from __future__ import annotations
 
 import logging
 import sqlite3
-from typing import Any, Dict, List, Optional
-
 
 # ── Migration Definitions (applied in list order) ────────────────────────────
 
-MIGRATIONS: List[Dict[str, str]] = [
+MIGRATIONS: list[dict[str, str]] = [
     {
         "version": "1.0.0",
         "description": "Base schema: conversations, messages, memory_kv, FTS5, triggers, indexes",
@@ -145,8 +143,8 @@ def get_current_version(conn: sqlite3.Connection) -> str:
 
 def run_migrations(
     conn: sqlite3.Connection,
-    logger: Optional[logging.Logger] = None,
-) -> List[str]:
+    logger: logging.Logger | None = None,
+) -> list[str]:
     """Applies pending schema migrations in order.
 
     For backward compatibility with existing databases that predate the
@@ -161,7 +159,7 @@ def run_migrations(
         List of version strings that were applied in this run.
     """
     applied_versions = _get_applied_versions(conn)
-    newly_applied: List[str] = []
+    newly_applied: list[str] = []
 
     # For pre-migration databases: if tables exist but migrations_applied
     # doesn't, we still need to run all migrations (they use IF NOT EXISTS)

@@ -9,7 +9,6 @@ checks so there is zero blocking on the hot audio loop.
 from __future__ import annotations
 
 import time
-from typing import List, Optional
 
 from brain.awareness.proactive.contracts import (
     ModalityTier,
@@ -38,15 +37,15 @@ class EnvironmentalWorldSignals:
         self,
         sit: SituationSnapshot,
         *,
-        now: Optional[float] = None,
+        now: float | None = None,
         allow_network: bool = True,
-    ) -> List[ProactiveEvent]:
+    ) -> list[ProactiveEvent]:
         curr = time.time() if now is None else now
         if not allow_network or (curr - self._last_checked_ts) < self.check_interval_s:
             return []
         self._last_checked_ts = curr
 
-        events: List[ProactiveEvent] = []
+        events: list[ProactiveEvent] = []
         loc = safe_get_user_location()
         lat = loc.get("lat")
         lon = loc.get("lon")

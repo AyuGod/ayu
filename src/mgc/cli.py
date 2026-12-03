@@ -114,6 +114,7 @@ def main():
 
     elif a.cmd == "run":
         import sys
+
         from .bandit import get_bandit
 
         b = get_bandit()
@@ -140,6 +141,7 @@ def main():
 
     elif a.cmd == "serve":
         import uvicorn
+
         from .server import app
         setup_cli_logging()
         h = a.host or gw.cp.get("gateway", "host", fallback="127.0.0.1").strip()
@@ -149,6 +151,7 @@ def main():
 
     elif a.cmd == "start":
         import uvicorn
+
         from .server import app
         setup_cli_logging()
 

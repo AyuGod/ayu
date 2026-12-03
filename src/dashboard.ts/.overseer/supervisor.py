@@ -10,10 +10,9 @@ Usage:
 
 from __future__ import annotations
 
-import sys
 import os
-import time
 import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -22,8 +21,6 @@ if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
 from core.config import (
-    DASHBOARD_DIR as DASH_DIR,
-    DASHBOARD_OVERSEER_DIR as OVERSEER_DIR,
     PROJECT_ROOT,
     VENV_PYTHON,
 )
@@ -31,7 +28,7 @@ from core.config import (
 try:
     from .crash_analyzer import CrashAnalyzer, WindowsCrashTrap
 except ImportError:
-    from crash_analyzer import CrashAnalyzer, WindowsCrashTrap  # type: ignore[no-redef]
+    from crash_analyzer import CrashAnalyzer  # type: ignore[no-redef]
 
 
 def run_supervised_dashboard() -> int:

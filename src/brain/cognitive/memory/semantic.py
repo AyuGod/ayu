@@ -15,11 +15,11 @@ import logging
 import sqlite3
 import time
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence, Union
+from typing import Any
 
 from brain.cognitive.security.provenance import Provenance, derive_provenance
-
 
 logger = logging.getLogger("AYU.Cognitive.Memory.Semantic")
 
@@ -34,7 +34,7 @@ class SemanticFact:
     status: str = "ACTIVE"              # "ACTIVE" | "SUPERSEDED"
     first_seen: float = field(default_factory=time.time)
     last_confirmed: float = field(default_factory=time.time)
-    evidence_ids: List[str] = field(default_factory=list)
+    evidence_ids: list[str] = field(default_factory=list)
     provenance: Provenance = Provenance.EXTERNAL_UNTRUSTED
     user_verified: bool = False
 
@@ -62,12 +62,12 @@ class SemanticMemoryManager:
         self.supersede_th = supersede_threshold
         self.min_consistency = min_replay_consistency
 
-        self._facts: Dict[str, SemanticFact] = {}
+        self._facts: dict[str, SemanticFact] = {}
         self._load_facts()
 
     def _load_facts(self):
         cursor = self.conn.cursor()
-        ev_map: Dict[str, List[str]] = {}
+        ev_map: dict[str, list[str]] = {}
         try:
             cursor.execute(
                 """
@@ -117,10 +117,10 @@ class SemanticMemoryManager:
         predicate: str,
         object_: str,
         initial_confidence: float = 0.80,
-        evidence_id: Optional[str] = None,
-        provenance: Union[int, str, Provenance] = Provenance.EXTERNAL_UNTRUSTED,
+        evidence_id: str | None = None,
+        provenance: int | str | Provenance = Provenance.EXTERNAL_UNTRUSTED,
         user_verified: bool = False,
-        now: Optional[float] = None,
+        now: float | None = None,
     ) -> SemanticFact:
         """
         Adds or revises a semantic fact using Bayesian updates with provenance tracking.
@@ -132,7 +132,7 @@ class SemanticMemoryManager:
         prov = Provenance.from_value(provenance)
 
         # Find existing active fact for same (subject, predicate)
-        existing: Optional[SemanticFact] = None
+        existing: SemanticFact | None = None
         for f in self._facts.values():
             if f.status == "ACTIVE" and f.subject.lower() == sub_low.lower() and f.predicate.lower() == pred_low.lower():
                 existing = f
@@ -248,10 +248,10 @@ class SemanticMemoryManager:
 
     def consolidate_sleep(
         self,
-        candidate_rules: List[Dict[str, Any]],
+        candidate_rules: list[dict[str, Any]],
         historical_episodes: Sequence[Any],
-        now: Optional[float] = None,
-    ) -> Dict[str, int]:
+        now: float | None = None,
+    ) -> dict[str, int]:
         """
         Anti-Hallucination Replay Verification:
         Tests candidate semantic rules distilled during sleep consolidation against historical episodes.
@@ -271,7 +271,7 @@ class SemanticMemoryManager:
             # Verify against historical episodes
             supporting_episodes = 0
             conflicting_episodes = 0
-            supporting_provs: List[Provenance] = []
+            supporting_provs: list[Provenance] = []
 
             for ep in historical_episodes:
                 text = (getattr(ep, "content", "") if hasattr(ep, "content") else str(ep)).lower()
@@ -311,10 +311,10 @@ class SemanticMemoryManager:
 
         return {"committed": committed, "rejected": rejected}
 
-    def get_active_facts(self) -> List[SemanticFact]:
+    def get_active_facts(self) -> list[SemanticFact]:
         return [f for f in self._facts.values() if f.status == "ACTIVE"]
 
-    def query_facts(self, subject: Optional[str] = None, predicate: Optional[str] = None) -> List[SemanticFact]:
+    def query_facts(self, subject: str | None = None, predicate: str | None = None) -> list[SemanticFact]:
         results = [f for f in self._facts.values() if f.status == "ACTIVE"]
         if subject:
             results = [f for f in results if f.subject.lower() == subject.lower().strip()]

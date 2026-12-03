@@ -36,26 +36,26 @@ This directory contains Model Context Protocol (MCP) servers installed for the p
 
 ## Antigravity MCP Configuration (`~/.gemini/config/mcp_config.json`)
 
-Both servers are registered in `C:\Users\theay\.gemini\config\mcp_config.json`:
+Both servers can be registered in `~/.gemini/config/mcp_config.json`:
 
 ```json
 {
   "mcpServers": {
     "windows-mcp": {
-      "command": "C:\\Users\\theay\\.local\\bin\\uv.exe",
+      "command": "uv",
       "args": [
         "--directory",
-        "Z:\\A.Y.U.bkp\\tools\\mcp\\windows-mcp",
+        "<repo-root>/src/tools/mcp/windows-mcp",
         "run",
         "windows-mcp",
         "serve"
       ]
     },
     "whatsapp": {
-      "command": "C:\\Users\\theay\\.local\\bin\\uv.exe",
+      "command": "uv",
       "args": [
         "--directory",
-        "Z:\\A.Y.U.bkp\\tools\\mcp\\whatsapp-mcp\\whatsapp-mcp-server",
+        "<repo-root>/src/tools/mcp/whatsapp-mcp/whatsapp-mcp-server",
         "run",
         "python",
         "main.py"

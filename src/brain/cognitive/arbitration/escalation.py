@@ -17,7 +17,6 @@ import enum
 import logging
 import time
 from dataclasses import dataclass
-from typing import Dict, Optional
 
 logger = logging.getLogger("AYU.Cognitive.Escalation")
 
@@ -57,7 +56,7 @@ class EscalationManager:
 
     def __init__(self, default_ack_timeout_sec: float = 180.0):
         self.default_ack_timeout = default_ack_timeout_sec
-        self._active_records: Dict[str, EscalationRecord] = {}
+        self._active_records: dict[str, EscalationRecord] = {}
 
     def select_initial_channel(
         self,
@@ -95,7 +94,7 @@ class EscalationManager:
         is_critical: bool = False,
         voice_permitted: bool = True,
         receptivity: float = 1.0,
-        now: Optional[float] = None,
+        now: float | None = None,
     ) -> NotificationChannel:
         """
         Registers an active dispatch and returns the chosen delivery channel.
@@ -130,9 +129,9 @@ class EscalationManager:
     def evaluate_escalation(
         self,
         proposal_id: str,
-        now: Optional[float] = None,
+        now: float | None = None,
         voice_permitted: bool = True,
-    ) -> Optional[NotificationChannel]:
+    ) -> NotificationChannel | None:
         """
         Checks if an unacknowledged notification should escalate up the ladder.
         Returns the new channel if escalated, or None.

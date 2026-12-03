@@ -5,15 +5,14 @@ PySide6 3D Face Avatar Widget integrating Mark-LVI Lip-Sync with WebEngine 3D Mo
 from __future__ import annotations
 
 import json
-from pathlib import Path
-import time
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from collections.abc import Sequence
+from typing import Any
 
 from face.face_server import get_face_server
 from face.lypsyn.lipsync import ModelLipSync
 
 try:
-    from PySide6.QtCore import QObject, QTimer, QUrl, Qt, Signal
+    from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal
     from PySide6.QtWidgets import QStackedLayout, QVBoxLayout, QWidget
     try:
         from PySide6.QtWebEngineCore import QWebEngineSettings  # type: ignore
@@ -54,7 +53,7 @@ class Face3DWidget(QWidget):  # type: ignore
       - set_state(state)
     """
 
-    def __init__(self, parent: Optional[Any] = None) -> None:
+    def __init__(self, parent: Any | None = None) -> None:
         app = None
         if QWidget is not object:
             try:
@@ -73,7 +72,7 @@ class Face3DWidget(QWidget):  # type: ignore
         self._server = get_face_server()
         self._port = self._server.start()
 
-        self._web_view: Optional[Any] = None
+        self._web_view: Any | None = None
         self._is_ready: bool = False
         self._state: str = "IDLE"
         self._speaking: bool = False
@@ -163,7 +162,7 @@ class Face3DWidget(QWidget):  # type: ignore
         """Updates mouth aperture and lip spread using Mark-LVI viseme formulation."""
         self.lipsync.update_mouth(openness, width)
 
-    def push_visemes(self, frames: Sequence[Tuple[float, float, float]], hop: float, at: float) -> None:
+    def push_visemes(self, frames: Sequence[tuple[float, float, float]], hop: float, at: float) -> None:
         """Posts continuous schedule of (level, openness, width) frames."""
         self.lipsync.push_visemes(frames, hop, at)
 

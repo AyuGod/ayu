@@ -15,7 +15,8 @@ from __future__ import annotations
 
 import copy
 import logging
-from typing import Any, Callable, Coroutine, Dict, List, Optional, Tuple
+from collections.abc import Callable, Coroutine
+from typing import Any
 
 from helpers.agent.transcript_hygiene import align_compaction_slice
 from tools.registry.runtime_utils import redact_secrets
@@ -31,7 +32,7 @@ _AGED_TOOL_HEAD = 260
 _AGED_TOOL_TAIL = 220
 
 
-def count_transcript_tokens(messages: List[Dict[str, Any]]) -> int:
+def count_transcript_tokens(messages: list[dict[str, Any]]) -> int:
     """Estimate token usage across OpenAI-format messages (~3.8 chars/token + overhead)."""
     total_chars = 0
     for m in messages:
@@ -62,12 +63,12 @@ def clean_digest_text(raw_text: str) -> str:
 
 
 def prune_aged_observations(
-    messages: List[Dict[str, Any]],
+    messages: list[dict[str, Any]],
     *,
     protect_head: int = 2,
     protect_tail: int = 6,
     char_limit: int = _AGED_TOOL_CHAR_LIMIT,
-) -> Tuple[List[Dict[str, Any]], int]:
+) -> tuple[list[dict[str, Any]], int]:
     """
     Deterministically compact bulky old `role="tool"` observations outside `[0:protect_head]`
     and `[-protect_tail:]` without calling any LLM. Returns `(new_messages, pruned_count)`.
@@ -77,7 +78,7 @@ def prune_aged_observations(
     if cutoff_hi <= protect_head:
         return list(messages), 0
 
-    out: List[Dict[str, Any]] = []
+    out: list[dict[str, Any]] = []
     pruned = 0
     for idx, msg in enumerate(messages):
         if (
@@ -125,9 +126,9 @@ class AyuTokenWindow:
         self.last_total_tokens: int = 0
         self.compaction_count: int = 0
         self.pruned_count: int = 0
-        self._queued_advisories: List[str] = []
+        self._queued_advisories: list[str] = []
 
-    def record_usage(self, usage: Optional[Dict[str, Any]]) -> None:
+    def record_usage(self, usage: dict[str, Any] | None) -> None:
         if not isinstance(usage, dict):
             return
         self.last_prompt_tokens = int(usage.get("prompt_tokens") or 0)
@@ -154,7 +155,7 @@ class AyuTokenWindow:
         base = (tool_output or "").rstrip()
         return f"{base}\n\n{extra}" if base else extra
 
-    def proactive_prune(self, messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    def proactive_prune(self, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Proactively shrink oversized (>1,200 char) old tool observations between rounds."""
         pruned_msgs, n_pruned = prune_aged_observations(
             messages,
@@ -168,18 +169,18 @@ class AyuTokenWindow:
             logger.debug("[TokenWindow] Proactively pruned %d aged tool observations.", n_pruned)
         return pruned_msgs
 
-    def needs_compaction(self, messages: List[Dict[str, Any]]) -> bool:
+    def needs_compaction(self, messages: list[dict[str, Any]]) -> bool:
         trigger = int(self.context_budget_tokens * self.threshold_ratio)
         est = max(self.last_prompt_tokens, count_transcript_tokens(messages))
         return est >= trigger
 
     async def compact_transcript(
         self,
-        messages: List[Dict[str, Any]],
+        messages: list[dict[str, Any]],
         *,
-        summarizer: Optional[Callable[[List[Dict[str, Any]]], Coroutine[Any, Any, Tuple[str, str]]]] = None,
+        summarizer: Callable[[list[dict[str, Any]]], Coroutine[Any, Any, tuple[str, str]]] | None = None,
         force: bool = False,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """
         Keep transcript within budget using deterministic pruning first, then bounded
         LLM digest fallback only if still over threshold (or `force=True`).
@@ -208,7 +209,7 @@ class AyuTokenWindow:
             return trimmed_msgs
 
         mid_slice = trimmed_msgs[lo:hi]
-        lines: List[str] = []
+        lines: list[str] = []
         for entry in mid_slice:
             role = str(entry.get("role") or "unknown")
             text = str(entry.get("content") or "")

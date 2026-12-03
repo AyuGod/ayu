@@ -13,12 +13,11 @@ Catches cross-platform pitfalls that hang or corrupt state silently on Windows:
 from __future__ import annotations
 
 import ast
-import os
 import re
 import sys
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable, List, Optional, Sequence
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -67,14 +66,14 @@ def _iter_python_files(root: Path, dirs: Sequence[str]) -> Iterable[Path]:
             yield p
 
 
-def _const_str(node: Optional[ast.AST]) -> Optional[str]:
+def _const_str(node: ast.AST | None) -> str | None:
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return node.value
     return None
 
 
-def _scan_ast_calls(py_file: Path, source: str, rel_str: str, lines: List[str]) -> List[AuditFinding]:
-    findings: List[AuditFinding] = []
+def _scan_ast_calls(py_file: Path, source: str, rel_str: str, lines: list[str]) -> list[AuditFinding]:
+    findings: list[AuditFinding] = []
     try:
         tree = ast.parse(source, filename=rel_str)
     except SyntaxError:
@@ -133,9 +132,9 @@ def _scan_ast_calls(py_file: Path, source: str, rel_str: str, lines: List[str]) 
 def audit_repository(
     repo_root: Path = REPO_ROOT,
     dirs: Sequence[str] = DEFAULT_AUDIT_DIRS,
-) -> List[AuditFinding]:
+) -> list[AuditFinding]:
     """Scan specified directories under `repo_root` and return all unsuppressed Win32/stdin issues."""
-    findings: List[AuditFinding] = []
+    findings: list[AuditFinding] = []
     for py_file in _iter_python_files(repo_root, dirs):
         rel_str = str(py_file.relative_to(repo_root)).replace("\\", "/")
         try:
@@ -159,7 +158,7 @@ def audit_repository(
     return findings
 
 
-def main(argv: Optional[Sequence[str]] = None) -> int:
+def main(argv: Sequence[str] | None = None) -> int:
     dirs = tuple(argv) if argv else DEFAULT_AUDIT_DIRS
     issues = audit_repository(REPO_ROOT, dirs)
     if not issues:

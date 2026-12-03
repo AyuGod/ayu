@@ -29,7 +29,7 @@ if _SRC_DIR not in sys.path:
 from pydantic import ValidationError
 
 from brain.cognitive.arbitration.timing import HwSnapshot
-from brain.cognitive.execution.action_gate import AutonomyLevel
+from brain.cognitive.security.action_gate import AutonomyLevel
 from brain.cognitive.execution.self_check import (
     DeliberationSelfCheck,
     InterventionStance,

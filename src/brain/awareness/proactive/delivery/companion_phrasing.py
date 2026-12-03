@@ -8,7 +8,7 @@ into natural, emotionally resonant human-companion speech & UI payloads.
 from __future__ import annotations
 
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 from brain.awareness.proactive.contracts import (
     CompanionTurn,
@@ -36,7 +36,7 @@ def _contextual_opener(
     flow: UserFlowState,
     sit: SituationSnapshot,
     count: int,
-    affect: Optional[AffectiveState],
+    affect: AffectiveState | None,
 ) -> str:
     if affect is not None and affect.care_stance == CareStance.GENTLE_EMPATHY:
         return "Hey — no rush at all, just checking in gently"
@@ -72,10 +72,10 @@ class CompanionPhrasing:
         sit: SituationSnapshot,
         user_name: str = "Boss",
         *,
-        affect: Optional[AffectiveState] = None,
-        reasoning: Optional[ReasoningTrace] = None,
+        affect: AffectiveState | None = None,
+        reasoning: ReasoningTrace | None = None,
     ) -> CompanionTurn:
-        events: List[ProactiveEvent] = list(decision.events)
+        events: list[ProactiveEvent] = list(decision.events)
         eff_tier = reasoning.chosen_tier if reasoning is not None else decision.tier
         channel = _tier_to_channel(eff_tier)
 
@@ -123,7 +123,7 @@ class CompanionPhrasing:
                 "never sound robotic or repeat system headers."
             )
 
-        meta: Dict[str, Any] = {
+        meta: dict[str, Any] = {
             "coalesced": decision.coalesced,
             "reason": decision.reason,
             "intervenability": round(sit.intervenability, 3),

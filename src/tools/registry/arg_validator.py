@@ -12,7 +12,8 @@ import copy
 import json
 import logging
 import re
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from collections.abc import Callable
+from typing import Any
 
 from tools.registry.catalog_index import BRIDGE_TOOL_NAMES
 
@@ -37,7 +38,7 @@ def normalize_json_schema(node: Any) -> Any:
     if not isinstance(node, dict):
         return node
 
-    out: Dict[str, Any] = {}
+    out: dict[str, Any] = {}
     for key, value in node.items():
         if key == "nullable":
             continue
@@ -96,12 +97,12 @@ def _format_validation_path(error: Any) -> str:
 
 
 def _json_error(message: str, **fields: Any) -> str:
-    payload: Dict[str, Any] = {"success": False, "error": message}
+    payload: dict[str, Any] = {"success": False, "error": message}
     payload.update(fields)
     return json.dumps(payload, ensure_ascii=False)
 
 
-def parse_bridge_calls(args: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+def parse_bridge_calls(args: dict[str, Any]) -> tuple[list[dict[str, Any]], str | None]:
     """Normalize ``tool_call`` arguments into ``[{name, arguments}, ...]`` entries.
 
     Tolerates batch ``{"calls": [...]}``, legacy single ``{"name": ..., "arguments": ...}``,
@@ -127,7 +128,7 @@ def parse_bridge_calls(args: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], Opti
     if not isinstance(raw_calls, list) or not raw_calls:
         return [], "tool_call 'calls' must be a non-empty array of {name, arguments}."
 
-    entries: List[Dict[str, Any]] = []
+    entries: list[dict[str, Any]] = []
     for idx, raw in enumerate(raw_calls):
         if not isinstance(raw, dict):
             return [], f"tool_call calls[{idx}] must be an object with 'name' and 'arguments'."
@@ -159,9 +160,9 @@ def parse_bridge_calls(args: Dict[str, Any]) -> Tuple[List[Dict[str, Any]], Opti
 
 def validate_bridge_call_args(
     tool_name: str,
-    args: Dict[str, Any],
-    schema_lookup: Callable[[str], Optional[Dict[str, Any]]],
-) -> Optional[str]:
+    args: dict[str, Any],
+    schema_lookup: Callable[[str], dict[str, Any] | None],
+) -> str | None:
     """Validate deferred arguments against the target tool's normalized schema.
 
     Returns ``None`` when valid (or fail-open on missing schema / external ``$ref``),

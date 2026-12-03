@@ -18,7 +18,7 @@ import re
 import sqlite3
 import tomllib
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any
 
 logger = logging.getLogger("mgc.scan.detectors")
 
@@ -47,13 +47,13 @@ class DiscoveryItem:
     line: int = 1
     symbol: str = ""
     confidence: float = 0.75
-    hints: Dict[str, Any] = field(default_factory=dict)
-    evidence: List[str] = field(default_factory=list)
+    hints: dict[str, Any] = field(default_factory=dict)
+    evidence: list[str] = field(default_factory=list)
 
 
-def load_detector_rules(mgc_dir: Optional[pathlib.Path] = None) -> Dict[str, Any]:
+def load_detector_rules(mgc_dir: pathlib.Path | None = None) -> dict[str, Any]:
     """Load bundled TOML rules merged cleanly with optional workspace overrides."""
-    rules: Dict[str, Any] = {}
+    rules: dict[str, Any] = {}
     if BUNDLED_RULES_PATH.is_file():
         rules = tomllib.loads(BUNDLED_RULES_PATH.read_text(encoding="utf-8"))
 
@@ -74,10 +74,10 @@ def load_detector_rules(mgc_dir: Optional[pathlib.Path] = None) -> Dict[str, Any
 
 def is_messaging_mcp_candidate(
     server_name: str,
-    tool_names: List[str],
+    tool_names: list[str],
     source_text: str = "",
-    rules: Optional[Dict[str, Any]] = None,
-) -> Tuple[bool, str, str]:
+    rules: dict[str, Any] | None = None,
+) -> tuple[bool, str, str]:
     """
     Capability classifier separating real messaging/social MCP servers from
     sandbox execution, browser automation, or dev/system servers using AST parameter
@@ -166,9 +166,9 @@ def is_messaging_mcp_candidate(
 def discover_sqlite_chat_stores(
     root: pathlib.Path,
     *,
-    rules: Optional[Dict[str, Any]] = None,
+    rules: dict[str, Any] | None = None,
     max_depth: int = 6,
-) -> List[DiscoveryItem]:
+) -> list[DiscoveryItem]:
     """
     Introspects SQLite `.db` / `.sqlite` / `.sqlite3` files inside `root` without
     hardcoding bridge paths, matching generic chat table/column topologies:
@@ -178,7 +178,7 @@ def discover_sqlite_chat_stores(
     skip_dirs = set(rules.get("exclusions", {}).get("skip_dirs", ()))
     skip_dirs.update({"tests", "test", "__pycache__", "node_modules", ".venv", "venv", ".git"})
 
-    found: List[DiscoveryItem] = []
+    found: list[DiscoveryItem] = []
     root_resolved = root.resolve()
 
     for dirpath, dirs, filenames in os.walk(root_resolved):
@@ -275,7 +275,7 @@ def discover_sqlite_chat_stores(
     return found
 
 
-def _infer_file_platform(rel_str: str, src: str, rules: Dict[str, Any]) -> str:
+def _infer_file_platform(rel_str: str, src: str, rules: dict[str, Any]) -> str:
     low_rel = rel_str.lower()
     low_src = src.lower()
     for plat_cand, pcfg in (rules.get("platforms") or {}).items():
@@ -290,7 +290,7 @@ def _infer_file_platform(rel_str: str, src: str, rules: Dict[str, Any]) -> str:
     return "generic"
 
 
-def _extract_route_from_ast_decorator(deco: ast.expr) -> Optional[str]:
+def _extract_route_from_ast_decorator(deco: ast.expr) -> str | None:
     if isinstance(deco, ast.Call):
         for arg in deco.args:
             if isinstance(arg, ast.Constant) and isinstance(arg.value, str) and arg.value.startswith("/"):
@@ -304,8 +304,8 @@ def _extract_route_from_ast_decorator(deco: ast.expr) -> Optional[str]:
 def discover_routes_and_outbound(
     root: pathlib.Path,
     *,
-    rules: Optional[Dict[str, Any]] = None,
-) -> Tuple[List[DiscoveryItem], List[DiscoveryItem]]:
+    rules: dict[str, Any] | None = None,
+) -> tuple[list[DiscoveryItem], list[DiscoveryItem]]:
     """
     Scans any Python/JS/TS/Go codebase dynamically via AST & parameter/call signatures:
       - Inbound HTTP/WebSocket webhook routes (`route`) regardless of handler function name
@@ -313,20 +313,24 @@ def discover_routes_and_outbound(
     """
     rules = rules or load_detector_rules()
     skip_dirs = {d.lower() for d in rules.get("exclusions", {}).get("skip_dirs", ())}
-    skip_dirs.update({"tests", "test", ".venv", "venv", "node_modules", "__pycache__", ".git"})
+    skip_dirs.update({
+        "tests", "test", ".venv", "venv", "node_modules", "__pycache__", ".git",
+        "packages", "whatsapp-mcp", "windows-mcp", "scratch", ".config", ".logs",
+        ".pytest_cache", "site-packages", ".mypy_cache", ".ruff_cache",
+    })
 
     sh = rules.get("schema_hints", {})
-    rec_params: Set[str] = {s.lower() for s in sh.get("recipient_params", ("recipient", "to", "target", "chat_id", "channel_id", "thread_id", "jid", "phone", "user", "username"))}
-    msg_params: Set[str] = {s.lower() for s in sh.get("message_params", ("message", "text", "body", "content", "msg", "reply"))}
-    route_kw: Tuple[str, ...] = tuple(sh.get("route_keywords", ("webhook", "ingest", "hook", "message", "events", "callback")))
-    sdk_send_calls: Set[str] = set()
+    rec_params: set[str] = {s.lower() for s in sh.get("recipient_params", ("recipient", "to", "target", "chat_id", "channel_id", "thread_id", "jid", "phone", "user", "username"))}
+    msg_params: set[str] = {s.lower() for s in sh.get("message_params", ("message", "text", "body", "content", "msg", "reply"))}
+    route_kw: tuple[str, ...] = tuple(sh.get("route_keywords", ("webhook", "ingest", "hook", "message", "events", "callback")))
+    sdk_send_calls: set[str] = set()
     for pcfg in (rules.get("platforms") or {}).values():
         for c in pcfg.get("calls", ()):
             if any(k in c.lower() for k in ("send", "post", "create")):
                 sdk_send_calls.add(c.lower())
 
-    routes: List[DiscoveryItem] = []
-    outbounds: List[DiscoveryItem] = []
+    routes: list[DiscoveryItem] = []
+    outbounds: list[DiscoveryItem] = []
     root_resolved = root.resolve()
 
     for dirpath, dirs, files in os.walk(root_resolved):

@@ -17,14 +17,15 @@ import os
 import sqlite3
 import threading
 import time
+from collections.abc import Iterable
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, Iterable, Optional
+from typing import Any
 
 logger = logging.getLogger("AYU.MGC.Sources")
 
 
-def _resolve_wa_bridge_db(explicit: Optional[Path | str] = None) -> Optional[Path]:
+def _resolve_wa_bridge_db(explicit: Path | str | None = None) -> Path | None:
     """Dynamically resolve WhatsApp / chat SQLite DB path via explicit arg, env, config, or schema discovery."""
     if explicit:
         return Path(explicit)
@@ -109,7 +110,7 @@ class SqliteBridgeSource(BaseChatSource):
     def __init__(
         self,
         platform: str = "bridge",
-        db_path: Optional[Path | str] = None,
+        db_path: Path | str | None = None,
         *,
         table: str = "messages",
         id_col: str = "id",
@@ -140,7 +141,7 @@ class SqliteBridgeSource(BaseChatSource):
         self.filename_col = filename_col
         self.poll_interval = poll_interval_sec
         self.owner_aliases = tuple(owner_aliases) or ("owner",)
-        self._thread: Optional[threading.Thread] = None
+        self._thread: threading.Thread | None = None
         self._last_seen_ts: Any = ""
         self._seen_ids: set[str] = set()
         self._table_cols: set[str] = set()
@@ -343,7 +344,7 @@ class WhatsAppBridgeSource(SqliteBridgeSource):
 
     def __init__(
         self,
-        db_path: Optional[Path | str] = None,
+        db_path: Path | str | None = None,
         poll_interval_sec: float = 1.2,
     ):
         resolved = _resolve_wa_bridge_db(db_path)
@@ -397,22 +398,22 @@ class InstagramSource(BaseChatSource):
 class SourceManager:
     """Manages active chat source watchers across all platforms."""
 
-    _instance: Optional["SourceManager"] = None
+    _instance: SourceManager | None = None
     _lock = threading.Lock()
 
     @classmethod
-    def get_instance(cls) -> "SourceManager":
+    def get_instance(cls) -> SourceManager:
         with cls._lock:
             if cls._instance is None:
                 cls._instance = cls()
             return cls._instance
 
     def __init__(self, auto_discover: bool = True):
-        self._sources: Dict[str, BaseChatSource] = {}
+        self._sources: dict[str, BaseChatSource] = {}
         if auto_discover:
             self.discover_and_register()
 
-    def discover_and_register(self, root_path: Optional[Path | str] = None) -> None:
+    def discover_and_register(self, root_path: Path | str | None = None) -> None:
         """Dynamically discovers active SQLite bridges without hardcoding platform paths."""
         seen_paths: set[str] = {
             str(Path(s.db_path).resolve())
@@ -464,7 +465,7 @@ class SourceManager:
             except Exception as e:
                 logger.debug("[SourceManager] Error stopping source '%s': %s", name, e)
 
-    def get_source(self, name: str) -> Optional[BaseChatSource]:
+    def get_source(self, name: str) -> BaseChatSource | None:
         return self._sources.get(name.lower().strip())
 
 

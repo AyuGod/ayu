@@ -17,8 +17,9 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+from typing import Any
 
 logger = logging.getLogger("AYU.Tools.ToolRoute")
 
@@ -30,13 +31,13 @@ class ToolMirrorRoute:
     """Defines a bidirectional bridge between a Native Primary tool and its MCP Mirror."""
     native_tool: str
     mcp_mirror: str
-    to_native_adapter: Optional[Callable[[Dict[str, Any]], Dict[str, Any]]] = None
-    to_mcp_adapter: Optional[Callable[[Dict[str, Any]], Dict[str, Any]]] = None
-    condition: Optional[Callable[[Dict[str, Any], Dict[str, Any]], bool]] = None
-    aliases: List[str] = field(default_factory=list)
+    to_native_adapter: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+    to_mcp_adapter: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+    condition: Callable[[dict[str, Any], dict[str, Any]], bool] | None = None
+    aliases: list[str] = field(default_factory=list)
     primary_for_mcp: bool = True
 
-    def adapt_to_native(self, mcp_args: Dict[str, Any]) -> Dict[str, Any]:
+    def adapt_to_native(self, mcp_args: dict[str, Any]) -> dict[str, Any]:
         """Translates MCP arguments to native tool parameters."""
         if self.to_native_adapter:
             try:
@@ -48,7 +49,7 @@ class ToolMirrorRoute:
                 )
         return dict(mcp_args)
 
-    def adapt_to_mcp(self, native_args: Dict[str, Any]) -> Dict[str, Any]:
+    def adapt_to_mcp(self, native_args: dict[str, Any]) -> dict[str, Any]:
         """Translates native tool parameters to MCP arguments."""
         if self.to_mcp_adapter:
             try:
@@ -60,7 +61,7 @@ class ToolMirrorRoute:
                 )
         return dict(native_args)
 
-    def should_fallback(self, native_result: Dict[str, Any], native_args: Dict[str, Any]) -> bool:
+    def should_fallback(self, native_result: dict[str, Any], native_args: dict[str, Any]) -> bool:
         """Determines if the failed native result qualifies for MCP mirror fallback."""
         if self.condition:
             try:
@@ -73,8 +74,8 @@ class ToolMirrorRoute:
 
 # ── In-Memory Route Registry ──────────────────────────────────────────────────
 
-_ROUTES_BY_NATIVE: Dict[str, ToolMirrorRoute] = {}
-_ROUTES_BY_MCP: Dict[str, ToolMirrorRoute] = {}
+_ROUTES_BY_NATIVE: dict[str, ToolMirrorRoute] = {}
+_ROUTES_BY_MCP: dict[str, ToolMirrorRoute] = {}
 
 
 def register_mirror_route(route: ToolMirrorRoute) -> None:
@@ -97,7 +98,7 @@ def register_mirror_route(route: ToolMirrorRoute) -> None:
 
 # ── Built-in Parameter Adapters ───────────────────────────────────────────────
 
-def _adapt_mcp_app_to_native_open_app(args: Dict[str, Any]) -> Dict[str, Any]:
+def _adapt_mcp_app_to_native_open_app(args: dict[str, Any]) -> dict[str, Any]:
     """Maps windows_mcp__App arguments to native open_app parameters."""
     target_app = (
         args.get("name")
@@ -116,7 +117,7 @@ def _adapt_mcp_app_to_native_open_app(args: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _adapt_native_open_app_to_mcp_app(args: Dict[str, Any]) -> Dict[str, Any]:
+def _adapt_native_open_app_to_mcp_app(args: dict[str, Any]) -> dict[str, Any]:
     """Maps native open_app parameters to windows_mcp__App arguments."""
     if "_original_mcp_mirror" in args:
         orig = args["_original_mcp_mirror"]
@@ -129,14 +130,14 @@ def _adapt_native_open_app_to_mcp_app(args: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _condition_open_app_fallback(res: Dict[str, Any], args: Dict[str, Any]) -> bool:
+def _condition_open_app_fallback(res: dict[str, Any], args: dict[str, Any]) -> bool:
     """Only fallback to Windows MCP if PC target and native launch failed."""
     if args.get("target") == "phone":
         return False
     return not res.get("success", False)
 
 
-def _adapt_mcp_powershell_to_native_bash(args: Dict[str, Any]) -> Dict[str, Any]:
+def _adapt_mcp_powershell_to_native_bash(args: dict[str, Any]) -> dict[str, Any]:
     """Maps windows_mcp__PowerShell arguments to native bash__run_script parameters."""
     return {
         "command": args.get("command") or args.get("script") or "",
@@ -144,14 +145,14 @@ def _adapt_mcp_powershell_to_native_bash(args: Dict[str, Any]) -> Dict[str, Any]
     }
 
 
-def _adapt_native_bash_to_mcp_powershell(args: Dict[str, Any]) -> Dict[str, Any]:
+def _adapt_native_bash_to_mcp_powershell(args: dict[str, Any]) -> dict[str, Any]:
     """Maps native bash__run_script parameters to windows_mcp__PowerShell arguments."""
     return {
         "command": args.get("command") or args.get("script") or "",
     }
 
 
-def _adapt_native_python_to_mcp_powershell(args: Dict[str, Any]) -> Dict[str, Any]:
+def _adapt_native_python_to_mcp_powershell(args: dict[str, Any]) -> dict[str, Any]:
     """Wraps Python code for execution via windows_mcp__PowerShell."""
     code = args.get("code") or args.get("script") or ""
     return {
@@ -159,7 +160,7 @@ def _adapt_native_python_to_mcp_powershell(args: Dict[str, Any]) -> Dict[str, An
     }
 
 
-def _adapt_mcp_fs_to_native(args: Dict[str, Any]) -> Dict[str, Any]:
+def _adapt_mcp_fs_to_native(args: dict[str, Any]) -> dict[str, Any]:
     """Maps windows_mcp__FileSystem arguments to native file tools."""
     return {
         "path": args.get("path") or args.get("file_path") or "",
@@ -167,7 +168,7 @@ def _adapt_mcp_fs_to_native(args: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _adapt_native_file_to_mcp_fs(args: Dict[str, Any]) -> Dict[str, Any]:
+def _adapt_native_file_to_mcp_fs(args: dict[str, Any]) -> dict[str, Any]:
     """Maps native file arguments to windows_mcp__FileSystem arguments."""
     return {
         "mode": "read",
@@ -265,8 +266,8 @@ def auto_discover_mirror_routes() -> int:
 
 def resolve_incoming_call(
     tool_name: str,
-    args: Dict[str, Any],
-) -> Tuple[str, Dict[str, Any], bool]:
+    args: dict[str, Any],
+) -> tuple[str, dict[str, Any], bool]:
     """
     Pre-Flight Resolution:
     If tool_name is an MCP mirror (or alias) of a native primary tool,
@@ -310,14 +311,14 @@ def resolve_incoming_call(
     return tool_name, args, False
 
 
-def get_primary_native_for_mcp(mcp_tool_name: str) -> Optional[str]:
+def get_primary_native_for_mcp(mcp_tool_name: str) -> str | None:
     """Return the primary native tool name for an MCP mirror, if one is registered."""
     clean = (mcp_tool_name or "").strip().lower()
     route = _ROUTES_BY_MCP.get(clean)
     return route.native_tool if route else None
 
 
-def get_mcp_mirror_annotation(mcp_tool_name: str) -> Optional[str]:
+def get_mcp_mirror_annotation(mcp_tool_name: str) -> str | None:
     """
     Schema Badging:
     Returns standard [STRICT FALLBACK ONLY] annotation for tool.py schema injection
@@ -333,7 +334,7 @@ def get_mcp_mirror_annotation(mcp_tool_name: str) -> Optional[str]:
     return None
 
 
-def get_fallback_route(native_tool_name: str) -> Optional[ToolMirrorRoute]:
+def get_fallback_route(native_tool_name: str) -> ToolMirrorRoute | None:
     """
     In-Flight Fallback Resolution:
     Returns the ToolMirrorRoute for a failing native tool, if registered.
@@ -342,7 +343,7 @@ def get_fallback_route(native_tool_name: str) -> Optional[ToolMirrorRoute]:
     return _ROUTES_BY_NATIVE.get(clean)
 
 
-def list_registered_mirror_pairs() -> List[Dict[str, str]]:
+def list_registered_mirror_pairs() -> list[dict[str, str]]:
     """Returns a list of all currently registered native <-> mcp mirror pairs."""
     return [
         {"native": r.native_tool, "mcp_mirror": r.mcp_mirror}
@@ -352,8 +353,8 @@ def list_registered_mirror_pairs() -> List[Dict[str, str]]:
 
 def handle_no_tool_available(
     tool_name: str,
-    error_detail: Optional[str] = None,
-) -> Dict[str, Any]:
+    error_detail: str | None = None,
+) -> dict[str, Any]:
     """
     Standardized Error Response:
     Signaled to the LLM when neither native actions nor external MCP bridges provide

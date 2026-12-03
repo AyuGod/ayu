@@ -6,24 +6,23 @@ and diurnal-weekend Hawkes absence detection.
 """
 
 from brain.cognitive.sensory.bus import (
-    SensorEvent,
     EventSpine,
+    SensorEvent,
     get_event_spine,
 )
+from brain.cognitive.sensory.coverage import (
+    ChannelCoverageRecord,
+    ChannelStatus,
+    SensorCoverageMonitor,
+)
+from brain.cognitive.sensory.hawkes import ContactArrivalHistory, DiurnalHawkesAbsenceDetector
+from brain.cognitive.sensory.phone_bridge import (
+    MobileNotificationEnvelope,
+    PhoneBridge,
+)
+from brain.cognitive.sensory.pseudonymizer import ReversiblePseudonymizer
 from brain.cognitive.sensory.screen_diff import PerceptualScreenDiffDetector
 from brain.cognitive.sensory.vad_worker import AcousticCoherenceAnalyzer
-from brain.cognitive.sensory.pseudonymizer import ReversiblePseudonymizer
-from brain.cognitive.sensory.hawkes import DiurnalHawkesAbsenceDetector, ContactArrivalHistory
-
-from brain.cognitive.sensory.coverage import (
-    SensorCoverageMonitor,
-    ChannelStatus,
-    ChannelCoverageRecord,
-)
-from brain.cognitive.sensory.phone_bridge import (
-    PhoneBridge,
-    MobileNotificationEnvelope,
-)
 
 __all__ = [
     "SensorEvent",

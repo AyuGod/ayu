@@ -8,21 +8,19 @@ Usage:
 
 from __future__ import annotations
 
-import sys
-import os
 import json
+import sys
 from pathlib import Path
 
 _SRC = Path(__file__).resolve().parents[2]
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
-from core.config import DASHBOARD_OVERSEER_DIR as OVERSEER_DIR
 
 try:
-    from .crash_analyzer import CrashAnalyzer, LAST_REPORT_MD, LAST_REPORT_JSON
+    from .crash_analyzer import LAST_REPORT_JSON, LAST_REPORT_MD, CrashAnalyzer
 except ImportError:
-    from crash_analyzer import CrashAnalyzer, LAST_REPORT_MD, LAST_REPORT_JSON  # type: ignore[no-redef]
+    from crash_analyzer import LAST_REPORT_JSON, LAST_REPORT_MD, CrashAnalyzer  # type: ignore[no-redef]
 
 
 def run_diagnostics() -> None:
@@ -47,7 +45,7 @@ def run_diagnostics() -> None:
     print("[2/3] Checking latest Overseer crash report...")
     if LAST_REPORT_JSON.exists():
         try:
-            with open(LAST_REPORT_JSON, "r", encoding="utf-8") as f:
+            with open(LAST_REPORT_JSON, encoding="utf-8") as f:
                 data = json.load(f)
             print(f"  📄 Report Timestamp: {data.get('timestamp')}")
             print(f"  💥 Event Type: {data.get('event_type')}")

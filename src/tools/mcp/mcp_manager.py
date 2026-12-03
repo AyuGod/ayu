@@ -15,7 +15,7 @@ import logging
 import sys
 import threading
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any
 
 # Ensure project root and src are in sys.path when executed directly
 _SRC_BOOTSTRAP = Path(__file__).resolve().parents[2]
@@ -23,18 +23,14 @@ if str(_SRC_BOOTSTRAP) not in sys.path:
     sys.path.insert(0, str(_SRC_BOOTSTRAP))
 
 from core.config import (
-    PROJECT_ROOT as _PROJECT_ROOT,
-    SRC_DIR as _SRC,
-    TOOLS_DIR as _TOOLS_DIR,
     TOOLS_MCP_DIR as _CURRENT_DIR,
 )
-
-from tools.mcp.code_sandbox import CodeSandboxTool
 from tools.mcp.bridge import (
     GenericMCPBridge,
     MCPBridgeManager,
     MCPConfigRegistry,
 )
+from tools.mcp.code_sandbox import CodeSandboxTool
 
 logger = logging.getLogger("AYU.MCPManager")
 
@@ -42,18 +38,18 @@ logger = logging.getLogger("AYU.MCPManager")
 class MCPManager:
     """Primary facade for all MCP communications and Code Sandbox within AYU."""
 
-    _instance: Optional[MCPManager] = None
+    _instance: MCPManager | None = None
     _lock = threading.Lock()
 
-    def __init__(self, registry_path: Optional[Path] = None):
+    def __init__(self, registry_path: Path | None = None):
         self._config_registry = MCPConfigRegistry(registry_path)
         self.sandbox = CodeSandboxTool()
         self.bridge_manager = MCPBridgeManager(self._config_registry, self.sandbox)
-        self._loop: Optional[asyncio.AbstractEventLoop] = None
+        self._loop: asyncio.AbstractEventLoop | None = None
         self._registered_with_ayu = False
 
     @classmethod
-    def get_instance(cls, registry_path: Optional[Path] = None) -> MCPManager:
+    def get_instance(cls, registry_path: Path | None = None) -> MCPManager:
         """Thread-safe singleton accessor."""
         with cls._lock:
             if cls._instance is None:
@@ -66,7 +62,7 @@ class MCPManager:
         with cls._lock:
             cls._instance = None
 
-    def get_bridge(self, name: str) -> Optional[GenericMCPBridge]:
+    def get_bridge(self, name: str) -> GenericMCPBridge | None:
         """Access any bridge by server name or prefix (e.g. 'github', 'windows_mcp', 'whatsapp', 'filesystem')."""
         return self.bridge_manager.get_bridge(name)
 
@@ -84,18 +80,18 @@ class MCPManager:
     def is_initialized(self) -> bool:
         return self.bridge_manager.is_initialized
 
-    async def initialize(self) -> Dict[str, bool]:
+    async def initialize(self) -> dict[str, bool]:
         """Asynchronously initializes and establishes connections to all enabled MCP servers."""
         logger.info("[MCPManager] Initializing all configured MCP server bridges...")
         res = await self.bridge_manager.initialize()
         logger.info("[MCPManager] Initialization status: %s", res)
         return res
 
-    async def warm_up_servers_async(self, server_names: Optional[List[str]] = None) -> Dict[str, bool]:
+    async def warm_up_servers_async(self, server_names: list[str] | None = None) -> dict[str, bool]:
         """Asynchronously pre-warms critical MCP servers in the background without blocking."""
         return await self.bridge_manager.warm_up_servers(server_names)
 
-    def warm_up_in_background(self, server_names: Optional[List[str]] = None) -> None:
+    def warm_up_in_background(self, server_names: list[str] | None = None) -> None:
         """Fires an unawaited non-blocking background task to warm up critical servers."""
         try:
             loop = asyncio.get_running_loop()
@@ -118,7 +114,7 @@ class MCPManager:
         format_type: str = "gemini",
         include_sandbox: bool = True,
         force_refresh: bool = False,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """
         Returns all aggregated tools across all connected MCP servers and the Code Sandbox
         formatted for the requested model ('gemini', 'openai', 'anthropic', 'raw').
@@ -129,13 +125,13 @@ class MCPManager:
             force_refresh=force_refresh,
         )
 
-    async def get_tool_declarations(self, force_refresh: bool = False) -> List[Dict[str, Any]]:
+    async def get_tool_declarations(self, force_refresh: bool = False) -> list[dict[str, Any]]:
         """Compatibility accessor returning Gemini Live function declarations."""
         return await self.bridge_manager.get_gemini_tool_declarations(force_refresh=force_refresh)
 
     # ── Tool Execution & Feedback ────────────────────────────────────────────
 
-    async def execute_tool(self, tool_name: str, arguments: Optional[Dict[str, Any]] = None) -> Any:
+    async def execute_tool(self, tool_name: str, arguments: dict[str, Any] | None = None) -> Any:
         """
         Dispatches a tool call from Gemini Live or an autonomous agent loop to either
         the appropriate MCP bridge or the Code Sandbox.
@@ -154,7 +150,7 @@ class MCPManager:
                 "output": f"[Dispatch Error in '{tool_name}'] {exc}. Please verify tool name and arguments.",
             }
 
-    def execute_tool_sync(self, tool_name: str, arguments: Optional[Dict[str, Any]] = None) -> Any:
+    def execute_tool_sync(self, tool_name: str, arguments: dict[str, Any] | None = None) -> Any:
         """Synchronous wrapper for tool dispatching (safe to call from sync workers or UI threads)."""
         try:
             loop = asyncio.get_running_loop()
@@ -180,12 +176,12 @@ class MCPManager:
 
         cache_file = _CURRENT_DIR / "cached_declarations.json"
         config_file = self._config_registry.config_file
-        decls: List[Dict[str, Any]] = []
+        decls: list[dict[str, Any]] = []
 
         # Attempt to load declarations from cache first for instantaneous startup
         if not force_refresh and cache_file.is_file():
             try:
-                with open(cache_file, "r", encoding="utf-8") as f:
+                with open(cache_file, encoding="utf-8") as f:
                     decls = json.load(f)
                 logger.info("[MCPManager] Loaded %d declarations from cache.", len(decls))
             except Exception as err:
@@ -271,7 +267,7 @@ class MCPManager:
         else:
             return asyncio.run(_run_isolated())
 
-    async def health_check(self) -> Dict[str, Any]:
+    async def health_check(self) -> dict[str, Any]:
         """Returns health and tool counts for all servers and the sandbox."""
         status = await self.bridge_manager.health_check()
         status["code_sandbox"] = {
@@ -281,17 +277,17 @@ class MCPManager:
         return status
 
 
-def get_mcp_manager(registry_path: Optional[Path] = None) -> MCPManager:
+def get_mcp_manager(registry_path: Path | None = None) -> MCPManager:
     """Convenience getter for the global MCPManager singleton."""
     return MCPManager.get_instance(registry_path)
 
 
-async def execute_tool(tool_name: str, arguments: Optional[Dict[str, Any]] = None) -> Any:
+async def execute_tool(tool_name: str, arguments: dict[str, Any] | None = None) -> Any:
     """Module-level asynchronous dispatcher."""
     return await get_mcp_manager().execute_tool(tool_name, arguments)
 
 
-def execute_tool_sync(tool_name: str, arguments: Optional[Dict[str, Any]] = None) -> Any:
+def execute_tool_sync(tool_name: str, arguments: dict[str, Any] | None = None) -> Any:
     """Module-level synchronous dispatcher."""
     return get_mcp_manager().execute_tool_sync(tool_name, arguments)
 

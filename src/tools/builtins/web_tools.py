@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any, Dict, Optional
+from typing import Any
 
 from tools.registry.registry import registry
 
 
-async def _handle_search_web(args: Dict[str, Any], context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+async def _handle_search_web(args: dict[str, Any], context: dict[str, Any] | None = None) -> dict[str, Any]:
     from helpers.agent.tools.file_workspace import execute_search_web
     return await asyncio.to_thread(
         execute_search_web,
@@ -17,7 +17,7 @@ async def _handle_search_web(args: Dict[str, Any], context: Optional[Dict[str, A
     )
 
 
-_SEARCH_WEB_SCHEMA: Dict[str, Any] = {
+_SEARCH_WEB_SCHEMA: dict[str, Any] = {
     "name": "search_web",
     "description": (
         "Searches the live internet and online documentation using DuckDuckGo. "

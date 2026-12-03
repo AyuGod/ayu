@@ -14,7 +14,7 @@ import sqlite3
 import threading
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -253,7 +253,7 @@ class MessagesDBManager:
         clean_body = (content or "").strip()
         clean_dir = "outgoing" if direction.lower() == "outgoing" else "incoming"
         ts = timestamp if timestamp is not None else time.time()
-        created_at_iso = datetime.fromtimestamp(ts, tz=timezone.utc).isoformat()
+        created_at_iso = datetime.fromtimestamp(ts, tz=UTC).isoformat()
         meta_json = json.dumps(metadata or {}, ensure_ascii=False)
         attach_json = json.dumps(attachments or [], ensure_ascii=False)
 

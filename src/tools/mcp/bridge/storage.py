@@ -21,15 +21,15 @@ import json
 import logging
 import os
 import re
-import time
 import urllib.parse
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any
 
 try:
-    from PIL import Image as PILImage
     import io as _io
+
+    from PIL import Image as PILImage
     _HAS_PIL = True
 except ImportError:
     _HAS_PIL = False
@@ -42,7 +42,6 @@ except ImportError:
 
 from core.config import (
     MCP_STORAGE_DIR as DEFAULT_MCP_STORAGE_DIR,
-    PROJECT_ROOT as _PROJECT_ROOT,
 )
 
 logger = logging.getLogger("AYU.MCPStorage")
@@ -58,9 +57,9 @@ _IMAGE_KEYS = {"url", "hdurl", "image", "img_src", "image_url", "media_url", "hr
 class MCPStorage:
     """Manages persistent logging of tool calls and downloading/storing image assets."""
 
-    _instance: Optional[MCPStorage] = None
+    _instance: MCPStorage | None = None
 
-    def __init__(self, base_dir: Optional[Path] = None):
+    def __init__(self, base_dir: Path | None = None):
         self.base_dir = Path(base_dir) if base_dir else DEFAULT_MCP_STORAGE_DIR
         self.logs_dir = self.base_dir / "logs"
         self.images_dir = self.base_dir / "images"
@@ -74,7 +73,7 @@ class MCPStorage:
                 logger.debug("Storage directory creation notice for %s: %s", d, e)
 
     @classmethod
-    def get_instance(cls, base_dir: Optional[Path] = None) -> MCPStorage:
+    def get_instance(cls, base_dir: Path | None = None) -> MCPStorage:
         """Singleton accessor."""
         if cls._instance is None:
             cls._instance = cls(base_dir)
@@ -89,7 +88,7 @@ class MCPStorage:
         unique_suffix = os.urandom(3).hex()
         return f"{timestamp_str}_{safe_tool}_{unique_suffix}"
 
-    def _get_image_dimensions(self, image_bytes: bytes) -> Tuple[Optional[int], Optional[int], Optional[str]]:
+    def _get_image_dimensions(self, image_bytes: bytes) -> tuple[int | None, int | None, str | None]:
         """Extracts width, height, and format if PIL is available."""
         if not _HAS_PIL:
             return None, None, None
@@ -99,9 +98,9 @@ class MCPStorage:
         except Exception:
             return None, None, None
 
-    def _extract_image_urls(self, structured_data: Any, output_texts: List[str]) -> List[str]:
+    def _extract_image_urls(self, structured_data: Any, output_texts: list[str]) -> list[str]:
         """Extracts all HTTP image URLs from structured JSON or raw text output."""
-        urls: List[str] = []
+        urls: list[str] = []
         seen = set()
 
         def add_url(u: str) -> None:
@@ -139,7 +138,7 @@ class MCPStorage:
 
         return urls
 
-    async def _download_image_url(self, url: str, timeout_seconds: float = 12.0) -> Optional[bytes]:
+    async def _download_image_url(self, url: str, timeout_seconds: float = 12.0) -> bytes | None:
         """Downloads an image binary from a public URL."""
         if _HAS_HTTPX:
             try:
@@ -167,13 +166,13 @@ class MCPStorage:
         self,
         server: str,
         tool: str,
-        arguments: Dict[str, Any],
-        content_items: List[Any],
-        output_texts: List[str],
+        arguments: dict[str, Any],
+        content_items: list[Any],
+        output_texts: list[str],
         structured_data: Any,
         is_error: bool,
         duration_ms: float,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """
         Processes and stores tool execution logs and extracted images with metadata.
         Returns a list of saved image descriptors.
@@ -188,7 +187,7 @@ class MCPStorage:
         day_logs_dir.mkdir(parents=True, exist_ok=True)
         day_images_dir.mkdir(parents=True, exist_ok=True)
 
-        saved_images_metadata: List[Dict[str, Any]] = []
+        saved_images_metadata: list[dict[str, Any]] = []
 
         # ── 1. Process Native MCP Content Blocks (Base64 / binary) ──────────────
         for idx, item in enumerate(content_items):
@@ -201,7 +200,7 @@ class MCPStorage:
             if "image" not in str(item_type).lower() and "image" not in str(mime).lower():
                 continue
 
-            raw_bytes: Optional[bytes] = None
+            raw_bytes: bytes | None = None
             if isinstance(item_data, bytes):
                 raw_bytes = item_data
             elif isinstance(item_data, str):

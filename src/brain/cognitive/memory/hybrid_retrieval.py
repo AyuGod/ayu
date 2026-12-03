@@ -14,13 +14,13 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Set
+from typing import Any
 
 import numpy as np
 
 from brain.cognitive.memory.episodic import EpisodicMemoryManager
-from brain.cognitive.memory.semantic import SemanticMemoryManager
 from brain.cognitive.memory.epistemic_graph import EpistemicKnowledgeGraph
+from brain.cognitive.memory.semantic import SemanticMemoryManager
 
 logger = logging.getLogger("AYU.Cognitive.Memory.HybridRetrieval")
 
@@ -34,7 +34,7 @@ class RetrievedMemoryItem:
     score: float
     vector: np.ndarray
     token_cost: int = 30
-    metadata: Dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 class HybridAssociativeRetriever:
@@ -60,10 +60,10 @@ class HybridAssociativeRetriever:
         self,
         query_text: str,
         query_vector: np.ndarray,
-        query_entities: Optional[Set[str]] = None,
-        token_budget: Optional[int] = None,
-        now: Optional[float] = None,
-    ) -> List[RetrievedMemoryItem]:
+        query_entities: set[str] | None = None,
+        token_budget: int | None = None,
+        now: float | None = None,
+    ) -> list[RetrievedMemoryItem]:
         """
         Executes unified hybrid retrieval with MMR diversity and knapsack token packing.
         """
@@ -72,7 +72,7 @@ class HybridAssociativeRetriever:
         norm_q = np.linalg.norm(query_vector) or 1.0
         q_unit = (query_vector / norm_q).astype(np.float32)
 
-        candidates: List[RetrievedMemoryItem] = []
+        candidates: list[RetrievedMemoryItem] = []
 
         # 1. M3 Semantic Facts: Direct entity & topic match
         facts = self.semantic_mgr.get_active_facts()
@@ -119,8 +119,8 @@ class HybridAssociativeRetriever:
                     ))
 
         # 3. M2 Episodic Memories (HotIndex + ColdArchive SQLite/FTS5 fallback)
-        seen_ids: Set[str] = set()
-        seen_contents: Set[str] = set()
+        seen_ids: set[str] = set()
+        seen_contents: set[str] = set()
         ep_matches = self.episodic_mgr.search_similar(query_vector=q_unit, top_k=20, now=curr_time)
         for ep_rec, _ep_score in ep_matches:
             retention = ep_rec.current_retention(now=curr_time)
@@ -179,7 +179,7 @@ class HybridAssociativeRetriever:
             return []
 
         # 4. Maximal Marginal Relevance (MMR) Diversity Reranking
-        selected: List[RetrievedMemoryItem] = []
+        selected: list[RetrievedMemoryItem] = []
         remaining = list(candidates)
         current_tokens = 0
 
@@ -193,7 +193,7 @@ class HybridAssociativeRetriever:
 
         # MMR selection loop for remaining candidates
         while remaining and current_tokens < budget:
-            best_item: Optional[RetrievedMemoryItem] = None
+            best_item: RetrievedMemoryItem | None = None
             best_mmr = -1e9
 
             for cand in remaining:
@@ -226,7 +226,7 @@ class HybridAssociativeRetriever:
 
         return selected
 
-    def format_prompt_context(self, items: List[RetrievedMemoryItem]) -> str:
+    def format_prompt_context(self, items: list[RetrievedMemoryItem]) -> str:
         """Formats retrieved items into structured LLM context blocks."""
         if not items:
             return "No previous memory context found."

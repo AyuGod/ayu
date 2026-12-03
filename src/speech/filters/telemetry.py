@@ -15,19 +15,23 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import re
 import time
 import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from core.config import (
     AMBIENT_SPEECH_LOG_FILE as _DEFAULT_AMBIENT_LOG_FILE,
+)
+from core.config import (
     INTENT_CLASSIFIER_MAP_FALLBACK as _FALLBACK_MAP_PATH,
+)
+from core.config import (
     INTENT_CLASSIFIER_MAP_PATH as _CANONICAL_MAP_PATH,
-    SPEECH_TELEMETRY_DIR as _DEFAULT_TELEMETRY_DIR,
+)
+from core.config import (
     SPEECH_TELEMETRY_LOG_FILE as _DEFAULT_LOG_FILE,
 )
 
@@ -41,9 +45,9 @@ class AddresseeTelemetry:
 
     def __init__(
         self,
-        log_path: Optional[Path] = None,
+        log_path: Path | None = None,
         max_bytes: int = _MAX_LOG_BYTES,
-        ambient_log_path: Optional[Path] = None,
+        ambient_log_path: Path | None = None,
     ):
         self.log_path = Path(log_path) if log_path else _DEFAULT_LOG_FILE
         if ambient_log_path is not None:
@@ -82,8 +86,8 @@ class AddresseeTelemetry:
         speaker_similarity: float,
         intent_score: float,
         soft_adjustment: float,
-        matched_voice_id: Optional[str] = None,
-        metadata: Optional[Dict[str, Any]] = None,
+        matched_voice_id: str | None = None,
+        metadata: dict[str, Any] | None = None,
     ) -> str:
         """Logs an addressee evaluation event for future calibration."""
         self._rotate_if_needed()
@@ -118,13 +122,13 @@ class AddresseeTelemetry:
         transcript: str,
         decision: str,
         speaker_verified: bool,
-        matched_voice_id: Optional[str],
-        best_candidate_voice_id: Optional[str],
+        matched_voice_id: str | None,
+        best_candidate_voice_id: str | None,
         speaker_similarity: float,
         bg_voice_detected: bool,
         intent_type: str,
         reason: str,
-        recent_turns: Optional[List[Dict[str, Any]]] = None,
+        recent_turns: list[dict[str, Any]] | None = None,
     ) -> None:
         """
         Persists rejected third-person voices and user speech directed to third parties
@@ -195,16 +199,16 @@ class AddresseeTelemetry:
             logger.warning("[Telemetry] Could not record feedback: %s", e)
             return False
 
-    def get_recent_events(self, limit: int = 50) -> List[Dict[str, Any]]:
+    def get_recent_events(self, limit: int = 50) -> list[dict[str, Any]]:
         """Retrieves the most recent recorded evaluation events with feedback applied."""
         if not self.log_path.is_file():
             return []
 
-        events_map: Dict[str, Dict[str, Any]] = {}
-        events_order: List[str] = []
+        events_map: dict[str, dict[str, Any]] = {}
+        events_order: list[str] = []
 
         try:
-            with open(self.log_path, "r", encoding="utf-8") as f:
+            with open(self.log_path, encoding="utf-8") as f:
                 for line in f:
                     if not line.strip():
                         continue
@@ -243,7 +247,7 @@ class AddresseeTelemetry:
         self,
         allow_pseudo: bool = False,
         include_passive_ui_timeouts: bool = False,
-    ) -> List[Dict[str, Any]]:
+    ) -> list[dict[str, Any]]:
         """
         Returns all events with explicit user labels applied.
         Passive low-weight UI confirmation timeouts (source='ui_feedback', weight<=0.5)
@@ -291,7 +295,7 @@ class AddresseeTelemetry:
 
         return labeled
 
-    def compute_calibration_metrics(self, allow_pseudo: bool = False) -> Dict[str, Any]:
+    def compute_calibration_metrics(self, allow_pseudo: bool = False) -> dict[str, Any]:
         """
         Computes empirical False Accept Rate and False Reject Rate
         from all labeled events.
@@ -343,7 +347,7 @@ class AddresseeTelemetry:
         self,
         far_weight: float = 2.0,
         frr_weight: float = 1.0,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Grid-searches for optimal high_threshold and low_threshold values
         that minimize weighted FAR + FRR on the labeled telemetry data.
@@ -449,8 +453,8 @@ class AddresseeTelemetry:
         self,
         min_occurrences: int = 3,
         min_confidence: float = 0.75,
-        map_path: Optional[Path] = None,
-    ) -> Dict[str, Any]:
+        map_path: Path | None = None,
+    ) -> dict[str, Any]:
         """
         Mines frequent unigrams and bigrams from labeled telemetry turns ('to_ai' vs 'to_human'),
         evaluates statistical bias, and auto-appends qualified keywords to intent_classifier.map.
@@ -480,8 +484,8 @@ class AddresseeTelemetry:
             "que", "raha", "rahi", "rahe",
         }
 
-        ai_counts: Dict[str, int] = {}
-        human_counts: Dict[str, int] = {}
+        ai_counts: dict[str, int] = {}
+        human_counts: dict[str, int] = {}
 
         for evt in labeled:
             txt = (evt.get("transcript") or "").strip().lower()
@@ -506,10 +510,10 @@ class AddresseeTelemetry:
                         human_counts[bg] = human_counts.get(bg, 0) + 1
 
         # Load existing map
-        lexicon_map: Dict[str, Any] = {}
+        lexicon_map: dict[str, Any] = {}
         if target_map.is_file():
             try:
-                with open(target_map, "r", encoding="utf-8") as f:
+                with open(target_map, encoding="utf-8") as f:
                     lexicon_map = json.load(f)
             except Exception as e:
                 logger.warning("Could not load %s for mining: %s", target_map, e)
@@ -521,7 +525,7 @@ class AddresseeTelemetry:
         existing_idioms = set(lexicon_map.setdefault("peer_social_idioms", []))
 
         all_candidates = set(ai_counts.keys()).union(set(human_counts.keys()))
-        new_additions: List[Dict[str, Any]] = []
+        new_additions: list[dict[str, Any]] = []
 
         for candidate in all_candidates:
             n_ai = ai_counts.get(candidate, 0)
@@ -591,10 +595,10 @@ class AddresseeTelemetry:
 
     def auto_calibrate_voice_thresholds(
         self,
-        voice_thresholds: Dict[str, float],
+        voice_thresholds: dict[str, float],
         far_weight: float = 2.0,
         frr_weight: float = 1.0,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """
         Calibrates biometric similarity thresholds independently per enrolled voice_id
         using labeled telemetry events (to_ai vs to_human / SPEAKER_MISMATCH retries).
@@ -606,7 +610,7 @@ class AddresseeTelemetry:
         if not labeled:
             return {"status": "insufficient_data", "updated_voices": {}}
 
-        per_voice_samples: Dict[str, List[Tuple[float, bool]]] = {vid: [] for vid in voice_thresholds}
+        per_voice_samples: dict[str, list[tuple[float, bool]]] = {vid: [] for vid in voice_thresholds}
         for evt in labeled:
             meta = evt.get("metadata") or {}
             vid = (
@@ -622,7 +626,7 @@ class AddresseeTelemetry:
             is_owner_ai = evt.get("user_label") == "to_ai"
             per_voice_samples[vid].append((float(sim), is_owner_ai))
 
-        updated_voices: Dict[str, Dict[str, Any]] = {}
+        updated_voices: dict[str, dict[str, Any]] = {}
         for vid, samples in per_voice_samples.items():
             if len(samples) < 8:
                 continue

@@ -6,9 +6,9 @@ Tool declarations, input schemas, and metadata for MCP and Luna action discovery
 
 from __future__ import annotations
 
-from typing import Any, Dict, List
+from typing import Any
 
-MCP_TOOLS: List[Dict[str, Any]] = [
+MCP_TOOLS: list[dict[str, Any]] = [
     {
         "name": "instagram_get_inbox",
         "description": "Checks your Instagram inbox for recent direct messages and conversation threads.",
@@ -130,7 +130,7 @@ MCP_TOOLS: List[Dict[str, Any]] = [
     },
 ]
 
-TOOL_SPEC: Dict[str, Any] = {
+TOOL_SPEC: dict[str, Any] = {
     "name": "instagram_mcp",
     "description": (
         "Controls your Instagram account using direct API, autonomous browser automation, and persistent insta.db storage: "

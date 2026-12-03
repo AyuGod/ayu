@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import os
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 import requests
 
@@ -20,13 +20,13 @@ from providers.base import OpenAICompatibleProvider, read_env_var
 
 logger = logging.getLogger("AYU.Providers.Cloudflare")
 
-_DEFAULT_CF_MODELS: List[str] = [
+_DEFAULT_CF_MODELS: list[str] = [
     "workers-ai/@cf/meta/llama-3.3-70b-instruct-fp8-fast",
     "workers-ai/@cf/qwen/qwen2.5-coder-32b-instruct",
     "workers-ai/@cf/moonshotai/kimi-k2.6",
 ]
 
-_ESCALATION_CF_MODELS: List[str] = [
+_ESCALATION_CF_MODELS: list[str] = [
     "workers-ai/@cf/moonshotai/kimi-k2.6",
     "workers-ai/@cf/meta/llama-3.3-70b-instruct-fp8-fast",
 ]
@@ -50,9 +50,9 @@ def _resolve_gateway_url() -> str:
 def discover_cloudflare_gateway(
     token: str,
     *,
-    account_id: Optional[str] = None,
+    account_id: str | None = None,
     timeout: float = 8.0,
-) -> Tuple[Optional[str], Optional[str], Optional[str]]:
+) -> tuple[str | None, str | None, str | None]:
     """Query Cloudflare REST API with `token` to discover `(account_id, gateway_id, error)`.
 
     Requires `Account:Read` to list accounts and `AI Gateway:Read` to list gateways.
@@ -86,7 +86,7 @@ def discover_cloudflare_gateway(
         except Exception as exc:
             return None, None, f"Account discovery failed: {exc}"
 
-    resolved_gw: Optional[str] = None
+    resolved_gw: str | None = None
     try:
         gw_resp = requests.get(
             f"https://api.cloudflare.com/client/v4/accounts/{resolved_acct}/ai-gateway/gateways",
@@ -106,11 +106,11 @@ def discover_cloudflare_gateway(
     return resolved_acct, resolved_gw, None
 
 
-def _upsert_env_vars(env_path: Path, updates: Dict[str, str]) -> None:
+def _upsert_env_vars(env_path: Path, updates: dict[str, str]) -> None:
     """Update or append key=value pairs in a .env file without clobbering other entries."""
     lines = env_path.read_text(encoding="utf-8").splitlines() if env_path.is_file() else []
     remaining = dict(updates)
-    new_lines: List[str] = []
+    new_lines: list[str] = []
     for line in lines:
         stripped = line.strip()
         if stripped and not stripped.startswith("#") and "=" in stripped:
@@ -129,9 +129,9 @@ class CloudflareProvider(OpenAICompatibleProvider):
 
     def __init__(
         self,
-        base_url: Optional[str] = None,
-        default_models: Optional[List[str]] = None,
-        escalation_models: Optional[List[str]] = None,
+        base_url: str | None = None,
+        default_models: list[str] | None = None,
+        escalation_models: list[str] | None = None,
     ) -> None:
         resolved_url = (base_url or _resolve_gateway_url()).rstrip("/")
         models = list(default_models or _DEFAULT_CF_MODELS)
@@ -143,7 +143,7 @@ class CloudflareProvider(OpenAICompatibleProvider):
 
         esc = list(escalation_models or _ESCALATION_CF_MODELS)
 
-        headers: Dict[str, str] = {}
+        headers: dict[str, str] = {}
         gw_token = (
             read_env_var("CLOUDFLARE_AI_GATEWAY_TOKEN", "").strip()
             or read_env_var("CF_AIG_TOKEN", "").strip()
@@ -161,7 +161,7 @@ class CloudflareProvider(OpenAICompatibleProvider):
             default_headers=headers,
         )
 
-    def get_api_key(self) -> Optional[str]:
+    def get_api_key(self) -> str | None:
         """Return CLOUDFLARE_API_KEY or fallback gateway token."""
         key = super().get_api_key()
         if key:
@@ -175,10 +175,10 @@ class CloudflareProvider(OpenAICompatibleProvider):
     def auto_configure(
         self,
         *,
-        token: Optional[str] = None,
+        token: str | None = None,
         persist_env: bool = False,
-        env_path: Optional[Path] = None,
-    ) -> Dict[str, Any]:
+        env_path: Path | None = None,
+    ) -> dict[str, Any]:
         """Auto-discover account_id & gateway_id from token and configure this provider."""
         self._auto_attempted = True
         tok = (token or self.get_api_key() or "").strip()
@@ -234,9 +234,9 @@ class CloudflareProvider(OpenAICompatibleProvider):
         return bool(self.base_url)
 
     @staticmethod
-    def _normalize_messages(messages: List[Dict[str, object]]) -> List[Dict[str, object]]:
+    def _normalize_messages(messages: list[dict[str, object]]) -> list[dict[str, object]]:
         """Ensure every message has a string `content` (Cloudflare rejects null/array)."""
-        out: List[Dict[str, object]] = []
+        out: list[dict[str, object]] = []
         for msg in messages:
             if not isinstance(msg, dict):
                 continue
@@ -255,9 +255,9 @@ class CloudflareProvider(OpenAICompatibleProvider):
 
     async def complete(
         self,
-        messages: List[Dict[str, object]],
+        messages: list[dict[str, object]],
         tools=None,
-        model: Optional[str] = None,
+        model: str | None = None,
         max_tokens: int = 1000,
         temperature: float = 0.2,
         **kwargs,
@@ -273,11 +273,11 @@ class CloudflareProvider(OpenAICompatibleProvider):
 
 
 def auto_configure_cloudflare(
-    token: Optional[str] = None,
+    token: str | None = None,
     *,
     persist_env: bool = True,
-    env_path: Optional[Path] = None,
-) -> Dict[str, Any]:
+    env_path: Path | None = None,
+) -> dict[str, Any]:
     """Convenience entrypoint to auto-discover and persist Cloudflare AI Gateway settings."""
     return CloudflareProvider().auto_configure(
         token=token,

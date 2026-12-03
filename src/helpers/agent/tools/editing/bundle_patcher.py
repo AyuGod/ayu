@@ -16,13 +16,11 @@ with automatic pre-write backup rollback if an I/O error interrupts multi-file w
 from __future__ import annotations
 
 import difflib
-import os
 import re
-import shutil
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any
 
 from helpers.agent.tools.editing.smart_replacer import (
     format_no_match_hint,
@@ -40,21 +38,21 @@ class PatchOpKind(Enum):
 
 @dataclass
 class PatchHunk:
-    context_hint: Optional[str] = None
-    lines: List[Tuple[str, str]] = field(default_factory=list)  # (prefix ' '|'-'|'+', content)
+    context_hint: str | None = None
+    lines: list[tuple[str, str]] = field(default_factory=list)  # (prefix ' '|'-'|'+', content)
 
 
 @dataclass
 class FilePatchOp:
     kind: PatchOpKind
     file_path: str
-    new_path: Optional[str] = None
-    hunks: List[PatchHunk] = field(default_factory=list)
+    new_path: str | None = None
+    hunks: list[PatchHunk] = field(default_factory=list)
 
 
 _BEGIN_RX = re.compile(r"^\*\*\*\s*Begin\s+Patch\s*$")
 _END_RX = re.compile(r"^\*\*\*\s*End\s+Patch\s*$")
-_OP_PATTERNS: List[Tuple[PatchOpKind, re.Pattern[str]]] = [
+_OP_PATTERNS: list[tuple[PatchOpKind, re.Pattern[str]]] = [
     (PatchOpKind.UPDATE, re.compile(r"^\*\*\*\s*Update\s+File:\s*(.+)$")),
     (PatchOpKind.ADD, re.compile(r"^\*\*\*\s*Add\s+File:\s*(.+)$")),
     (PatchOpKind.DELETE, re.compile(r"^\*\*\*\s*Delete\s+File:\s*(.+)$")),
@@ -63,7 +61,7 @@ _OP_PATTERNS: List[Tuple[PatchOpKind, re.Pattern[str]]] = [
 _HINT_RX = re.compile(r"^@@\s*(.+?)\s*@@")
 
 
-def parse_patch_bundle(patch_text: str) -> Tuple[List[FilePatchOp], Optional[str]]:
+def parse_patch_bundle(patch_text: str) -> tuple[list[FilePatchOp], str | None]:
     """Parse a V4A patch string into ``(operations, error_or_none)``."""
     lines = [ln[:-1] if ln.endswith("\r") else ln for ln in (patch_text or "").split("\n")]
     start_idx = -1
@@ -75,9 +73,9 @@ def parse_patch_bundle(patch_text: str) -> Tuple[List[FilePatchOp], Optional[str
             end_idx = idx
             break
 
-    ops: List[FilePatchOp] = []
-    curr_op: Optional[FilePatchOp] = None
-    curr_hunk: Optional[PatchHunk] = None
+    ops: list[FilePatchOp] = []
+    curr_op: FilePatchOp | None = None
+    curr_hunk: PatchHunk | None = None
 
     def _flush_hunk() -> None:
         if curr_op is not None and curr_hunk is not None and curr_hunk.lines:
@@ -117,7 +115,7 @@ def parse_patch_bundle(patch_text: str) -> Tuple[List[FilePatchOp], Optional[str
 
     _flush_op()
 
-    errors: List[str] = []
+    errors: list[str] = []
     for op in ops:
         if not op.file_path:
             errors.append("Operation has empty file path.")
@@ -130,7 +128,7 @@ def parse_patch_bundle(patch_text: str) -> Tuple[List[FilePatchOp], Optional[str
     return ops, None
 
 
-def _split_hunk(hunk: PatchHunk) -> Tuple[List[str], List[str]]:
+def _split_hunk(hunk: PatchHunk) -> tuple[list[str], list[str]]:
     search = [txt for pfx, txt in hunk.lines if pfx != "+"]
     replace = [txt for pfx, txt in hunk.lines if pfx != "-"]
     return search, replace
@@ -145,7 +143,7 @@ def _hint_occurrences(text: str, hint: str) -> int:
     return sum(1 for i in range(len(text) + 1) if text.startswith(hint, i))
 
 
-def _insert_addition_only(content: str, hunk: PatchHunk, insertion: str) -> Tuple[Optional[str], Optional[str]]:
+def _insert_addition_only(content: str, hunk: PatchHunk, insertion: str) -> tuple[str | None, str | None]:
     if hunk.context_hint:
         hits = _hint_occurrences(content, hunk.context_hint)
         if hits > 1:
@@ -160,10 +158,10 @@ def _insert_addition_only(content: str, hunk: PatchHunk, insertion: str) -> Tupl
 
 def _apply_hunk_list(
     content: str,
-    hunks: List[PatchHunk],
+    hunks: list[PatchHunk],
     *,
     file_label: str,
-) -> Tuple[Optional[str], Optional[str]]:
+) -> tuple[str | None, str | None]:
     simulated = content
     for idx, hunk in enumerate(hunks, start=1):
         search_lines, replace_lines = _split_hunk(hunk)
@@ -208,20 +206,20 @@ def _apply_hunk_list(
 
 
 def dry_run_patch_bundle(
-    ops: List[FilePatchOp],
+    ops: list[FilePatchOp],
     workspace_root: Path,
-) -> Tuple[List[str], Dict[str, Optional[str]]]:
+) -> tuple[list[str], dict[str, str | None]]:
     """Validate every operation atomically in memory before touching disk.
 
     Returns ``(errors, staged_final_texts)`` where ``staged_final_texts[abs_path]`` is the
     resulting file string (or ``None`` if deleted).
     """
-    errors: List[str] = []
-    overlay: Dict[str, str] = {}
-    removed: Set[str] = set()
+    errors: list[str] = []
+    overlay: dict[str, str] = {}
+    removed: set[str] = set()
     real_changes = 0
 
-    def _read_overlay(raw_path: str) -> Tuple[Optional[str], Optional[str]]:
+    def _read_overlay(raw_path: str) -> tuple[str | None, str | None]:
         abs_p = str(_resolve_target(raw_path, workspace_root))
         if abs_p in overlay:
             return overlay[abs_p], None
@@ -281,7 +279,7 @@ def dry_run_patch_bundle(
     if not errors and real_changes == 0:
         errors.append("Patch contains no file mutations.")
 
-    staged: Dict[str, Optional[str]] = {p: txt for p, txt in overlay.items()}
+    staged: dict[str, str | None] = {p: txt for p, txt in overlay.items()}
     for p in removed:
         staged[p] = None
     return errors, staged
@@ -292,8 +290,8 @@ def apply_patch_bundle(
     *,
     workspace_root: Path,
     task_id: str = "default",
-    checkpoint_dir: Optional[Path] = None,
-) -> Dict[str, Any]:
+    checkpoint_dir: Path | None = None,
+) -> dict[str, Any]:
     """Validate and apply a multi-file V4A patch safely with checkpoint + rollback."""
     ops, parse_err = parse_patch_bundle(patch_text)
     if parse_err:
@@ -325,7 +323,7 @@ def apply_patch_bundle(
         store = None
 
     # Save in-memory backups + pre-patch diagnostic baselines
-    backups: Dict[str, Optional[bytes]] = {}
+    backups: dict[str, bytes | None] = {}
     diag_tracker = None
     try:
         from helpers.agent.tools.diagnostics.ast_delta_probe import get_diagnostic_tracker
@@ -342,10 +340,10 @@ def apply_patch_bundle(
             except Exception:
                 pass
 
-    diffs: List[str] = []
-    modified: List[str] = []
-    created: List[str] = []
-    deleted: List[str] = []
+    diffs: list[str] = []
+    modified: list[str] = []
+    created: list[str] = []
+    deleted: list[str] = []
 
     try:
         for abs_path, new_text in staged.items():
@@ -402,7 +400,7 @@ def apply_patch_bundle(
         }
 
     summary = f"Patch applied: {len(modified)} modified, {len(created)} created, {len(deleted)} deleted."
-    post_notices: List[str] = []
+    post_notices: list[str] = []
     try:
         from helpers.agent.tools.diagnostics import finalize_edited_file_feedback
         for changed_p in modified + created:

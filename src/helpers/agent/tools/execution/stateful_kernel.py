@@ -22,7 +22,6 @@ import json
 import logging
 import os
 import queue
-import re
 import secrets
 import shutil
 import socket
@@ -32,9 +31,10 @@ import tempfile
 import threading
 import time
 import uuid
+from collections.abc import Iterable
 from contextlib import suppress
 from pathlib import Path
-from typing import Any, Dict, FrozenSet, Iterable, List, Optional, Tuple
+from typing import Any
 
 from core.config import AYU_DIR, PROJECT_ROOT, VENV_PYTHON
 from helpers.agent.tools.execution.kernel_runtime_api import (
@@ -218,7 +218,7 @@ def _spill_dir() -> Path:
     return d
 
 
-def _spill_large_stdout(stdout_text: str) -> Optional[str]:
+def _spill_large_stdout(stdout_text: str) -> str | None:
     try:
         capped = stdout_text[:MAX_SPILLED_STDOUT_BYTES]
         if len(stdout_text) > MAX_SPILLED_STDOUT_BYTES:
@@ -232,7 +232,7 @@ def _spill_large_stdout(stdout_text: str) -> Optional[str]:
         return None
 
 
-def _truncate_and_spill_stdout(stdout_text: str) -> Tuple[str, Dict[str, Any]]:
+def _truncate_and_spill_stdout(stdout_text: str) -> tuple[str, dict[str, Any]]:
     if len(stdout_text) <= MAX_INLINE_STDOUT_CHARS:
         return stdout_text, {}
     spill_path = _spill_large_stdout(stdout_text)
@@ -247,7 +247,7 @@ def _truncate_and_spill_stdout(stdout_text: str) -> Tuple[str, Dict[str, Any]]:
     return head + "\n\n[stdout truncated]", {"truncated": True, "total_stdout_chars": len(stdout_text)}
 
 
-def _load_kernel_config() -> Dict[str, Any]:
+def _load_kernel_config() -> dict[str, Any]:
     defaults = {
         "timeout": DEFAULT_KERNEL_TIMEOUT,
         "max_tool_calls": DEFAULT_MAX_TOOL_CALLS,
@@ -268,7 +268,7 @@ def _load_kernel_config() -> Dict[str, Any]:
 
 class _DrainBuffer:
     def __init__(self) -> None:
-        self._buf: List[str] = []
+        self._buf: list[str] = []
         self._lock = threading.Lock()
 
     def append(self, text: str) -> None:
@@ -288,16 +288,16 @@ class _DrainBuffer:
 class SessionPythonKernel:
     """One persistent stateful Python child process with authenticated RPC server."""
 
-    def __init__(self, key: Tuple[Any, ...]) -> None:
+    def __init__(self, key: tuple[Any, ...]) -> None:
         self.key = key
         self.tmpdir = tempfile.mkdtemp(prefix="ayu_kernel_")
         self.sentinel = f"__AYU_FRAME_{secrets.token_hex(8)}__"
         self.rpc_token = secrets.token_urlsafe(32)
-        self.proc: Optional[subprocess.Popen[bytes]] = None
-        self.server_sock: Optional[socket.socket] = None
+        self.proc: subprocess.Popen[bytes] | None = None
+        self.server_sock: socket.socket | None = None
         self.rpc_endpoint: str = ""
-        self.death_pipe_w: Optional[int] = None
-        self.response_q: queue.Queue[Dict[str, Any]] = queue.Queue()
+        self.death_pipe_w: int | None = None
+        self.response_q: queue.Queue[dict[str, Any]] = queue.Queue()
         self.raw_stdout = _DrainBuffer()
         self.stderr_buf = _DrainBuffer()
         self.execution_count = 0
@@ -306,8 +306,8 @@ class SessionPythonKernel:
         self.lock = threading.Lock()
         self.stop_event = threading.Event()
         self.tool_call_counter = [0]
-        self.active_context: Dict[str, Any] = {}
-        self.rpc_loop: Optional[asyncio.AbstractEventLoop] = None
+        self.active_context: dict[str, Any] = {}
+        self.rpc_loop: asyncio.AbstractEventLoop | None = None
 
     def dead(self) -> bool:
         return self.proc is not None and self.proc.poll() is not None
@@ -354,11 +354,11 @@ class PythonKernelPool:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._kernels: Dict[Tuple[Any, ...], SessionPythonKernel] = {}
+        self._kernels: dict[tuple[Any, ...], SessionPythonKernel] = {}
 
-    def acquire(self, key: Tuple[Any, ...], reset: bool, idle_timeout: int, max_cap: int) -> Tuple[SessionPythonKernel, bool]:
+    def acquire(self, key: tuple[Any, ...], reset: bool, idle_timeout: int, max_cap: int) -> tuple[SessionPythonKernel, bool]:
         now = time.monotonic()
-        expired: List[SessionPythonKernel] = []
+        expired: list[SessionPythonKernel] = []
         with self._lock:
             for k in list(self._kernels):
                 kern = self._kernels[k]
@@ -391,7 +391,7 @@ class PythonKernelPool:
             doomed.teardown()
         return kernel, state_reset
 
-    def release(self, key: Tuple[Any, ...], kernel: SessionPythonKernel) -> None:
+    def release(self, key: tuple[Any, ...], kernel: SessionPythonKernel) -> None:
         orphaned = False
         with self._lock:
             kernel.attached = max(0, kernel.attached - 1)
@@ -400,7 +400,7 @@ class PythonKernelPool:
         if orphaned:
             kernel.teardown()
 
-    def discard(self, key: Tuple[Any, ...], kernel: SessionPythonKernel) -> None:
+    def discard(self, key: tuple[Any, ...], kernel: SessionPythonKernel) -> None:
         should_teardown = False
         with self._lock:
             if self._kernels.get(key) is kernel:
@@ -448,7 +448,7 @@ def _create_rpc_socket(kernel: SessionPythonKernel) -> None:
 def _rpc_dispatch_loop(
     kernel: SessionPythonKernel,
     max_tool_calls: int,
-    allowed_tools: FrozenSet[str],
+    allowed_tools: frozenset[str],
 ) -> None:
     loop = asyncio.new_event_loop()
     kernel.rpc_loop = loop
@@ -466,7 +466,7 @@ def _rpc_dispatch_loop(
         while not kernel.stop_event.is_set() and kernel.server_sock is not None:
             try:
                 conn, _ = kernel.server_sock.accept()
-            except socket.timeout:
+            except TimeoutError:
                 continue
             except OSError:
                 break
@@ -477,7 +477,7 @@ def _rpc_dispatch_loop(
                 while not kernel.stop_event.is_set():
                     try:
                         chunk = conn.recv(65536)
-                    except socket.timeout:
+                    except TimeoutError:
                         continue
                     except OSError:
                         chunk = b""
@@ -489,7 +489,7 @@ def _rpc_dispatch_loop(
                         raw_str = line.decode("utf-8", errors="replace").strip()
                         if not raw_str:
                             continue
-                        response_payload: Dict[str, Any]
+                        response_payload: dict[str, Any]
                         try:
                             req = json.loads(raw_str)
                             token = str(req.get("token") or "")
@@ -577,7 +577,7 @@ def _stderr_reader_loop(kernel: SessionPythonKernel) -> None:
         pass
 
 
-def _win32_parent_handle() -> Tuple[Optional[int], Any, Any]:
+def _win32_parent_handle() -> tuple[int | None, Any, Any]:
     try:
         import ctypes
         from ctypes import wintypes
@@ -602,7 +602,7 @@ def _spawn_kernel(
     *,
     child_python: str,
     child_cwd: str,
-    allowed_tools: FrozenSet[str],
+    allowed_tools: frozenset[str],
     max_tool_calls: int,
 ) -> None:
     _create_rpc_socket(kernel)
@@ -630,8 +630,8 @@ def _spawn_kernel(
     child_env = build_scrubbed_env(extra_env, pythonpath_entries=(kernel.tmpdir, str(PROJECT_ROOT / "src")))
 
     parent_handle, close_handle, startupinfo = _win32_parent_handle() if _IS_WINDOWS else (None, None, None)
-    death_r: Optional[int] = None
-    pass_fds: Tuple[int, ...] = ()
+    death_r: int | None = None
+    pass_fds: tuple[int, ...] = ()
 
     if _IS_WINDOWS and parent_handle:
         child_env["AYU_KERNEL_PARENT_HANDLE"] = str(parent_handle)
@@ -678,13 +678,13 @@ def execute_in_ayu_kernel(
     code: str,
     *,
     session_id: str = "default",
-    workspace_root: Optional[Path] = None,
-    enabled_tools: Optional[Iterable[str]] = None,
-    timeout: Optional[int] = None,
-    max_tool_calls: Optional[int] = None,
+    workspace_root: Path | None = None,
+    enabled_tools: Iterable[str] | None = None,
+    timeout: int | None = None,
+    max_tool_calls: int | None = None,
     reset: bool = False,
-    context: Optional[Dict[str, Any]] = None,
-) -> Dict[str, Any]:
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Execute *code* inside A.Y.U.'s persistent Python kernel with authenticated ``ayu_tools`` RPC."""
     if not code or not code.strip():
         return {
@@ -739,7 +739,7 @@ def execute_in_ayu_kernel(
 
             deadline = time.monotonic() + eff_timeout
             host_status = "success"
-            payload: Dict[str, Any] = {}
+            payload: dict[str, Any] = {}
             while True:
                 if time.monotonic() > deadline:
                     host_status = "timeout"
@@ -793,7 +793,7 @@ def execute_in_ayu_kernel(
             combined_parts = [p for p in (stdout_final, f"--- stderr ---\n{stderr_clean}" if stderr_clean else "", trace_clean) if p]
             combined_out = "\n".join(combined_parts) if combined_parts else "[Script completed with no stdout]"
 
-            res: Dict[str, Any] = {
+            res: dict[str, Any] = {
                 "success": is_ok,
                 "status": "success" if is_ok else "error",
                 "exit_code": 0 if is_ok else 1,

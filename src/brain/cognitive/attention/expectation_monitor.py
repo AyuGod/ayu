@@ -20,7 +20,6 @@ import logging
 import sqlite3
 import time
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
 
 from brain.cognitive.memory.commitment_engine import (
     CommitmentType,
@@ -64,16 +63,16 @@ class ExpectationMonitor:
 
     def __init__(
         self,
-        conn: Optional[sqlite3.Connection] = None,
-        commitment_engine: Optional[SplitStateCommitmentEngine] = None,
-        coverage_monitor: Optional[SensorCoverageMonitor] = None,
+        conn: sqlite3.Connection | None = None,
+        commitment_engine: SplitStateCommitmentEngine | None = None,
+        coverage_monitor: SensorCoverageMonitor | None = None,
     ):
         self.conn = conn
         self.commitment_engine = commitment_engine
         self.coverage_monitor = coverage_monitor
-        self._last_message_ts: Dict[str, float] = {}
-        self._contact_channels: Dict[str, str] = {}
-        self._baselines_cache: Dict[Tuple[str, int, int], Tuple[int, float]] = {}
+        self._last_message_ts: dict[str, float] = {}
+        self._contact_channels: dict[str, str] = {}
+        self._baselines_cache: dict[tuple[str, int, int], tuple[int, float]] = {}
 
         if self.conn:
             self._load_baselines()
@@ -95,7 +94,7 @@ class ExpectationMonitor:
     def record_message_arrival(
         self,
         contact_id: str,
-        timestamp: Optional[float] = None,
+        timestamp: float | None = None,
         channel_id: str = "",
     ) -> bool:
         """
@@ -155,8 +154,8 @@ class ExpectationMonitor:
 
     def check_overdue_expectations(
         self,
-        now: Optional[float] = None,
-    ) -> List[OverdueExpectationAlert]:
+        now: float | None = None,
+    ) -> list[OverdueExpectationAlert]:
         """
         Evaluates active commitments and SLAs against current clock (FIX-08).
         Suspends alerts if the contact's primary channel is not ONLINE (FIX-01).
@@ -166,7 +165,7 @@ class ExpectationMonitor:
 
         curr = now if now is not None else time.time()
         open_commits = self.commitment_engine.get_open_commitments()
-        alerts: List[OverdueExpectationAlert] = []
+        alerts: list[OverdueExpectationAlert] = []
 
         for c in open_commits:
             if c.status == "SNOOZED" and curr >= c.next_eval_ts:

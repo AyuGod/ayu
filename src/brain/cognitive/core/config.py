@@ -18,7 +18,7 @@ import os
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
+from typing import Any
 
 
 def _default_platform_data_dir(app_name: str = "cognitive") -> Path:
@@ -52,7 +52,7 @@ class EmbedderSpec:
     """Dynamic configuration for local ONNX / pluggable semantic embeddings."""
     provider: str = "auto"               # "auto" | "onnx" | "hash"
     model_id: str = ""                   # e.g. "intfloat/multilingual-e5-small"
-    model_dir: Optional[str] = None      # Directory containing model.onnx + tokenizer.json (+ optional embedder.json)
+    model_dir: str | None = None      # Directory containing model.onnx + tokenizer.json (+ optional embedder.json)
     model_file: str = "model.onnx"
     tokenizer_file: str = "tokenizer.json"
     dim: int = 384
@@ -65,10 +65,10 @@ class EmbedderSpec:
     fallback_to_hash: bool = True
 
     @classmethod
-    def from_dir(cls, model_dir: Path, **overrides: Any) -> "EmbedderSpec":
+    def from_dir(cls, model_dir: Path, **overrides: Any) -> EmbedderSpec:
         """Load self-describing embedder metadata from a model directory."""
         meta_file = model_dir / "embedder.json"
-        data: Dict[str, Any] = {
+        data: dict[str, Any] = {
             "provider": "onnx",
             "model_dir": str(model_dir),
         }
@@ -121,27 +121,27 @@ class EmbedderSpec:
 class CognitiveConfig:
     """Master zero-hardcoding configuration for CognitiveAdapter & daemons."""
     data_dir: Path = field(default_factory=_default_platform_data_dir)
-    db_path: Optional[Path] = None
-    journal_path: Optional[Path] = None
-    log_path: Optional[Path] = None
-    config_file: Optional[Path] = None
-    app_map_path: Optional[Path] = None
-    state_sync_file: Optional[Path] = None
-    pids_sync_file: Optional[Path] = None
+    db_path: Path | None = None
+    journal_path: Path | None = None
+    log_path: Path | None = None
+    config_file: Path | None = None
+    app_map_path: Path | None = None
+    state_sync_file: Path | None = None
+    pids_sync_file: Path | None = None
     shm_name: str = "cognitive_hw_state"
     timezone: str = "UTC"
 
     # Identity & platform policies (completely host-configurable, zero hardcoded owner strings)
-    owner_aliases: Tuple[str, ...] = ("owner", "self", "me", "user")
-    platform_trust_defaults: Dict[str, float] = field(default_factory=dict)
+    owner_aliases: tuple[str, ...] = ("owner", "self", "me", "user")
+    platform_trust_defaults: dict[str, float] = field(default_factory=dict)
     default_platform_trust: float = 0.65
 
     # Lexicons & keywords loaded dynamically or merged with user config
-    critical_keywords: Tuple[str, ...] = (
+    critical_keywords: tuple[str, ...] = (
         "emergency", "hospital", "ambulance", "icu", "surgery", "accident", "sos", "fire",
         "server down", "p1 outage", "power failure", "production incident", "security breach",
     )
-    urgent_keywords: Tuple[str, ...] = (
+    urgent_keywords: tuple[str, ...] = (
         "urgent", "blocker", "critical", "immediately", "asap", "deadline", "due", "tomorrow", "tonight",
     )
 
@@ -157,6 +157,15 @@ class CognitiveConfig:
     # Shared memory & monitor intervals
     poll_interval_sec: float = 1.0
     screen_diff_interval_sec: float = 2.5
+
+    # Inbound chat burst coalescing & multilingual informative detector
+    burst_debounce_sec: float = 15.0
+    burst_max_wait_sec: float = 60.0
+    burst_max_messages: int = 6
+    informative_llm_enabled: bool = True
+    informative_llm_rpm_limit: float = 20.0
+    informative_group_rpm_limit: float = 6.0
+    informative_report_language: str = "en"
 
     def __post_init__(self) -> None:
         self.data_dir = Path(self.data_dir).expanduser().resolve()
@@ -223,9 +232,9 @@ class CognitiveConfig:
             self.log_path.parent.mkdir(parents=True, exist_ok=True)
 
     @classmethod
-    def from_file(cls, path: Path | str, **overrides: Any) -> "CognitiveConfig":
+    def from_file(cls, path: Path | str, **overrides: Any) -> CognitiveConfig:
         p = Path(path).expanduser().resolve()
-        raw: Dict[str, Any] = {}
+        raw: dict[str, Any] = {}
         if p.is_file():
             try:
                 raw = json.loads(p.read_text(encoding="utf-8"))
@@ -245,7 +254,7 @@ class CognitiveConfig:
         return cls(embedder=emb, **filtered)
 
     @classmethod
-    def from_env(cls, **overrides: Any) -> "CognitiveConfig":
+    def from_env(cls, **overrides: Any) -> CognitiveConfig:
         cfg_file = overrides.pop("config_file", None) or os.environ.get("COGNITIVE_CONFIG_FILE")
         if cfg_file and Path(cfg_file).is_file():
             return cls.from_file(cfg_file, **overrides)
@@ -253,7 +262,7 @@ class CognitiveConfig:
 
 
 _GLOBAL_CFG_LOCK = threading.RLock()
-_GLOBAL_CFG: Optional[CognitiveConfig] = None
+_GLOBAL_CFG: CognitiveConfig | None = None
 
 
 def get_cognitive_config() -> CognitiveConfig:
