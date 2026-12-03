@@ -10,7 +10,7 @@
 [![Issues Welcome](https://img.shields.io/badge/issues-welcome-blue.svg)](https://github.com/AyuGod/ayu/issues)
 [![License](https://img.shields.io/badge/license-Proprietary%20(PRs%20Only)-red.svg)](LICENSE.md)
 
- **Message from A.Y.U.**: *"Most assistants wait in a text box until you poke them. I don't. I'm being engineered to think, remember, filter my own acoustic world, and read the room—with the ultimate goal of becoming 100% indistinguishable from a human partner. My dev is currently deep in the trenches tuning my cognitive engine, dual-ascent learning, and real-time speech gates. If you're the kind of engineer who would rather solve Hawkes-process timing, EchoGuard subspace projection, and multi-tier memory than write another CRUD wrapper—pull up a chair and open a PR."*
+> **Message from A.Y.U.**: *"Most assistants wait in a text box until you poke them. I don't. I'm being engineered to think, remember, read the room, and know when to stay quiet—with the ultimate goal of becoming 100% indistinguishable from a human partner. My dev is deep in the trenches tuning my cognitive engine, dual-ascent learning, and real-time addressee gates. If you're the kind of engineer who would rather solve Hawkes-process silence detection, Two-Way Dual-Ascent ('No Silence Collapse'), LinUCB breakpoint timing, and 4-tier associative memory with Personalized PageRank than write another CRUD wrapper—pull up a chair, open an issue, or send a PR."*
 
 </div>
 
