@@ -3,6 +3,14 @@
 All notable changes to **A.Y.U.** are automatically generated from git history.
 Reverted and net-zero commits are automatically excluded.
 
+## [2026-12-04]
+
+### Fixed
+- **instagram,agent:** restore config exports, scrub handles, and route voice code fixes to DevAgent (`4d9cd34`)
+  - Files (10 modified): `src/connections/instagram/config.py`, `src/connections/instagram/mcp/schemas.py`, `src/connections/instagram/service.py`, `src/helpers/agent/autonomous_runner.py`, `src/helpers/agent/tools/editing/concurrent_file_lock.py`, +5 more
+
+---
+
 ## [2026-12-03]
 
 ### Added
