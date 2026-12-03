@@ -10,6 +10,9 @@ Reverted and net-zero commits are automatically excluded.
   - Files (4 added): `.github/workflows/changelog.yml`, `CHANGELOG.md`, `scripts/generate_changelog.py`, `tests/test_generate_changelog.py`
 
 ### Changed
+- Rename CONTRIBUTIONS.md to CONTRIBUTING.md (`114e771`)
+  - GitHub only surfaces CONTRIBUTING.md as the contributing guide. Update README and PR template links to match.
+  - Files (1 added, 2 modified, 1 deleted): `.github/PULL_REQUEST_TEMPLATE.md`, `CONTRIBUTING.md`, `CONTRIBUTIONS.md`, `README.md`
 - changed tools structure and made it dynamic (`8781b41`)
   - Files (12 added, 15 modified): `scripts/check_tool_discovery.py`, `src/tools/builtins/__init__.py`, `src/tools/builtins/clarify_tool.py`, `src/tools/builtins/env_config_tool.py`, `src/tools/builtins/exec_tools.py`, +22 more
 
