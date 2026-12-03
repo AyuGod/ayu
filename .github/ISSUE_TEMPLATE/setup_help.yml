@@ -1,0 +1,59 @@
+name: Setup / Installation Help
+description: Having trouble installing, configuring, or launching A.Y.U.? Ask here.
+title: "[Setup]: "
+labels: ["setup"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Sorry you're having trouble! Please share the details below so my dev can help.
+
+        **Quick checks first:**
+        - Run `ayu doctor` and paste the output below (redact any API keys!)
+        - Make sure you copied `.env.example` to `.env` (or ran `ayu setup`)
+        - Check [`README.md`](https://github.com/AyuGod/ayu#quick-start)
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What's Going Wrong?
+      description: Describe what you're trying to do and where it fails.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps Taken
+      placeholder: |
+        1. Cloned repo & ran `uv sync`
+        2. Ran `ayu setup`
+        3. Ran `ayu` and got error...
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install-method
+    attributes:
+      label: Installation Method
+      options:
+        - uv sync
+        - pip install -r requirements.txt
+        - Docker
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: OS & Python Version
+      placeholder: Windows 11 / Python 3.12
+    validations:
+      required: true
+
+  - type: textarea
+    id: doctor_output
+    attributes:
+      label: "`ayu doctor` Output (redact any API keys or secrets!)"
+      render: shell

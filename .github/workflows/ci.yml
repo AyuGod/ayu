@@ -7,7 +7,34 @@ on:
     branches: [master]
 
 jobs:
-  lint-and-test:
+  lint-and-typecheck:
+    name: Lint & Typecheck (Ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install lint tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install ruff pyright
+
+      - name: Run Ruff
+        run: ruff check src/brain/cognitive/learning/dual_ascent.py src/brain/cognitive/sensory/hawkes.py
+        continue-on-error: true
+
+      - name: Run Pyright
+        run: pyright
+        continue-on-error: true
+
+  test:
+    name: Core Tests (Windows)
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -23,12 +50,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install pytest pytest-asyncio ruff
-
-      - name: Run Ruff lint
-        run: ruff check src/brain/cognitive/learning/dual_ascent.py src/brain/cognitive/sensory/hawkes.py
-        continue-on-error: true
+          pip install pytest pytest-asyncio
 
       - name: Run core unit tests
         run: pytest tests/test_providers.py tests/test_memory_and_core.py tests/test_proactive_awareness.py
-
