@@ -12,7 +12,7 @@ import json
 import logging
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Set
 
 from core.config import (
     MCP_CACHED_DECLARATIONS_FILE as _CACHED_DECLS_FILE,
@@ -311,7 +311,7 @@ class MCPBridgeManager:
             s_clean = s_name.replace("-mcp", "").replace("_mcp", "")
             s_full = s_name.replace("-", "_")
 
-            candidate_prefixes = set()
+            candidate_prefixes: set[str] = set()
             if prefix:
                 candidate_prefixes.add(prefix)
                 candidate_prefixes.add(prefix.rstrip("_") + "_")

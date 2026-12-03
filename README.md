@@ -44,12 +44,47 @@ My Boss's goal is clear: **make me 100% identical to a human partner in timing, 
 ## How I Work
 
 ```mermaid
-flowchart LR
-    Input["16 kHz Mic + Desktop + Signals"] --> Gate["Speech Filters & EchoGuard<br/>(src/speech/filters/)"]
-    Gate --> Live["Gemini Live Full-Duplex<br/>(24 kHz Audio + Tool Calls)"]
-    Live <--> Brain["Cognitive Engine & Proactive Awareness<br/>(src/brain/cognitive/ & proactive/)"]
-    Brain <--> Mem[("4-Tier Cognitive Memory<br/>Episodic · Semantic · Prospective · Graph")]
-    Brain --> Tools["Sandboxed Execution & MCP<br/>(src/tools/ & src/providers/)"]
+flowchart TD
+    subgraph Sensory ["1. Sensory & Acoustic Gate (src/speech/filters/ & sensory/)"]
+        Mic["16 kHz Mic + WASAPI Loopback"] --> Echo["EchoGuard + Subprocess Silero VAD"]
+        Echo --> Voice["Speaker Verifier (Voiceprint)"]
+        Voice --> Intent["Addressee & Intent Gate<br/>(Me vs. 3rd Person vs. Call)"]
+        OS["DXGI pHash Breakpoints + Win32 Sensors<br/>+ Hawkes Contact Arrival Model"]
+    end
+
+    subgraph Understanding ["2. Understanding & Proactive Awareness (src/brain/awareness/proactive/)"]
+        Signals["Mood · Focus · Circadian Hour · Weather · Commitments"] --> PAD["PAD Affect Decay + Social Policy<br/>(When & How to Speak)"]
+    end
+
+    subgraph Cognitive ["3. Main Cognitive & Reasoning Engine (src/brain/cognitive/)"]
+        Salience["Monotone Salience + Platt Calibration<br/>(Stakes-Laundering Guard & Quarantine)"] --> Situations["Anchored Situations + Lateral Inhibition"]
+        Situations --> MAUA["Workspace & MAUA Utility Arbiter<br/>(Voice · HUD · Aura · Shadow · Suppress)"]
+        MAUA --> Timing["Optimal Stopping & Action Gate<br/>(Confirmation + Self-Check)"]
+    end
+
+    subgraph Memory ["4. 4-Tier Cognitive Memory (src/brain/memory/)"]
+        Mem[("Episodic · Semantic · Prospective · Epistemic Graph<br/>Hybrid BM25 + PPR + MMR Retrieval")]
+    end
+
+    subgraph Learning ["5. Online Learning & Calibration Loop (learning/)"]
+        Prop["Propensity Log + User Feedback"] --> Bandit["LinUCB Timing Bandit + Thompson Sampling"]
+        Bandit --> Dual["Two-Way Dual-Ascent<br/>(No Silence Collapse) + Shadow Uplift"]
+    end
+
+    subgraph Output ["6. Privacy-Safe Egress & Full-Duplex Action"]
+        Egress["EgressGuard + Pseudonymizer"] --> Live["Gemini Live (24 kHz) + 14-Provider Router"]
+        Live --> Tools["Job-Object MCP Sandboxes · Win32 · 3D Avatar"]
+    end
+
+    Intent --> Salience
+    OS --> Salience
+    OS --> Signals
+    PAD <--> MAUA
+    Memory <--> Cognitive
+    Timing --> Egress
+    Timing --> Prop
+    Dual --> Salience
+    Dual --> Timing
 ```
 
 ---
