@@ -23,7 +23,7 @@ jobs:
       - name: Install lint tools
         run: |
           python -m pip install --upgrade pip
-          pip install ruff pyright
+          pip install ruff pyright pyrefly
 
       - name: Run Ruff
         run: ruff check src/brain/cognitive/learning/dual_ascent.py src/brain/cognitive/sensory/hawkes.py
@@ -31,6 +31,10 @@ jobs:
 
       - name: Run Pyright
         run: pyright
+        continue-on-error: true
+
+      - name: Run Pyrefly
+        run: pyrefly check
         continue-on-error: true
 
   test:
