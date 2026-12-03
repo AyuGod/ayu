@@ -5,6 +5,10 @@ Reverted and net-zero commits are automatically excluded.
 
 ## [2026-12-04]
 
+### Added
+- **proactive:** add companion voice alerts and logging for informative messages (`b4802d4`)
+  - Files (10 modified): `.env.example`, `src/brain/awareness/proactive/communication/social_signals.py`, `src/brain/awareness/proactive/delivery/companion_phrasing.py`, `src/brain/awareness/proactive/reasoning.py`, `src/brain/cognitive/adapter.py`, +5 more
+
 ### Fixed
 - **instagram,agent:** restore config exports, scrub handles, and route voice code fixes to DevAgent (`4d9cd34`)
   - Files (10 modified): `src/connections/instagram/config.py`, `src/connections/instagram/mcp/schemas.py`, `src/connections/instagram/service.py`, `src/helpers/agent/autonomous_runner.py`, `src/helpers/agent/tools/editing/concurrent_file_lock.py`, +5 more
