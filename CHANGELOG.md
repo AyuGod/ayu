@@ -21,6 +21,10 @@ Reverted and net-zero commits are automatically excluded.
 - remove leftover shim and duplicate env_config_tool (`279043d`)
   - Files (3 deleted): `src/tools/registry/dev_tools.py`, `src/tools/registry/env_config_tool.py`, `src/tools/registry/voice_tools.py`
 
+### Docs
+- Expand README.md architecture diagram and sync workspace updates (`6704285`)
+  - Files (5 modified): `.github/workflows/changelog.yml`, `README.md`, `src/core/com_guard.py`, `src/tools/mcp/bridge/bridge_manager.py`, `tests/test_com_guard_concurrency.py`
+
 ---
 
 ## [2026-12-02]
