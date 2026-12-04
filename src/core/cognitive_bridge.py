@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import threading
 import time
 import weakref
@@ -116,9 +117,19 @@ def build_ayu_cognitive_config(workspace_root: str | Path | None = None) -> Cogn
             pass
 
     cog_sec = settings.get("cognitive", {}) if isinstance(settings.get("cognitive"), dict) else {}
+    from core.config import get_bot_callsign, get_user_callsign
+
+    u_call = (
+        str(settings.get("user_callsign") or settings.get("user_name") or "").strip()
+        or get_user_callsign()
+    )
+    b_call = (
+        str(settings.get("bot_callsign") or settings.get("assistant_name") or "").strip()
+        or get_bot_callsign()
+    )
     owner_aliases = tuple(
         cog_sec.get("owner_aliases")
-        or [settings.get("user_name") or "Boss", "owner", "me", "AYU"]
+        or [u_call, "owner", "me", b_call]
     )
     db_path = (
         (root / "src" / "brain" / "cognitive" / "cognitive.db")
@@ -205,6 +216,98 @@ class AyuCognitiveBridge:
             self.cognitive.action_gate.set_security_alert_callback(emit_security_alert_signal)
         except Exception:
             pass
+
+        self.phone_daemon: Any = None
+        self._wire_phone_bridge(in_memory=in_memory)
+
+    def _wire_phone_bridge(self, *, in_memory: bool = False) -> None:
+        """Route PhoneBridge notifications into Cognitive/MGC and start AdbPhoneDaemon if enabled."""
+        eng = getattr(self.cognitive, "engine", None)
+        pb = getattr(eng, "phone_bridge", None)
+        if pb is None:
+            from brain.cognitive.sensory.phone_bridge import PhoneBridge
+
+            pb = PhoneBridge(coverage_monitor=getattr(eng, "coverage_monitor", None))
+            if eng is not None:
+                try:
+                    eng.phone_bridge = pb
+                except Exception:
+                    pass
+        self.phone_bridge = pb
+
+        def _on_phone_notif(env: Any) -> None:
+            if not (env.text_body or env.sender_title):
+                return
+            plat = pb.resolve_channel_id(env.app_pkg)
+            app_label = plat.replace("_mobile", "").replace("mobile_", "").replace("_", " ").title()
+            sender_label = f"{env.sender_title} (phone {app_label} notification)" if env.sender_title else f"Phone {app_label} notification"
+            if env.sender_title and env.text_body and env.sender_title != env.text_body:
+                body_text = f"[Phone {app_label} notification] From '{env.sender_title}': {env.text_body}"
+            else:
+                body_text = f"[Phone {app_label} notification] {env.text_body or env.sender_title}"
+            try:
+                self.ingest_chat_message(
+                    platform=plat,
+                    sender=sender_label,
+                    content=body_text,
+                    direction="incoming",
+                    channel_id=env.thread_key or plat,
+                    thread_id=env.thread_key or plat,
+                    metadata={
+                        "app_pkg": env.app_pkg,
+                        "app_label": app_label,
+                        "is_group": env.is_group,
+                        "is_phone_notification": True,
+                        "source": "phone_notification",
+                    },
+                    ts=env.timestamp,
+                )
+            except Exception as exc:
+                logger.debug("[CognitiveBridge] Phone ingress forward note: %s", exc)
+
+        pb.register_ingress_callback(_on_phone_notif)
+
+        def _on_phone_connected(serial: str, transport: str, model: str) -> None:
+            try:
+                from brain.awareness.proactive.contracts import ModalityTier, ProactiveEvent, ProactivePOV
+
+                label = model or serial
+                ev = ProactiveEvent(
+                    pov=ProactivePOV.SYSTEM,
+                    event_type="PHONE_CONNECTED",
+                    title="Phone bridge connected",
+                    message=f"Phone ({label}) just connected over {transport}; notifications and phone tools are now active.",
+                    severity=0.72,
+                    urgency=0.68,
+                    confidence=0.95,
+                    dedup_key="sys:phone_connected",
+                    topic="phone_bridge",
+                    ttl_s=120.0,
+                    requires_breakpoint=False,
+                    min_tier=ModalityTier.SOFT_VOICE_NUDGE,
+                    max_tier=ModalityTier.SOFT_VOICE_NUDGE,
+                    metadata={"serial": serial, "transport": transport, "model": model},
+                )
+                self.proactive.emit_event(ev)
+            except Exception as exc:
+                logger.debug("[CognitiveBridge] Proactive phone connect note: %s", exc)
+
+        if not in_memory and os.environ.get("AYU_ENABLE_PHONE_ADB", "").strip().lower() in ("1", "true", "yes", "on"):
+            try:
+                from brain.cognitive.sensory.adb_phone_daemon import AdbPhoneDaemon
+
+                poll_s = float(os.environ.get("AYU_PHONE_POLL_SEC", "2.5") or 2.5)
+                auto_tcpip = os.environ.get("AYU_PHONE_AUTO_TCPIP", "1").strip().lower() not in ("0", "false", "no")
+                log_dir = self.config.log_path.parent if self.config.log_path is not None else (self.config.data_dir / "logs")
+                self.phone_daemon = AdbPhoneDaemon(
+                    pb,
+                    poll_sec=poll_s,
+                    auto_tcpip=auto_tcpip,
+                    on_connect=_on_phone_connected,
+                    seen_store_path=log_dir / "phone_notif_seen.json",
+                ).start()
+            except Exception as exc:
+                logger.warning("[CognitiveBridge] AdbPhoneDaemon startup note: %s", exc)
 
     # ── MGC -> Cognitive Ingress & Outbound Sync ─────────────────────────────
 
@@ -716,6 +819,12 @@ class AyuCognitiveBridge:
             pass
 
     def close(self) -> None:
+        if getattr(self, "phone_daemon", None) is not None:
+            try:
+                self.phone_daemon.stop()
+            except Exception:
+                pass
+            self.phone_daemon = None
         self.stop_pc_monitor()
         try:
             reset_situation_runtime()

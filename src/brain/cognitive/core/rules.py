@@ -107,7 +107,18 @@ class ExplicitUserRules:
         low_text = text.lower() if text else ""
 
         with self._lock:
-            # 1. Critical Stakes Check: Overrides DND and quiet hours
+            # 1. Critical Stakes Check: Overrides DND and quiet hours (NLI semantic + explicit keyword fallback)
+            from brain.cognitive.memory.nli_classifier import classify_urgency_nli
+
+            nli_urg = classify_urgency_nli(text or "")
+            if nli_urg is not None and nli_urg[0]:
+                return RuleEvaluationResult(
+                    is_blocked=False,
+                    bypass_accumulator=True,
+                    hard_veto_voice=is_screen_sharing,
+                    matched_rule="CRITICAL_STAKES_OVERRIDE",
+                    reason="Semantic critical stakes detected via local NLI",
+                )
             for crit in self.critical_keywords:
                 if crit in low_text:
                     return RuleEvaluationResult(

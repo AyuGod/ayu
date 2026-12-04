@@ -40,7 +40,12 @@ class UserMoodSnapshot:
     breakdown: dict[str, float]
 
 
-_ERROR_KEYWORDS = ("error", "exception", "traceback", "failed", "crash", "conflict", "fatal", "syntaxerror")
+_NLI_H_WINDOW_ERROR = (
+    "This application window title shows a software error, crash, exception, traceback, or build failure."
+)
+_NLI_H_WINDOW_NORMAL = (
+    "This application window title is a normal document, code editor, browser tab, or workspace."
+)
 
 _FRUSTRATION_WORDS = {
     "wtf": 0.65,
@@ -228,8 +233,18 @@ class UserMoodEngine:
         return float(clamp((alternations - 1) / 4.0, 0.0, 1.0))
 
     def _compute_error_dwell(self, now: float, screen: ScreenContext) -> float:
-        title_low = (screen.window_title or "").lower()
-        has_error = (not screen.is_sensitive) and any(k in title_low for k in _ERROR_KEYWORDS)
+        title = (screen.window_title or "").strip()
+        has_error = False
+        if title and not screen.is_sensitive:
+            try:
+                from brain.cognitive.memory.nli_classifier import get_nli_classifier
+
+                nli = get_nli_classifier()
+                if nli is not None:
+                    p_err, p_ok = nli.score_hypotheses(title, [_NLI_H_WINDOW_ERROR, _NLI_H_WINDOW_NORMAL])
+                    has_error = p_err >= 0.035 and p_err > p_ok * 1.5
+            except Exception:
+                has_error = False
         if has_error:
             if self._error_started_ts is None:
                 self._error_started_ts = now

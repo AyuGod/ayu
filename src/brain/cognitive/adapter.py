@@ -298,12 +298,20 @@ class CognitiveAdapter:
     ) -> dict[str, float]:
         low = (text or "").lower()
         lex = BoundedTrustSalienceEngine.extract_lexical_features(text)
-        # Merge dynamic config keywords
-        if any(k in low for k in self.config.critical_keywords):
+        from brain.cognitive.memory.nli_classifier import classify_urgency_nli
+
+        nli_urg = classify_urgency_nli(text or "")
+        if nli_urg is not None:
+            nli_crit, nli_u = nli_urg
+        else:
+            nli_crit = any(k in low for k in self.config.critical_keywords)
+            nli_u = nli_crit or any(k in low for k in self.config.urgent_keywords)
+
+        if nli_crit:
             lex["U"] = max(lex["U"], 0.92)
             lex["Stakes"] = max(lex["Stakes"], 0.95)
             lex["Sp"] = max(lex["Sp"], 0.85)
-        elif any(k in low for k in self.config.urgent_keywords):
+        elif nli_u:
             lex["U"] = max(lex["U"], 0.78)
             lex["Stakes"] = max(lex["Stakes"], 0.65)
 
@@ -430,9 +438,15 @@ class CognitiveAdapter:
                 self.engine.book.bind(sender, ident, verified=True)
 
             feats = self._extract_features(clean_text, vec, now, trust, ident.key, novelty_override=pre_novelty)
-            low = clean_text.lower()
-            is_crit = any(k in low for k in self.config.critical_keywords)
-            is_urg = is_crit or any(k in low for k in self.config.urgent_keywords)
+            from brain.cognitive.memory.nli_classifier import classify_urgency_nli
+
+            nli_urg = classify_urgency_nli(clean_text)
+            if nli_urg is not None:
+                is_crit, is_urg = nli_urg
+            else:
+                low = clean_text.lower()
+                is_crit = any(k in low for k in self.config.critical_keywords)
+                is_urg = is_crit or any(k in low for k in self.config.urgent_keywords)
             stakes = max(feats["Stakes"], 0.95 if is_crit else (0.65 if is_urg else 0.15))
             req_flag = (
                 bool(meta["is_new_request"])
@@ -475,6 +489,8 @@ class CognitiveAdapter:
                     allow_llm=bool(self.config.informative_llm_enabled),
                     sender=resolved_sender,
                     platform=platform,
+                    thread_id=thread_id,
+                    has_attachment=bool(envelope.get("attachments")),
                 )
                 if inf_verdict.is_informative:
                     try:

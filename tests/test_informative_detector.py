@@ -122,7 +122,12 @@ def test_semantic_onnx_prototype_margin_reuses_vec() -> None:
         np.stack([pos_vec] * 8),
         np.stack([neg_vec] * 4),
     ]
-    det = InformativeMessageDetector(embedder=fake_emb, use_default_llm=False)
+    det = InformativeMessageDetector(
+        embedder=fake_emb,
+        use_default_llm=False,
+        positive_anchors=("Where are you?",) * 8,
+        negative_anchors=("Okay thanks.",) * 4,
+    )
 
     route, p_local, _h, _r = det.stage1_score("Kb jaoge flat pr", vec=pos_vec, burst_count=3, sender_trust=0.7)
     assert route == "FAST_REPORT"
@@ -410,5 +415,125 @@ def test_companion_phrasing_speaks_like_loyal_companion_with_sender_and_context(
         ),
     )
     assert trace.chosen_tier >= ModalityTier.SOFT_VOICE_NUDGE
+
+
+def test_fast_report_skips_llm_even_when_allow_llm_true(tmp_path: Path) -> None:
+    llm_mock = MagicMock()
+    det = InformativeMessageDetector(llm_verifier=llm_mock, cache_path=tmp_path / "cache.json")
+
+    v = det.evaluate(
+        "Where are you? Need the keys urgently before 5pm!",
+        burst_count=2,
+        sender_trust=0.85,
+        is_dm=True,
+        allow_llm=True,
+    )
+    assert v.is_informative is True
+    assert v.stage_used == "STAGE1_MATH"
+    llm_mock.assert_not_called()
+
+
+def test_attachment_document_notice_fast_reports_without_llm(tmp_path: Path) -> None:
+    llm_mock = MagicMock()
+    det = InformativeMessageDetector(llm_verifier=llm_mock, cache_path=tmp_path / "cache.json")
+
+    v = det.evaluate(
+        "[DOCUMENT] Practical Notice DEECE (Dec-2026).pdf",
+        burst_count=1,
+        sender_trust=0.65,
+        is_dm=False,
+        allow_llm=True,
+        has_attachment=True,
+    )
+    assert v.is_informative is True
+    assert v.stage_used == "STAGE1_MATH"
+    llm_mock.assert_not_called()
+
+
+def test_chat_baseline_novelty_spikes_on_off_baseline_notice(tmp_path: Path) -> None:
+    fake_emb = MagicMock()
+    fake_emb.model_version = "multilingual-e5-small-onnx"
+    base_vec = np.array([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], dtype=np.float32)
+    notice_vec = np.array([0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], dtype=np.float32)
+    fake_emb.embed_batch.side_effect = [
+        np.stack([notice_vec] * 8),
+        np.stack([base_vec] * 4),
+    ]
+    det = InformativeMessageDetector(
+        embedder=fake_emb,
+        use_default_llm=False,
+        cache_path=tmp_path / "cache.json",
+        positive_anchors=("Tomorrow practical exam notice",) * 8,
+        negative_anchors=("chatter bubble",) * 4,
+    )
+
+    for i in range(5):
+        det.stage1_score(f"chatter bubble {i}", vec=base_vec, thread_id="college_grp", is_dm=False)
+
+    route, p_local, _h, reason = det.stage1_score(
+        "Tomorrow practical exam notice",
+        vec=notice_vec,
+        thread_id="college_grp",
+        is_dm=False,
+    )
+    assert route == "FAST_REPORT"
+    assert p_local >= 0.74
+    assert "nov=" in reason
+
+
+def test_cooldown_rescues_grey_zone_burst_instead_of_dropping(tmp_path: Path) -> None:
+    llm_mock = MagicMock(return_value={
+        "is_informative": False,
+        "category": "PHATIC",
+        "urgency": 0.1,
+        "language": "en",
+        "confidence": 0.9,
+        "summary": "banter",
+    })
+    det = InformativeMessageDetector(
+        llm_verifier=llm_mock,
+        cache_path=tmp_path / "cache.json",
+        group_rpm_limit=1.0,
+        low_threshold=0.05,
+        high_threshold=0.95,
+    )
+
+    # Consume the 1-token group bucket
+    det.evaluate("first grey zone group message", is_dm=False)
+    # Second burst message during cooldown should be rescued by STAGE1_FALLBACK
+    v2 = det.evaluate("kal exam hai kya?\nbatao jaldi", burst_count=2, sender_trust=0.7, is_dm=False)
+    assert v2.stage_used == "STAGE1_FALLBACK"
+    assert "rate_limited" in v2.reason
+    assert v2.is_informative is True
+
+
+def test_online_linear_separator_learns_from_confident_stage2(tmp_path: Path) -> None:
+    fake_emb = MagicMock()
+    fake_emb.model_version = "multilingual-e5-small-onnx"
+    v_pos = np.array([0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], dtype=np.float32)
+    fake_emb.embed_batch.side_effect = [
+        np.stack([np.array([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], dtype=np.float32)] * 8),
+        np.stack([np.array([-1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], dtype=np.float32)] * 4),
+    ]
+    llm_mock = MagicMock(return_value={
+        "is_informative": True,
+        "category": "COORDINATION",
+        "urgency": 0.8,
+        "language": "hinglish",
+        "confidence": 0.95,
+        "summary": "Important update",
+    })
+    det = InformativeMessageDetector(
+        embedder=fake_emb,
+        llm_verifier=llm_mock,
+        cache_path=tmp_path / "cache.json",
+        high_threshold=0.95,
+    )
+    for i in range(6):
+        det.evaluate(f"hinglish update {i}", vec=v_pos, is_dm=True)
+    assert det._lin_updates >= 6
+    assert det._lin_w is not None
+    assert float(np.dot(det._lin_w, v_pos)) > 0.0
+
 
 

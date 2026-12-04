@@ -38,23 +38,11 @@ from brain.cognitive.utils import clamp, norm, sigmoid
 
 logger = logging.getLogger("AYU.Cognitive.InformativeDetector")
 
-# Default universal semantic anchors for multilingual-e5-small (can be overridden/extended dynamically)
-_DEFAULT_POSITIVE_ANCHORS: tuple[str, ...] = (
-    "Where are you right now? Are you coming or when will you reach?",
-    "Do you need the keys, documents, parcel, or items before I leave?",
-    "What time are you going to the flat, office, meeting, or home?",
-    "Please send, confirm, reply, or call me as soon as possible.",
-    "Emergency, urgent problem, payment due, OTP, or delivery waiting outside.",
-    "तुम कहाँ हो? चाबी नहीं चाहिए क्या? फ्लैट पर कब जाओगे?",
-    "¿Dónde estás? ¿A qué hora vas a llegar o necesitas las llaves?",
-    "أين أنت الآن؟ متى ستصل وهل تحتاج المفاتيح؟",
+_NLI_H_INFORMATIVE = (
+    "This message asks a question, shares an important update, or requires attention or action."
 )
-
-_DEFAULT_NEGATIVE_ANCHORS: tuple[str, ...] = (
-    "Okay thanks, good morning, good night, haha, lol, sounds good.",
-    "Just sharing a funny meme, joke, forward, or casual greeting.",
-    "Promotional offer, win a free gift, discount coupon, subscribe now.",
-    "ठीक है भाई, गुड मॉर्निंग, बहुत बढ़िया, हाहा।",
+_NLI_H_PHATIC = (
+    "This is casual banter, a greeting, thanks, or small talk requiring no action."
 )
 
 
@@ -79,6 +67,74 @@ def _default_informative_log_path() -> Path:
         return Path(INFORMATIVE_DETECTOR_LOG)
     except Exception:
         return Path(__file__).resolve().parents[4] / ".logs" / ".ayu" / "logs" / "informative_detector.jsonl"
+
+
+_ATTACHMENT_PREFIXES: tuple[str, ...] = (
+    "[DOCUMENT]",
+    "[IMAGE]",
+    "[PDF]",
+    "[AUDIO]",
+    "[VIDEO]",
+    "[FILE]",
+)
+
+
+class _ChatBaselineTracker:
+    """
+    Per-thread EMA centroid + Welford online mean/variance of cosine distance.
+    Measures how much an incoming message deviates from that chat's routine chatter.
+    """
+
+    def __init__(self, alpha: float = 0.08, max_threads: int = 256) -> None:
+        self.alpha = alpha
+        self.max_threads = max_threads
+        self._state: dict[str, dict[str, Any]] = {}
+
+    def score_and_update(self, thread_id: str, unit_vec: np.ndarray) -> float:
+        key = (thread_id or "").strip()
+        if not key:
+            return 0.0
+
+        st = self._state.get(key)
+        if st is None:
+            if len(self._state) >= self.max_threads:
+                oldest = next(iter(self._state))
+                self._state.pop(oldest, None)
+            self._state[key] = {
+                "centroid": unit_vec.copy(),
+                "n": 1,
+                "mean_d": 0.25,
+                "m2_d": 0.01,
+            }
+            return 0.0
+
+        centroid: np.ndarray = st["centroid"]
+        if centroid.shape != unit_vec.shape:
+            st["centroid"] = unit_vec.copy()
+            return 0.0
+
+        dist = float(clamp(1.0 - float(np.dot(centroid, unit_vec)), 0.0, 2.0))
+        n = int(st["n"])
+        mean_d = float(st["mean_d"])
+        m2_d = float(st["m2_d"])
+        std_d = math.sqrt(m2_d / max(1, n - 1)) if n >= 2 else 0.12
+        z_nov = clamp((dist - mean_d) / max(std_d, 0.05), -1.0, 3.0) if n >= 3 else 0.0
+
+        # Online Welford update + EMA centroid drift
+        n_new = n + 1
+        delta = dist - mean_d
+        mean_new = mean_d + delta / n_new
+        m2_new = m2_d + delta * (dist - mean_new)
+        new_c = (1.0 - self.alpha) * centroid + self.alpha * unit_vec
+        cn = float(np.linalg.norm(new_c))
+        if cn > 1e-9:
+            new_c = new_c / cn
+
+        st["centroid"] = new_c
+        st["n"] = n_new
+        st["mean_d"] = mean_new
+        st["m2_d"] = m2_new
+        return z_nov
 
 
 def _shannon_entropy(p: float) -> float:
@@ -125,6 +181,9 @@ def _extract_unicode_signals(text: str) -> dict[str, Any]:
             prob = cnt / total_chars
             char_entropy -= prob * math.log2(prob)
 
+    stripped_upper = text.strip().upper()
+    has_attachment_tag = any(stripped_upper.startswith(p) for p in _ATTACHMENT_PREFIXES)
+
     return {
         "tokens": tokens,
         "token_count": len(tokens),
@@ -133,6 +192,7 @@ def _extract_unicode_signals(text: str) -> dict[str, Any]:
         "has_question": has_question,
         "has_digit": has_digit,
         "char_entropy": char_entropy,
+        "has_attachment_tag": has_attachment_tag,
     }
 
 
@@ -199,12 +259,16 @@ class InformativeMessageDetector:
         report_language: str = "en",
         low_threshold: float = 0.28,
         high_threshold: float = 0.74,
-        positive_anchors: tuple[str, ...] = _DEFAULT_POSITIVE_ANCHORS,
-        negative_anchors: tuple[str, ...] = _DEFAULT_NEGATIVE_ANCHORS,
+        positive_anchors: tuple[str, ...] = (),
+        negative_anchors: tuple[str, ...] = (),
+        nli_classifier: Any | None = None,
+        enable_nli: bool = True,
         log_path: Path | None = None,
         max_log_bytes: int = 5 * 1024 * 1024,
     ) -> None:
         self.embedder = embedder
+        self.nli_classifier = nli_classifier
+        self.enable_nli = bool(enable_nli)
         self.llm_verifier = llm_verifier or (_default_router_llm_verifier if use_default_llm else None)
         self.cache_path = Path(cache_path) if cache_path else None
         self.log_path = Path(log_path) if log_path is not None else _default_informative_log_path()
@@ -222,6 +286,10 @@ class InformativeMessageDetector:
         self._lock = threading.RLock()
         self._pos_vecs: np.ndarray | None = None
         self._neg_vecs: np.ndarray | None = None
+        self._lin_w: np.ndarray | None = None
+        self._lin_b: float = 0.0
+        self._lin_updates: int = 0
+        self._chat_baselines = _ChatBaselineTracker()
         self._cache: dict[str, dict[str, Any]] = {}
         self._load_cache()
 
@@ -302,6 +370,8 @@ class InformativeMessageDetector:
         emb = self.embedder
         if emb is None or not self._has_semantic_embedder():
             return False
+        if not self._pos_anchors or not self._neg_anchors:
+            return False
         if self._pos_vecs is not None and self._neg_vecs is not None:
             return True
         try:
@@ -327,24 +397,82 @@ class InformativeMessageDetector:
             elif not is_informative and self._neg_vecs is not None and len(self._neg_vecs) < 64:
                 self._neg_vecs = np.vstack([self._neg_vecs, arr])
 
-    def semantic_margin(self, text: str, vec: np.ndarray | None = None) -> float | None:
-        """Compute cosine similarity margin using existing multilingual ONNX embedder."""
-        if not self._ensure_prototypes() or self._pos_vecs is None or self._neg_vecs is None:
-            return None
-        try:
-            q = vec
-            if q is None:
-                if self.embedder is None:
-                    return None
-                q = self.embedder.embed(text, mode="query")
-            q_arr = np.asarray(q, dtype=np.float32)
-            n = float(np.linalg.norm(q_arr))
-            if n <= 1e-9:
+    def _update_linear_separator(self, vec: np.ndarray | None, is_informative: bool) -> None:
+        """Online L2-regularized logistic SGD update over normalized 384-d embeddings."""
+        if vec is None:
+            return
+        arr = np.asarray(vec, dtype=np.float32).reshape(-1)
+        n = float(np.linalg.norm(arr))
+        if n <= 1e-9:
+            return
+        x = arr / n
+        y = 1.0 if is_informative else 0.0
+        lr = 0.05
+        reg = 1e-3
+        with self._lock:
+            if self._lin_w is None or self._lin_w.shape != x.shape:
+                self._lin_w = np.zeros_like(x, dtype=np.float32)
+                self._lin_b = 0.0
+                self._lin_updates = 0
+            pred = sigmoid(float(np.dot(self._lin_w, x)) + self._lin_b)
+            err = y - pred
+            self._lin_w = (1.0 - lr * reg) * self._lin_w + (lr * err) * x
+            self._lin_b += lr * err
+            self._lin_updates += 1
+
+    def _resolve_unit_vec(self, text: str, vec: np.ndarray | None = None) -> np.ndarray | None:
+        """Return L2-normalized embedding vector if available without stubbing."""
+        q = vec
+        if q is None:
+            if self.embedder is None or not self._has_semantic_embedder():
                 return None
-            q_arr = q_arr / n
-            pos_max = float(np.max(self._pos_vecs @ q_arr))
-            neg_max = float(np.max(self._neg_vecs @ q_arr))
-            return pos_max - 0.85 * neg_max
+            try:
+                q = self.embedder.embed(text, mode="query")
+            except Exception:
+                return None
+        q_arr = np.asarray(q, dtype=np.float32).reshape(-1)
+        n = float(np.linalg.norm(q_arr))
+        if n <= 1e-9:
+            return None
+        return q_arr / n
+
+    def _get_nli(self) -> Any | None:
+        if not self.enable_nli:
+            return None
+        if self.nli_classifier is not None:
+            return self.nli_classifier
+        try:
+            from brain.cognitive.memory.nli_classifier import get_nli_classifier
+
+            self.nli_classifier = get_nli_classifier()
+            return self.nli_classifier
+        except Exception:
+            return None
+
+    def semantic_margin(self, text: str, vec: np.ndarray | None = None) -> float | None:
+        """Compute online linear separator + optional prototype cosine margin."""
+        try:
+            q_arr = self._resolve_unit_vec(text, vec=vec)
+            if q_arr is None:
+                return None
+
+            proto_margin: float | None = None
+            if self._ensure_prototypes() and self._pos_vecs is not None and self._neg_vecs is not None:
+                pos_max = float(np.max(self._pos_vecs @ q_arr))
+                neg_max = float(np.max(self._neg_vecs @ q_arr))
+                proto_margin = pos_max - 0.85 * neg_max
+
+            lin_margin: float | None = None
+            with self._lock:
+                if self._lin_w is not None and self._lin_updates >= 5 and self._lin_w.shape == q_arr.shape:
+                    lin_logit = float(np.dot(self._lin_w, q_arr)) + self._lin_b
+                    lin_margin = clamp(lin_logit / 4.0, -0.35, 0.35)
+
+            if proto_margin is not None and lin_margin is not None:
+                return 0.65 * proto_margin + 0.35 * lin_margin
+            if proto_margin is not None:
+                return proto_margin
+            return lin_margin
         except Exception:
             return None
 
@@ -356,6 +484,8 @@ class InformativeMessageDetector:
         burst_count: int = 1,
         sender_trust: float = 0.5,
         is_dm: bool = True,
+        thread_id: str = "",
+        has_attachment: bool = False,
     ) -> tuple[str, float, float, str]:
         """
         Language-agnostic, zero-regex Stage 0 + Stage 1 scoring.
@@ -372,23 +502,30 @@ class InformativeMessageDetector:
         has_digit: bool = sig["has_digit"]
         char_entropy: float = sig["char_entropy"]
         uniq_ratio: float = sig["unique_token_ratio"]
+        attach_flag: bool = bool(has_attachment or sig["has_attachment_tag"])
 
         # Stage 0: Pure symbol/emoji messages or ultra-low-entropy single-bubble noise
-        if alnum_count == 0 and not has_q and burst_count <= 1:
-            return "NOISE", 0.04, _shannon_entropy(0.04), "non_alphanumeric_only"
-        if tok_count <= 1 and alnum_count <= 4 and not has_q and not has_digit and burst_count <= 1:
-            return "NOISE", 0.07, _shannon_entropy(0.07), "low_information_micro_turn"
-        if char_entropy < 1.6 and tok_count <= 2 and not has_q and burst_count <= 1:
-            return "NOISE", 0.09, _shannon_entropy(0.09), "repetitive_low_entropy"
+        if not attach_flag:
+            if alnum_count == 0 and not has_q and burst_count <= 1:
+                return "NOISE", 0.04, _shannon_entropy(0.04), "non_alphanumeric_only"
+            if tok_count <= 1 and alnum_count <= 4 and not has_q and not has_digit and burst_count <= 1:
+                return "NOISE", 0.07, _shannon_entropy(0.07), "low_information_micro_turn"
+            if char_entropy < 1.6 and tok_count <= 2 and not has_q and burst_count <= 1:
+                return "NOISE", 0.09, _shannon_entropy(0.09), "repetitive_low_entropy"
 
-        # Stage 1: Behavioral + information-theoretic + multilingual ONNX margin
-        sem = self.semantic_margin(raw, vec=vec)
+        # Stage 1: Behavioral + information-theoretic + multilingual ONNX margin + chat novelty
+        unit_vec = self._resolve_unit_vec(raw, vec=vec)
+        sem = self.semantic_margin(raw, vec=unit_vec if unit_vec is not None else vec)
+        z_novelty = self._chat_baselines.score_and_update(thread_id, unit_vec) if (thread_id and unit_vec is not None) else 0.0
+
         burst_feat = clamp((burst_count - 1) / 3.0, 0.0, 1.0)
         len_feat = clamp(tok_count / 8.0, 0.0, 1.0)
         ent_richness = clamp((char_entropy - 2.0) / 2.2, 0.0, 1.0) * uniq_ratio
         q_feat = 1.0 if has_q else 0.0
         dig_feat = 1.0 if has_digit else 0.0
         dm_feat = 1.0 if is_dm else 0.0
+        attach_feat = 1.0 if attach_flag else 0.0
+        nov_feat = clamp(z_novelty / 2.5, -0.4, 1.0)
 
         z = (
             -1.50
@@ -399,6 +536,8 @@ class InformativeMessageDetector:
             + 0.40 * ent_richness
             + 0.45 * clamp(sender_trust, 0.0, 1.0)
             + 0.25 * dm_feat
+            + 1.35 * attach_feat
+            + 0.55 * nov_feat
         )
         if sem is not None:
             z += 4.5 * clamp(sem, -0.35, 0.35)
@@ -407,10 +546,10 @@ class InformativeMessageDetector:
         entropy = _shannon_entropy(p_local)
 
         if p_local >= self.high_threshold:
-            return "FAST_REPORT", p_local, entropy, f"stage1_high(p={p_local:.2f},burst={burst_count})"
-        if p_local <= self.low_threshold and burst_count <= 1 and not has_q:
+            return "FAST_REPORT", p_local, entropy, f"stage1_high(p={p_local:.2f},burst={burst_count},nov={z_novelty:.2f})"
+        if p_local <= self.low_threshold and burst_count <= 1 and not has_q and not attach_flag:
             return "NOISE", p_local, entropy, f"stage1_low(p={p_local:.2f})"
-        return "GREY_ZONE", p_local, entropy, f"stage1_grey(p={p_local:.2f},H={entropy:.2f})"
+        return "GREY_ZONE", p_local, entropy, f"stage1_grey(p={p_local:.2f},H={entropy:.2f},nov={z_novelty:.2f})"
 
     def evaluate(
         self,
@@ -423,6 +562,8 @@ class InformativeMessageDetector:
         allow_llm: bool = True,
         sender: str = "",
         platform: str = "",
+        thread_id: str = "",
+        has_attachment: bool = False,
     ) -> InformativeVerdict:
         """Run Stage 0/1 local math, escalate grey-zone messages to cached Stage 2 LLM, and log to .logs/.ayu/logs."""
         scrubbed, _ = scrub_secrets(text or "")
@@ -433,6 +574,8 @@ class InformativeMessageDetector:
             sender_trust=sender_trust,
             is_dm=is_dm,
             allow_llm=allow_llm,
+            thread_id=thread_id,
+            has_attachment=has_attachment,
         )
         return self._record_log(
             verdict,
@@ -453,6 +596,8 @@ class InformativeMessageDetector:
         sender_trust: float = 0.5,
         is_dm: bool = True,
         allow_llm: bool = True,
+        thread_id: str = "",
+        has_attachment: bool = False,
     ) -> InformativeVerdict:
         route, p_local, entropy, reason = self.stage1_score(
             scrubbed,
@@ -460,6 +605,8 @@ class InformativeMessageDetector:
             burst_count=burst_count,
             sender_trust=sender_trust,
             is_dm=is_dm,
+            thread_id=thread_id,
+            has_attachment=has_attachment,
         )
 
         if route == "NOISE":
@@ -475,7 +622,7 @@ class InformativeMessageDetector:
                 entropy=entropy,
             )
 
-        if route == "FAST_REPORT" and not allow_llm:
+        if route == "FAST_REPORT":
             return InformativeVerdict(
                 is_informative=True,
                 category="COORDINATION" if burst_count >= 2 else "INFO",
@@ -487,6 +634,42 @@ class InformativeMessageDetector:
                 reason=reason,
                 entropy=entropy,
             )
+
+        # Stage 1.5: Local Multilingual ONNX NLI Cross-Encoder (resolves context & negation at $0)
+        nli = self._get_nli()
+        if nli is not None:
+            try:
+                p_inf, p_phat = nli.score_hypotheses(scrubbed, [_NLI_H_INFORMATIVE, _NLI_H_PHATIC])
+                if p_inf >= 0.55 and p_inf >= p_phat + 0.15:
+                    unit_v = self._resolve_unit_vec(scrubbed, vec=vec)
+                    self._update_linear_separator(unit_v, True)
+                    return InformativeVerdict(
+                        is_informative=True,
+                        category="COORDINATION" if burst_count >= 2 else "INFO",
+                        urgency=clamp(max(p_local, p_inf), 0.55, 0.90),
+                        language="unknown",
+                        summary=scrubbed[:180],
+                        confidence=p_inf,
+                        stage_used="STAGE1_NLI",
+                        reason=f"nli_informative(p={p_inf:.2f})",
+                        entropy=_shannon_entropy(p_inf),
+                    )
+                if p_phat >= 0.55 and p_phat >= p_inf + 0.15:
+                    unit_v = self._resolve_unit_vec(scrubbed, vec=vec)
+                    self._update_linear_separator(unit_v, False)
+                    return InformativeVerdict(
+                        is_informative=False,
+                        category="PHATIC",
+                        urgency=1.0 - p_phat,
+                        language="unknown",
+                        summary="",
+                        confidence=p_phat,
+                        stage_used="STAGE1_NLI",
+                        reason=f"nli_phatic(p={p_phat:.2f})",
+                        entropy=_shannon_entropy(p_phat),
+                    )
+            except Exception as exc:
+                logger.debug("[InformativeDetector] Stage 1.5 NLI note: %s", exc)
 
         # Stage 2: Check SHA-256 cache first
         cache_key = hashlib.sha256(f"{self.report_language}:{norm(scrubbed)}".encode("utf-8", errors="ignore")).hexdigest()[:24]
@@ -522,14 +705,14 @@ class InformativeMessageDetector:
 
         bucket = self._dm_bucket if is_dm else self._group_bucket
         if not bucket.try_take(1.0, time.time()):
-            is_inf = route == "FAST_REPORT"
+            is_inf = route == "FAST_REPORT" or (burst_count >= 2 and p_local >= 0.45) or p_local >= 0.55
             return InformativeVerdict(
                 is_informative=is_inf,
                 category="COORDINATION" if is_inf else "PHATIC",
                 urgency=p_local,
                 language="unknown",
                 summary=scrubbed[:180] if is_inf else "",
-                confidence=p_local,
+                confidence=p_local if is_inf else 1.0 - p_local,
                 stage_used="STAGE1_FALLBACK",
                 reason=f"rate_limited:{reason}",
                 entropy=entropy,
@@ -588,7 +771,9 @@ class InformativeMessageDetector:
             self._cache[cache_key] = entry
             self._save_cache()
         if confidence >= 0.85:
-            self._adapt_prototypes(vec, is_inf)
+            unit_v = self._resolve_unit_vec(scrubbed, vec=vec)
+            self._adapt_prototypes(unit_v, is_inf)
+            self._update_linear_separator(unit_v, is_inf)
 
         return InformativeVerdict(
             is_informative=is_inf,

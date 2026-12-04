@@ -82,6 +82,7 @@ from core.config import (
 )
 from core.config import (
     SRC_DIR as _SRC,
+    get_bot_callsign,
 )
 
 T = TypeVar("T")
@@ -1146,6 +1147,7 @@ class LiveSessionEngine:
         self._last_authorized_time: float = 0.0
         self._is_authorized_turn: bool = False
         self._text_turn_active: bool = False
+        self._text_turn_started_at: float = 0.0
         self._text_prompt_authorized: bool = False
         self._authorized_voice_id: str | None = None
         self._last_authorized_voice_id: str | None = None
@@ -1459,6 +1461,7 @@ class LiveSessionEngine:
         self._interrupted = False
         self._is_authorized_turn = True
         self._text_turn_active = True
+        self._text_turn_started_at = time.monotonic()
         self._text_prompt_authorized = bool(allow_tools)
         self._pending_turn_audio_slices.clear()
         self._pending_assistant_chunks.clear()
@@ -1488,9 +1491,32 @@ class LiveSessionEngine:
 
     def send_text_prompt(self, text: str) -> None:
         self._schedule(
-            lambda: self._send_text(text, record=True, allow_tools=True),
+            lambda: self._send_normalized_text_prompt(text),
             name="text-prompt",
         )
+
+    async def _send_normalized_text_prompt(self, text: str) -> None:
+        raw = str(text or "").strip()
+        if not raw:
+            return
+        self._ui("write_log", f"User: {raw}")
+        cleaned = raw
+        try:
+            from speech.transcript_normalizer import normalize_user_transcript_async
+
+            recent_turns = list(self._conversation)[-4:]
+            cleaned = await normalize_user_transcript_async(
+                raw,
+                recent_turns,
+                is_voice=False,
+            )
+        except Exception:
+            _LOG.debug("Typed prompt normalization skipped.", exc_info=True)
+            cleaned = raw
+
+        if cleaned and cleaned != raw:
+            self._ui("write_log", f"User (clean): {cleaned}")
+        await self._send_text(cleaned or raw, record=True, allow_tools=True)
 
     async def send_text_turn(
         self,
@@ -1578,6 +1604,27 @@ class LiveSessionEngine:
     def is_speaking(self) -> bool:
         with self._speaking_lock:
             return self._is_speaking
+
+    @property
+    def is_proactive_turn_busy(self) -> bool:
+        """True while AI speech, user speech, tool execution, or an uncompleted text turn is in flight."""
+        if (
+            self._text_turn_active
+            and not self.is_speaking
+            and not self._tool_tasks
+            and self._text_turn_started_at > 0.0
+            and (time.monotonic() - self._text_turn_started_at) > 30.0
+        ):
+            self._text_turn_active = False
+            self._text_prompt_authorized = False
+            self._is_authorized_turn = False
+        return bool(
+            self.is_speaking
+            or self._text_turn_active
+            or self._user_speaking
+            or self._tool_tasks
+            or not self.audio_in_queue.empty()
+        )
 
     def update_speaking_state(self, value: bool) -> None:
         with self._speaking_lock:
@@ -1882,22 +1929,27 @@ class LiveSessionEngine:
     # Memory and conversation recovery
     # ------------------------------------------------------------------
 
-    def _record_message(self, role: str, text: str) -> None:
+    def _record_message(
+        self,
+        role: str,
+        text: str,
+        *,
+        persist_memory: bool = True,
+    ) -> dict[str, str] | None:
         text = text.strip()
         if not text:
-            return
+            return None
 
         if role == "user":
             intent = evaluate_focus_intent(text)
             if intent is not None:
                 self.set_focus_mode(intent)
 
-        self._conversation.append(
-            {
-                "role": role,
-                "content": text[-MAX_HISTORY_CHARACTERS:],
-            }
-        )
+        entry: dict[str, str] = {
+            "role": role,
+            "content": text[-MAX_HISTORY_CHARACTERS:],
+        }
+        self._conversation.append(entry)
 
         while (
             len(self._conversation) > 1
@@ -1906,12 +1958,49 @@ class LiveSessionEngine:
         ):
             self._conversation.popleft()
 
+        if persist_memory:
+            self._persist_memory_message(role=role, content=text)
+        return entry
+
+    def _persist_memory_message(self, *, role: str, content: str) -> None:
         logger = getattr(self._memory, "log_message", None)
         if callable(logger):
             try:
-                logger(role=role, content=text)
+                logger(role=role, content=content)
             except Exception:
                 _LOG.exception("Memory message logging failed.")
+
+    async def _finalize_user_transcript(
+        self,
+        raw_text: str,
+        entry: dict[str, str] | None,
+    ) -> None:
+        cleaned = raw_text
+        try:
+            from speech.transcript_normalizer import normalize_user_transcript_async
+
+            recent_turns = [
+                turn for turn in list(self._conversation)[-5:] if turn is not entry
+            ]
+            cleaned = await normalize_user_transcript_async(
+                raw_text,
+                recent_turns,
+                is_voice=True,
+            )
+        except Exception:
+            _LOG.debug("Voice transcript normalization skipped.", exc_info=True)
+            cleaned = raw_text
+
+        final_text = (cleaned or raw_text).strip()
+        if entry is not None and final_text and final_text != raw_text:
+            entry["content"] = final_text[-MAX_HISTORY_CHARACTERS:]
+            intent = evaluate_focus_intent(final_text)
+            if intent is not None:
+                self.set_focus_mode(intent)
+            self._ui("write_log", f"User (clean): {final_text}")
+
+        if final_text:
+            self._persist_memory_message(role="user", content=final_text)
 
     def _is_eval_actively_running(self) -> bool:
         """Returns True only if an addressee evaluation task is actively running in background."""
@@ -3200,7 +3289,11 @@ class LiveSessionEngine:
                     if detect_repeated_transcript_segment(text, recent_assistant_texts):
                         _LOG.debug("[AddresseeGate] Suppressed duplicate assistant transcript: '%s'", text[:50])
                         return
-                self._record_message(role, text)
+                entry = self._record_message(
+                    role,
+                    text,
+                    persist_memory=(role != "user"),
+                )
                 if role == "user":
                     if self._addressee_pipeline is not None:
                         self._is_authorized_turn = False
@@ -3209,6 +3302,10 @@ class LiveSessionEngine:
                         self._text_prompt_authorized = False
                         self._suppress_current_turn_audio = False
                     self._evaluate_addressee_turn(text)
+                    self._schedule(
+                        lambda t=text, e=entry: self._finalize_user_transcript(t, e),
+                        name="normalize-transcript",
+                    )
                 elif role == "assistant":
                     if self._addressee_pipeline and hasattr(self._addressee_pipeline, "soft_cues"):
                         self._addressee_pipeline.soft_cues.record_system_action()
@@ -3685,7 +3782,8 @@ class LiveSessionEngine:
                         self._turn_done_event is not None
                         and self._turn_done_event.is_set()
                     )
-                    drained = turn_done or (now - idle_empty_since >= 0.25)
+                    drain_grace = 2.5 if (not turn_done and getattr(self, "_text_turn_active", False)) else 0.25
+                    drained = turn_done or (now - idle_empty_since >= drain_grace)
                     if (
                         self.is_speaking
                         and self.audio_in_queue.empty()
@@ -3694,6 +3792,9 @@ class LiveSessionEngine:
                     ):
                         self.update_speaking_state(False)
                         self._ui("update_mouth", 0.0, 0.0)
+                        wakeup = getattr(self, "_proactive_wakeup", None)
+                        if isinstance(wakeup, asyncio.Event):
+                            wakeup.set()
 
                     if (
                         turn_done
@@ -3883,7 +3984,9 @@ class LiveSessionEngine:
             except Exception:
                 _LOG.debug("Proactive startup greeter unavailable; using minimal fallback.", exc_info=True)
                 now = datetime.now()
-                name = "Boss"
+                from core.config import get_user_callsign
+
+                name = get_user_callsign()
                 try:
                     from actions.user import get_user_name
 
@@ -4034,7 +4137,7 @@ class LiveSessionEngine:
         prompt = render_system_prompt_template(
             load_system_prompt_directive(),
             {
-                "assistant_name": "A.Y.U",
+                "assistant_name": get_bot_callsign(),
                 "platform": platform.platform(),
                 "capabilities": render_tool_system_prompt_manifest(active_tools),
                 "limits": format_operational_environment_limits(

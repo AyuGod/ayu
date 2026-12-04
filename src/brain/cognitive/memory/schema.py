@@ -142,6 +142,17 @@ CREATE TABLE IF NOT EXISTS commitments (
 );
 CREATE INDEX IF NOT EXISTS idx_commit_open ON commitments(status, due_ts) WHERE status IN ('OPEN','SNOOZED');
 
+CREATE TABLE IF NOT EXISTS commitment_learned_prototypes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  label TEXT NOT NULL,
+  text_preview TEXT NOT NULL,
+  vec_blob BLOB NOT NULL,
+  confidence REAL NOT NULL DEFAULT 0.85,
+  hits INTEGER NOT NULL DEFAULT 1,
+  updated_ts REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_commit_learned_label ON commitment_learned_prototypes(label, updated_ts DESC);
+
 -- 4. Sender Interaction Statistics & Computed Trust (P-01, P-04)
 CREATE TABLE IF NOT EXISTS sender_stats (
   identity_key TEXT PRIMARY KEY,

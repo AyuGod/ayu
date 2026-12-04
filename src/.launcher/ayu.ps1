@@ -1319,7 +1319,10 @@ try {
             $bootArgs += '--no-models'
         }
         try {
-            Invoke-Checked $venvPython $bootArgs 'Model & environment preflight'
+            & $venvPython @bootArgs
+            if ($LASTEXITCODE -ne 0) {
+                Write-Status ("Preflight notice: Model & environment preflight exited with code {0}." -f $LASTEXITCODE) 'Warn'
+            }
         } catch {
             Write-Status ("Preflight notice: {0}" -f $_.Exception.Message) 'Warn'
         }

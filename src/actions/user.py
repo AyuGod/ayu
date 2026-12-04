@@ -31,6 +31,8 @@ from core.config import (
     SETTINGS_FILE,
     USER_CONFIG_DIR,
     USER_VAULT_FILE,
+    get_bot_callsign,
+    get_user_callsign,
     load_json_config,
     save_json_config,
 )
@@ -222,15 +224,24 @@ def get_user_profile() -> dict[str, Any]:
 
 def get_user_name() -> str:
     """
-    Return the primary human operator's preferred name or alias.
+    Return the primary human operator's preferred name or callsign.
     Resolution order:
-      1. app_settings.json ('name' or 'user_name' or 'operator')
+      1. AYU_USER_CALLSIGN env / app_settings.json ('user_callsign', 'name', 'user_name', 'operator')
       2. USER.md ('Name / Alias' under Identity) via VaultManager
-      3. OS login username fallback
+      3. Global callsign / OS login username fallback
     """
+    env_override = os.environ.get("AYU_USER_CALLSIGN", "").strip()
+    if env_override:
+        return env_override
+
     # 1. Check settings file override
     settings = get_user_settings()
-    override = settings.get("name") or settings.get("user_name") or settings.get("operator")
+    override = (
+        settings.get("user_callsign")
+        or settings.get("name")
+        or settings.get("user_name")
+        or settings.get("operator")
+    )
     if override and isinstance(override, str) and override.strip():
         return override.strip()
 
@@ -242,8 +253,13 @@ def get_user_name() -> str:
             if name_val and isinstance(name_val, str) and name_val.strip():
                 return name_val.strip()
 
-    # 3. Fallback to OS username
-    return get_os_username()
+    # 3. Fallback to global callsign / OS username
+    return get_user_callsign() or get_os_username()
+
+
+def get_bot_name() -> str:
+    """Return the configured AI/bot callsign."""
+    return get_bot_callsign()
 
 
 # ---------------------------------------------------------------------------

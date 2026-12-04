@@ -580,7 +580,7 @@ class AyuEngine:
 
         # replies to our WAITING timers
         if prov >= Prov.EXTERNAL_CONTACT:
-            self.ledger.on_incoming_reply(ev.thread_id, contact, now, ev.has_attachment)
+            self.ledger.on_incoming_reply(ev.thread_id, contact, now, ev.has_attachment, text=text)
 
         # Path B: quarantined emergency (never voice, never tools, never a commitment, P = 0)
         if r.quarantine_eligible:
@@ -759,7 +759,7 @@ class AyuEngine:
                 pass
             self.pending.append(Proposal(c.cid, np.zeros(8) + 1e-3, self.ledger.priority(c, now), 1.0, "COMMITMENT",
                                          trusted=c.prov >= 2 or c.user_verified, payload=dict(title=c.title)))
-            c.next_eval_ts = now + 30 * 60
+            self.ledger.proactive_snooze(c.cid, now=now, delta_s=30 * 60)
         arb = arbitrate(self.pending, self.budget.peek(now), now, self.params, self.crit_bucket, self.commit_bucket)
         self.pending = []
         veto = veto_class(hw)
@@ -917,7 +917,13 @@ class CognitiveEngineV3:
         self.coverage_monitor = SensorCoverageMonitor(conn=self.db_conn)
         self.phone_bridge = PhoneBridge(coverage_monitor=self.coverage_monitor)
         self.phone_bridge.register_ingress_callback(
-            lambda env: self.watcher.log("PHONE_INGRESS", {"channel": env.channel_id, "sender": env.sender_id})
+            lambda env: self.watcher.log(
+                "PHONE_INGRESS",
+                {
+                    "channel": self.phone_bridge.resolve_channel_id(env.app_pkg),
+                    "sender": env.sender_title,
+                },
+            )
         )
         self.expectation_monitor = ExpectationMonitor(
             conn=self.db_conn,
@@ -1117,6 +1123,7 @@ class CognitiveEngineV3:
                     allow_llm=bool(get_cognitive_config().informative_llm_enabled),
                     sender=saved_contact or sender,
                     platform=source,
+                    thread_id=effective_thread,
                 )
                 if inf_verdict.is_informative:
                     stakes = max(stakes, min(0.84, inf_verdict.urgency * 0.85))
