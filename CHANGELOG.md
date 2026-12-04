@@ -3,6 +3,14 @@
 All notable changes to **A.Y.U.** are automatically generated from git history.
 Reverted and net-zero commits are automatically excluded.
 
+## [2026-12-05]
+
+### Added
+- **speech,cognitive:** add transcript normalizer, ADB phone bridge, and proactive/NLI updates (`d64a5cb`)
+  - Files (9 added, 28 modified): `.env.example`, `src/.launcher/ayu.ps1`, `src/.launcher/bootstrap.py`, `src/actions/call_assistant.py`, `src/actions/user.py`, +32 more
+
+---
+
 ## [2026-12-04]
 
 ### Added
