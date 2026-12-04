@@ -70,11 +70,15 @@ class CompanionPhrasing:
     def render(
         decision: SocialDecision,
         sit: SituationSnapshot,
-        user_name: str = "Boss",
+        user_name: str | None = None,
         *,
         affect: AffectiveState | None = None,
         reasoning: ReasoningTrace | None = None,
     ) -> CompanionTurn:
+        if not user_name:
+            from core.config import get_user_callsign
+
+            user_name = get_user_callsign()
         events: list[ProactiveEvent] = list(decision.events)
         eff_tier = reasoning.chosen_tier if reasoning is not None else decision.tier
         channel = _tier_to_channel(eff_tier)

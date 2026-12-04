@@ -42,6 +42,7 @@ from core.config import (
 )
 from core.config import (
     DASHBOARD_OVERSEER_DIR as OVERSEER_DIR,
+    get_bot_callsign,
 )
 from core.config import (
     DASHBOARD_WEB_DIR as WEB_DIR,
@@ -474,7 +475,7 @@ class DashJsApi:
 class DashWindow:
     """Main application window rendering the WebGL 2 Holo Orb Dashboard via Edge WebView2."""
 
-    WINDOW_TITLE = "A.Y.U"
+    WINDOW_TITLE = get_bot_callsign()
 
     def __init__(self, use_server: bool = True, start_speech: bool = True):
         self._is_closing = False

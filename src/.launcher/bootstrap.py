@@ -31,10 +31,22 @@ if __package__ in (None, ""):
     from global_shim import ensure_global_shims
     from wt_tabs import WindowLauncher
 
-    from core.config import MODELS_DIR, PROJECT_ROOT
+    from core.config import (
+        DEFAULT_BOT_CALLSIGN,
+        DEFAULT_USER_CALLSIGN,
+        MODELS_DIR,
+        PROJECT_ROOT,
+        set_callsigns,
+    )
     from core.daemon_manager import ProcessManager
 else:
-    from core.config import MODELS_DIR, PROJECT_ROOT
+    from core.config import (
+        DEFAULT_BOT_CALLSIGN,
+        DEFAULT_USER_CALLSIGN,
+        MODELS_DIR,
+        PROJECT_ROOT,
+        set_callsigns,
+    )
     from core.daemon_manager import ProcessManager
 
     from .global_shim import ensure_global_shims
@@ -324,16 +336,116 @@ def ensure_voice_enrolled(
     }
 
 
+def _read_env_kv(env_path: Path) -> dict[str, str]:
+    vals: dict[str, str] = {}
+    if not env_path.is_file():
+        return vals
+    for line in env_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        s = line.strip()
+        if s and not s.startswith("#") and "=" in s:
+            k, v = s.split("=", 1)
+            vals[k.strip()] = v.strip().strip('"').strip("'")
+    return vals
+
+
+def ensure_callsigns_configured(
+    project_root: Path | None = None,
+    *,
+    force_prompt: bool = False,
+    check_only: bool = False,
+    quiet: bool = False,
+) -> dict[str, Any]:
+    """Ensure user and AI callsigns are configured; prompt interactively on first setup."""
+    import json
+
+    root = Path(project_root or PROJECT_ROOT)
+    env_file = root / ".env"
+    settings_file = root / ".config" / "config" / "user" / "app_settings.json"
+
+    env_vals = _read_env_kv(env_file)
+    settings: dict[str, Any] = {}
+    if settings_file.is_file():
+        try:
+            loaded = json.loads(settings_file.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                settings = loaded
+        except Exception:
+            pass
+
+    existing_user = (
+        env_vals.get("AYU_USER_CALLSIGN")
+        or str(settings.get("user_callsign") or settings.get("user_name") or "").strip()
+    )
+    existing_bot = (
+        env_vals.get("AYU_BOT_CALLSIGN")
+        or str(settings.get("bot_callsign") or settings.get("assistant_name") or "").strip()
+    )
+
+    needs_setup = force_prompt or not (existing_user and existing_bot)
+    skip_prompt = os.environ.get("AYU_SKIP_CALLSIGN_PROMPT", "").strip().lower() in ("1", "true", "yes")
+    is_tty = False
+    try:
+        is_tty = bool(sys.stdin and sys.stdin.isatty())
+    except Exception:
+        is_tty = False
+
+    user_val = existing_user or DEFAULT_USER_CALLSIGN
+    bot_val = existing_bot or DEFAULT_BOT_CALLSIGN
+    prompted = False
+    updated = False
+
+    if needs_setup and not check_only and not skip_prompt and is_tty:
+        if not quiet:
+            print("\n[Setup] Identity & Callsigns (press Enter to accept defaults):", flush=True)
+        try:
+            print(f"  How should the AI address you? [{user_val}]: ", end="", flush=True)
+            raw_user = input().strip()
+            print(f"  What would you like to name your AI? [{bot_val}]: ", end="", flush=True)
+            raw_bot = input().strip()
+            user_val = raw_user or user_val
+            bot_val = raw_bot or bot_val
+            prompted = True
+            updated = True
+        except (EOFError, KeyboardInterrupt):
+            pass
+
+    if updated or (not existing_user or not existing_bot):
+        set_callsigns(
+            user_callsign=user_val,
+            bot_callsign=bot_val,
+            persist_env=env_file.is_file() or updated,
+            persist_settings=True,
+            env_path=env_file,
+            settings_path=settings_file,
+        )
+        if not quiet and updated:
+            print(f"[Setup] Saved callsigns: User='{user_val}', AI='{bot_val}'")
+
+    return {
+        "user_callsign": user_val,
+        "bot_callsign": bot_val,
+        "prompted": prompted,
+        "updated": updated,
+    }
+
+
 def run_onboarding_preflight(
     *,
     project_root: Path | None = None,
     download_models: bool = True,
     check_only: bool = False,
     enroll_voice: bool = True,
+    force_callsigns: bool = False,
     quiet: bool = False,
 ) -> dict[str, Any]:
-    """Run first-time `.env` initialization, model verification/download, and user guidance."""
+    """Run first-time `.env` initialization, callsign setup, model verification/download, and voice enrollment."""
     env_info = ensure_env_initialized(project_root)
+    callsigns_info = ensure_callsigns_configured(
+        project_root,
+        force_prompt=force_callsigns,
+        check_only=check_only,
+        quiet=quiet,
+    )
     model_info = ensure_all_models(download=(download_models and not check_only), quiet=quiet)
 
     if not quiet:
@@ -363,13 +475,18 @@ def run_onboarding_preflight(
         quiet=quiet,
     )
 
-    return {"env": env_info, "models": model_info, "voice": voice_info}
+    return {"env": env_info, "callsigns": callsigns_info, "models": model_info, "voice": voice_info}
 
 
 if __name__ == "__main__":
     _check_only = "--check-only" in sys.argv
     _no_models = "--no-models" in sys.argv
-    _res = run_onboarding_preflight(download_models=not _no_models, check_only=_check_only)
+    _set_names = "--set-names" in sys.argv
+    _res = run_onboarding_preflight(
+        download_models=not _no_models,
+        check_only=_check_only,
+        force_callsigns=_set_names,
+    )
     if _check_only and not _res["models"]["all_ready"]:
         sys.exit(1)
 

@@ -18,6 +18,7 @@ import asyncio
 import logging
 import threading
 import time
+from collections import deque
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -61,6 +62,7 @@ class ProactiveAdapter:
 
         self._bg_running = False
         self._bg_thread: threading.Thread | None = None
+        self._pending_voice_turns: deque[CompanionTurn] = deque(maxlen=16)
         self.coordinator.add_listener(self._dispatch_turn)
 
     @classmethod
@@ -141,21 +143,34 @@ class ProactiveAdapter:
             cog = self.coordinator.memory._cog
             if cog is not None and hasattr(cog, "tick"):
                 try:
-                    cog.tick()
+                    await asyncio.to_thread(cog.tick)
                 except Exception:
                     pass
-            turns = self.tick()
-            for turn in turns:
-                if turn.tier >= ModalityTier.SOFT_VOICE_NUDGE and not getattr(eng, "is_speaking", False):
-                    send_fn = getattr(eng, "send_text_turn", None)
-                    if callable(send_fn) and getattr(eng, "session", None) is not None:
-                        try:
-                            res = send_fn(turn.spoken_prompt)
-                            if asyncio.iscoroutine(res):
-                                await res
-                            self.sync_voice_state(ai_turn_completed=True)
-                        except Exception as exc:
-                            logger.debug("[ProactiveAdapter] Engine speech send note: %s", exc)
+
+            if self._is_engine_voice_busy(eng):
+                return
+
+            def _poll_and_dequeue() -> CompanionTurn | None:
+                with self._lock:
+                    if not self._pending_voice_turns:
+                        turns = self.tick()
+                        for turn in turns:
+                            if turn.tier >= ModalityTier.SOFT_VOICE_NUDGE:
+                                self._pending_voice_turns.append(turn)
+                    return self._pending_voice_turns.popleft() if self._pending_voice_turns else None
+
+            next_turn = await asyncio.to_thread(_poll_and_dequeue)
+
+            if next_turn is not None and not self._is_engine_voice_busy(eng):
+                send_fn = getattr(eng, "send_text_turn", None)
+                if callable(send_fn) and getattr(eng, "session", None) is not None:
+                    try:
+                        res = send_fn(next_turn.spoken_prompt)
+                        if asyncio.iscoroutine(res):
+                            await res
+                        self.sync_voice_state(ai_turn_completed=True)
+                    except Exception as exc:
+                        logger.debug("[ProactiveAdapter] Engine speech send note: %s", exc)
 
         hooks = getattr(engine, "service_hooks", None)
         if not isinstance(hooks, dict):
@@ -166,6 +181,18 @@ class ProactiveAdapter:
                 return self
         hooks["evaluate_proactive_assistance"] = _evaluate_proactive_hook
         return self
+
+    @staticmethod
+    def _is_engine_voice_busy(eng: Any) -> bool:
+        """True while the attached speech engine is speaking, listening, or awaiting turn completion."""
+        busy_attr = getattr(eng, "is_proactive_turn_busy", None)
+        if busy_attr is not None:
+            return bool(busy_attr() if callable(busy_attr) else busy_attr)
+        return bool(
+            getattr(eng, "is_speaking", False)
+            or getattr(eng, "_text_turn_active", False)
+            or getattr(eng, "_user_speaking", False)
+        )
 
     def on_turn(self, callback: Callable[[CompanionTurn], Any]) -> ProactiveAdapter:
         """Register an additional listener for every emitted `CompanionTurn`."""
@@ -206,12 +233,14 @@ class ProactiveAdapter:
             elif ui_obj is not None:
                 if hasattr(ui_obj, "_emit"):
                     try:
+                        from core.config import get_bot_callsign
+
                         ui_obj._emit(
                             "cognitive_delivery",
                             {
                                 "pid": turn.turn_id,
                                 "channel": turn.channel_name,
-                                "sender": "A.Y.U.",
+                                "sender": get_bot_callsign(),
                                 "preview": f"{turn.display_title}: {turn.display_body}",
                             },
                         )

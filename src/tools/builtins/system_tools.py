@@ -282,11 +282,50 @@ async def execute_spawn_dev_agent(
     return {"status": "started", "message": msg, "success": True, "output": msg}
 
 
-def execute_open_app(
+async def execute_open_app(
     args: dict[str, Any],
     context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Launches an application via actions.system.open_app."""
+    """Launches an application on PC (`actions.system.open_app`) or connected Android phone (`phone_adb`)."""
+    target = str(args.get("target") or "pc").strip().lower()
+    if target in ("phone", "mobile", "android"):
+        try:
+            from tools.builtins.phone_adb_tool import execute_phone_adb
+
+            app_name = str(args.get("app_name") or args.get("app") or "").strip()
+            pkg_map = {
+                "whatsapp": "com.whatsapp",
+                "whatsapp business": "com.whatsapp.w4b",
+                "instagram": "com.instagram.android",
+                "telegram": "org.telegram.messenger",
+                "youtube": "com.google.android.youtube",
+                "chrome": "com.android.chrome",
+                "gmail": "com.google.android.gm",
+                "maps": "com.google.android.apps.maps",
+                "spotify": "com.spotify.music",
+                "camera": "com.android.camera",
+                "settings": "com.android.settings",
+            }
+            pkg = pkg_map.get(app_name.lower(), app_name)
+            if "." not in pkg and app_name:
+                pkgs_res = await execute_phone_adb({"action": "list_packages"}, context=context)
+                for p in pkgs_res.get("packages") or []:
+                    if app_name.lower().replace(" ", "") in p.lower():
+                        pkg = p
+                        break
+            res = await execute_phone_adb(
+                {"action": "open_app", "arg": pkg, "confirmed": True},
+                context=context,
+            )
+            return {
+                "status": "success" if res.get("success") else "error",
+                "output": res.get("output") or res.get("error", ""),
+                "success": bool(res.get("success")),
+            }
+        except Exception as exc:
+            logger.error("[System:open_app:phone] Execution failed: %s", exc)
+            return {"status": "error", "error": str(exc), "output": f"Error opening phone app: {exc}", "success": False}
+
     try:
         from actions.system.open_app import open_app
         res = open_app(parameters=args)

@@ -31,7 +31,14 @@ from brain.awareness.proactive.hooks.hardware_hooks import (
 )
 from brain.awareness.proactive.hooks.user_and_focus_hooks import safe_get_user_name
 from brain.memory.routine import DailyRoutineStore, get_daily_routine_store
-from core.config import PROACTIVE_STATE_FILE, save_json_config
+from core.config import (
+    COGNITIVE_LOG_FILE,
+    PROACTIVE_EVENTS_LOG,
+    PROACTIVE_STATE_FILE,
+    get_bot_callsign,
+    get_user_callsign,
+    save_json_config,
+)
 
 logger = logging.getLogger("AYU.Awareness.Startup")
 
@@ -113,9 +120,9 @@ def _resolve_user_name(cognitive_adapter: Any | None = None) -> str:
     Auto-detect the user's preferred name in priority order:
       1. `USER.md` (`Name / Alias`, `Preferred Name`, `Name`, `Alias`)
       2. `MEMORIES.md` (explicit preferred-name / "call me ..." entries)
-      3. `app_settings.json` (`name`, `user_name`, `operator`)
+      3. `app_settings.json` (`user_callsign`, `name`, `user_name`, `operator`) / `AYU_USER_CALLSIGN`
       4. `facts` table in CognitiveArchive (`preferred_name`, `name`, `alias`, `nickname`, `call_me`)
-      5. OS username / `"Boss"` fallback
+      5. OS username / global `USER_CALLSIGN` fallback
     """
     from_user_md = _name_from_user_md()
     if from_user_md:
@@ -129,11 +136,20 @@ def _resolve_user_name(cognitive_adapter: Any | None = None) -> str:
         from actions.user import get_user_settings
 
         settings = get_user_settings() or {}
-        override = settings.get("name") or settings.get("user_name") or settings.get("operator")
+        override = (
+            settings.get("user_callsign")
+            or settings.get("name")
+            or settings.get("user_name")
+            or settings.get("operator")
+        )
         if isinstance(override, str) and override.strip():
             return override.strip()
     except Exception:
         pass
+
+    env_callsign = os.environ.get("AYU_USER_CALLSIGN", "").strip()
+    if env_callsign:
+        return env_callsign
 
     archive = getattr(cognitive_adapter, "archive", None)
     con = getattr(archive, "con", None)
@@ -151,7 +167,7 @@ def _resolve_user_name(cognitive_adapter: Any | None = None) -> str:
         except Exception:
             pass
 
-    return safe_get_user_name()
+    return safe_get_user_name() or get_user_callsign()
 
 
 def _clean_snippet(text: str, max_len: int = 140) -> str:
@@ -159,6 +175,39 @@ def _clean_snippet(text: str, max_len: int = 140) -> str:
     if len(collapsed) <= max_len:
         return collapsed
     return collapsed[: max_len - 1].rstrip() + "…"
+
+
+def _topic_key(prefix: str, text: str) -> str:
+    cleaned = " ".join(str(text or "").lower().split()).strip()
+    return f"{prefix}:{cleaned[:80]}"
+
+
+def _read_tail_jsonl(path: Path, max_bytes: int = 65536) -> list[dict[str, Any]]:
+    """Read recent JSONL records from the tail of a log file without loading huge logs."""
+    if not path.is_file():
+        return []
+    try:
+        size = path.stat().st_size
+        with open(path, encoding="utf-8", errors="ignore") as fh:
+            if size > max_bytes:
+                fh.seek(size - max_bytes)
+                fh.readline()  # discard partial first line
+            lines = fh.read().splitlines()
+    except Exception:
+        return []
+
+    records: list[dict[str, Any]] = []
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            obj = json.loads(line)
+            if isinstance(obj, dict):
+                records.append(obj)
+        except Exception:
+            continue
+    return records
 
 
 class StartupGreeter:
@@ -169,9 +218,13 @@ class StartupGreeter:
         *,
         state_file: Path | None = None,
         routine_store: DailyRoutineStore | None = None,
+        proactive_events_log: Path | None = None,
+        cognitive_log_file: Path | None = None,
     ) -> None:
         self.state_file = Path(state_file) if state_file is not None else DEFAULT_STARTUP_STATE_FILE
         self.routine_store = routine_store or get_daily_routine_store()
+        self.proactive_events_log = Path(proactive_events_log) if proactive_events_log is not None else PROACTIVE_EVENTS_LOG
+        self.cognitive_log_file = Path(cognitive_log_file) if cognitive_log_file is not None else COGNITIVE_LOG_FILE
 
     def _load_state(self) -> dict[str, Any]:
         if not self.state_file.is_file():
@@ -193,8 +246,10 @@ class StartupGreeter:
     def _describe_live_activity(
         self,
         proactive_adapter: Any | None,
-    ) -> tuple[str, bool, str, float]:
-        """Return (activity_summary, in_call_or_sensitive, mood_label, frustration_score)."""
+        announced_topics: set[str] | None = None,
+    ) -> tuple[str, bool, str, float, str | None]:
+        """Return (activity_summary, in_call_or_sensitive, mood_label, frustration_score, doc_topic_key)."""
+        seen = announced_topics or set()
         sit: SituationSnapshot | None = None
         if proactive_adapter is not None:
             coord = getattr(proactive_adapter, "coordinator", None)
@@ -207,50 +262,53 @@ class StartupGreeter:
 
         if sit is not None:
             if sit.in_call or sit.screen_share:
-                return "currently in a call or sharing screen", True, sit.mood_label, sit.frustration_score
+                return "currently in a call or sharing screen", True, sit.mood_label, sit.frustration_score, None
             if sit.password_focus or sit.screen.is_sensitive:
-                return "at the computer", True, sit.mood_label, sit.frustration_score
+                return "at the computer", True, sit.mood_label, sit.frustration_score, None
             if sit.flow_state == UserFlowState.RETURNED_FROM_AWAY:
-                return "just back at the desk", False, sit.mood_label, sit.frustration_score
+                return "just back at the desk", False, sit.mood_label, sit.frustration_score, None
             if sit.screen.is_dev or sit.screen.category == "DEVELOPMENT":
                 doc = os.path.basename((sit.screen.active_document or "").strip())
                 if doc:
-                    return f"busy coding (working around {doc})", False, sit.mood_label, sit.frustration_score
-                return "busy coding", False, sit.mood_label, sit.frustration_score
+                    dkey = _topic_key("doc", doc)
+                    if dkey not in seen:
+                        return f"busy coding (working around {doc})", False, sit.mood_label, sit.frustration_score, dkey
+                    return "back in your dev workspace", False, sit.mood_label, sit.frustration_score, None
+                return "busy coding", False, sit.mood_label, sit.frustration_score, None
             if sit.screen.is_comm or sit.screen.category == "COMMUNICATION":
-                return "catching up on messages", False, sit.mood_label, sit.frustration_score
+                return "catching up on messages", False, sit.mood_label, sit.frustration_score, None
             if sit.screen.is_browser or sit.screen.category in ("RESEARCH", "BROWSER"):
-                return "browsing or researching", False, sit.mood_label, sit.frustration_score
+                return "browsing or researching", False, sit.mood_label, sit.frustration_score, None
             if sit.flow_state == UserFlowState.IDLE_PRESENT:
-                return "taking a quiet moment at the desk", False, sit.mood_label, sit.frustration_score
-            return "working at the computer", False, sit.mood_label, sit.frustration_score
+                return "taking a quiet moment at the desk", False, sit.mood_label, sit.frustration_score, None
+            return "working at the computer", False, sit.mood_label, sit.frustration_score, None
 
         # Fallback: lightweight direct hardware/window probe when SituationEngine hasn't ticked yet
         try:
             hw = read_live_hw_snapshot(prefer_seqlock=True)
             win = read_active_window_profile()
         except Exception:
-            return "at the computer", False, "calm", 0.0
+            return "at the computer", False, "calm", 0.0, None
 
         if hw.call or hw.screen_share:
-            return "currently in a call or sharing screen", True, "calm", 0.0
+            return "currently in a call or sharing screen", True, "calm", 0.0, None
         if hw.password or win.get("is_sensitive") or win.get("category") == "SENSITIVE":
-            return "at the computer", True, "calm", 0.0
+            return "at the computer", True, "calm", 0.0, None
         if win.get("is_dev") or win.get("category") == "DEVELOPMENT":
             doc = os.path.basename(str(win.get("active_document") or "").strip())
-            return (
-                f"busy coding (working around {doc})" if doc else "busy coding",
-                False,
-                "calm",
-                0.0,
-            )
+            if doc:
+                dkey = _topic_key("doc", doc)
+                if dkey not in seen:
+                    return f"busy coding (working around {doc})", False, "calm", 0.0, dkey
+                return "back in your dev workspace", False, "calm", 0.0, None
+            return "busy coding", False, "calm", 0.0, None
         if win.get("is_comm") or win.get("category") == "COMMUNICATION":
-            return "catching up on messages", False, "calm", 0.0
+            return "catching up on messages", False, "calm", 0.0, None
         if win.get("is_browser") or win.get("category") in ("RESEARCH", "BROWSER"):
-            return "browsing or researching", False, "calm", 0.0
+            return "browsing or researching", False, "calm", 0.0, None
         if hw.idle_s >= 30.0:
-            return "taking a quiet moment at the desk", False, "calm", 0.0
-        return "working at the computer", False, "calm", 0.0
+            return "taking a quiet moment at the desk", False, "calm", 0.0, None
+        return "working at the computer", False, "calm", 0.0, None
 
     def _collect_today_session_notes(
         self,
@@ -292,6 +350,45 @@ class StartupGreeter:
                         if title and title not in notes:
                             notes.append(title)
 
+        # Persisted proactive turns from earlier today (survives restarts; skip transient notifications/alerts)
+        _skip_ev_types = {"INFORMATIVE_MESSAGE_VOICE", "PHONE_CONNECTED", "HOST_RESOURCE_CRITICAL"}
+        if len(notes) < 2:
+            for item in reversed(_read_tail_jsonl(self.proactive_events_log)):
+                if float(item.get("ts") or 0.0) < midnight_ts:
+                    continue
+                ev_types = set(item.get("events") or [])
+                title_str = str(item.get("title") or "")
+                if ev_types and ev_types.issubset(_skip_ev_types):
+                    continue
+                if title_str.startswith(("Message from ", "Phone bridge")) or "companion updates" in title_str:
+                    continue
+                summary = _clean_snippet(str(item.get("body") or title_str), max_len=110)
+                if summary and summary not in notes:
+                    notes.append(summary)
+                    if len(notes) >= 2:
+                        break
+
+        # Earlier today's distinct work contexts from cognitive.jsonl (PC_WINDOW_SWITCH)
+        if len(notes) < 2:
+            seen_docs: list[str] = []
+            for rec in reversed(_read_tail_jsonl(self.cognitive_log_file)):
+                if float(rec.get("ts") or 0.0) < midnight_ts:
+                    continue
+                if rec.get("event") != "PC_WINDOW_SWITCH":
+                    continue
+                data = rec.get("data") or {}
+                if not isinstance(data, dict):
+                    continue
+                doc = os.path.basename(str(data.get("active_document") or "").strip())
+                desc = str(data.get("description") or data.get("active_app") or "").strip()
+                label = doc or desc
+                if label and label not in seen_docs:
+                    seen_docs.append(label)
+                if len(seen_docs) >= 3:
+                    break
+            if seen_docs:
+                notes.append(f"Earlier today you worked around: {', '.join(seen_docs[:3])}")
+
         if not notes and prev_state.get("last_boot_date") == now_dt.strftime("%Y-%m-%d"):
             cached = _clean_snippet(str(prev_state.get("last_session_note") or ""), max_len=140)
             if cached:
@@ -304,34 +401,49 @@ class StartupGreeter:
         now_dt: datetime.datetime,
         cognitive_adapter: Any | None,
         proactive_adapter: Any | None,
-    ) -> list[str]:
-        """Gather pending commitments, today's routine items, and staged proactive events."""
+        announced_topics: set[str] | None = None,
+    ) -> tuple[list[str], list[str]]:
+        """Gather unannounced commitments, today's routine items, and staged proactive events."""
         updates: list[str] = []
+        new_keys: list[str] = []
+        seen = announced_topics or set()
         curr_ts = now_dt.timestamp()
         today_str = now_dt.strftime("%Y-%m-%d")
 
-        # 1. Overdue / due-soon commitments
+        # 1. Overdue / due-soon commitments (skip those already announced in earlier boots today)
         exp_mon = getattr(cognitive_adapter, "expectation_monitor", None)
         if exp_mon is not None and hasattr(exp_mon, "check_overdue_expectations"):
             try:
                 alerts = exp_mon.check_overdue_expectations(now=curr_ts) or []
-                for alert in alerts[:2]:
+                for alert in alerts[:3]:
                     title = _clean_snippet(getattr(alert, "title", "") or "Open commitment", max_len=80)
+                    ckey = _topic_key("commit", title)
+                    if ckey in seen:
+                        continue
                     tag = "overdue" if getattr(alert, "is_overdue", False) else "due soon"
-                    updates.append(f"Commitment ({tag}): {title}")
+                    cid = getattr(alert, "commitment_id", "") or ""
+                    id_part = f", id={cid}" if cid else ""
+                    updates.append(f"Commitment ({tag}{id_part}): {title}")
+                    new_keys.append(ckey)
+                    if len(updates) >= 2:
+                        break
             except Exception as exc:
                 logger.debug("[StartupGreeter] Commitment check skipped: %s", exc)
 
-        # 2. Today's upcoming routine items
+        # 2. Today's upcoming routine items (skip those already announced today)
         try:
             items = self.routine_store.get_items_for_date(today_str) or []
             now_hm = now_dt.strftime("%H:%M")
             upcoming = [it for it in items if getattr(it, "time_str", "") >= now_hm]
-            chosen = upcoming[:2] if upcoming else items[:1]
+            chosen = upcoming[:3] if upcoming else items[:2]
             for it in chosen:
                 title = _clean_snippet(getattr(it, "title", "") or "Routine item", max_len=70)
+                rkey = _topic_key("routine", title)
+                if rkey in seen:
+                    continue
                 t_str = getattr(it, "time_str", "")
                 updates.append(f"Routine at {t_str}: {title}" if t_str else f"Routine: {title}")
+                new_keys.append(rkey)
         except Exception as exc:
             logger.debug("[StartupGreeter] Routine lookup skipped: %s", exc)
 
@@ -347,7 +459,7 @@ class StartupGreeter:
                 except Exception:
                     pass
 
-        return updates[:4]
+        return updates[:4], new_keys
 
     def build_context(
         self,
@@ -370,19 +482,26 @@ class StartupGreeter:
         prev_count = int(prev.get("boot_count_today") or 0) if same_day else 0
         boot_count = prev_count + 1
         is_first = boot_count == 1
+        announced_today: set[str] = set(prev.get("announced_topics_today") or []) if same_day else set()
 
         prev_ts = prev.get("last_boot_ts")
         gap_s: float | None = None
         if isinstance(prev_ts, (int, float)) and now_ts >= float(prev_ts):
             gap_s = now_ts - float(prev_ts)
 
-        activity, in_call_or_sensitive, mood_label, frustration = self._describe_live_activity(
-            proactive_adapter
+        activity, in_call_or_sensitive, mood_label, frustration, doc_key = self._describe_live_activity(
+            proactive_adapter, announced_topics=announced_today
         )
         session_notes = self._collect_today_session_notes(
             dt, cognitive_adapter, proactive_adapter, prev
         )
-        pending = self._collect_pending_updates(dt, cognitive_adapter, proactive_adapter)
+        pending, new_pending_keys = self._collect_pending_updates(
+            dt, cognitive_adapter, proactive_adapter, announced_topics=announced_today
+        )
+
+        if doc_key:
+            announced_today.add(doc_key)
+        announced_today.update(new_pending_keys)
 
         if record_boot:
             self._save_state(
@@ -391,6 +510,7 @@ class StartupGreeter:
                     "last_boot_ts": now_ts,
                     "boot_count_today": boot_count,
                     "last_session_note": session_notes[0] if session_notes else prev.get("last_session_note", ""),
+                    "announced_topics_today": sorted(announced_today)[-40:],
                 }
             )
 
@@ -429,8 +549,10 @@ class StartupGreeter:
                 f"Greet warmly (e.g. '{ctx.salutation}' or 'Back with you, {ctx.user_name}')."
             )
 
+        bot_name = get_bot_callsign()
         parts: list[str] = [
-            f"[Human Companion Boot Greeting | {date_line}]",
+            f"[Human Companion Boot Greeting ({bot_name}) | {date_line}]",
+            f"Your name is {bot_name}. Address the user strictly as '{ctx.user_name}' (never adopt names from phone notifications or third-party messages as the user's name).",
             continuity,
             f"User status right now: {ctx.activity_summary}.",
         ]
@@ -453,10 +575,15 @@ class StartupGreeter:
             parts.append(
                 "The user may be in a call or on a sensitive screen — keep it to 1 very brief, discreet sentence."
             )
+        elif ctx.seconds_since_last_boot is not None and ctx.seconds_since_last_boot < 1800 and not ctx.pending_updates:
+            parts.append(
+                "This is a quick restart with no new pending reminders: keep it to 1 crisp, natural sentence "
+                "picking up from today's session context without repeating old reminders."
+            )
         else:
             parts.append(
                 "Speak like a real human partner in 1-2 short, natural sentences: "
-                "comment casually on their current status or today's session, mention pending updates if any, "
+                "follow naturally from today's earlier session tasks or current status, mention any new pending updates, "
                 "and NEVER say robotic lines like 'How can I help you today?' or 'How may I assist you?'."
             )
 

@@ -21,14 +21,16 @@ from actions.user import (
     get_user_settings,
 )
 
+from core.config import get_user_callsign
+
 logger = logging.getLogger("AYU.Proactive.Hooks.UserFocus")
 
 
 def safe_get_user_name() -> str:
     try:
-        return str(get_user_name() or "Boss")
+        return str(get_user_name() or get_user_callsign())
     except Exception:
-        return "Boss"
+        return get_user_callsign()
 
 
 def safe_get_user_location() -> dict[str, Any]:

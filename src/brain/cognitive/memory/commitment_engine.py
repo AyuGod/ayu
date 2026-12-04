@@ -33,6 +33,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from brain.cognitive.memory.commitment_classifier import DualCommitmentClassifier
+from brain.cognitive.memory.nli_classifier import get_nli_classifier
 from brain.cognitive.security.provenance import Prov
 from brain.cognitive.utils import clamp, norm
 
@@ -55,8 +56,62 @@ class Deadline:
 
 _WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 
+_TIME_ANCHORS: tuple[tuple[str, str, float, float], ...] = (
+    ("REL_H", "in 2 hours shortly soon", 2.0, 0.55),
+    ("TODAY_HR", "tonight this evening", 21.0, 0.60),
+    ("TOM_HR", "tomorrow morning", 9.0, 0.60),
+    ("TOM_HR", "tomorrow evening", 18.0, 0.60),
+    ("TOM_HR", "tomorrow next day", 10.0, 0.55),
+    ("REL_D", "next week", 7.0, 0.45),
+)
+_TIME_ANCHOR_CACHE: dict[int, Any] = {}
 
-def parse_deadline(text: str, now_ts: float, tz: ZoneInfo = IST, default_h: float = 12.0) -> Deadline:
+
+def _semantic_deadline(
+    text: str,
+    now_ts: float,
+    tz: ZoneInfo,
+    embedder: Any | None = None,
+) -> Deadline | None:
+    if embedder is not None and not str(getattr(embedder, "model_version", "")).startswith("hashing-stub"):
+        try:
+            import numpy as np
+
+            key = id(embedder)
+            mat = _TIME_ANCHOR_CACHE.get(key)
+            if mat is None:
+                mat = embedder.embed_batch([a[1] for a in _TIME_ANCHORS], mode="passage")
+                _TIME_ANCHOR_CACHE[key] = mat
+            q = np.asarray(embedder.embed(text, mode="query"), dtype=np.float32)
+            n = float(np.linalg.norm(q))
+            if n > 1e-9:
+                sims = mat @ (q / n)
+                best_idx = int(np.argmax(sims))
+                if float(sims[best_idx]) >= 0.78:
+                    kind, _, val, conf = _TIME_ANCHORS[best_idx]
+                    now = datetime.fromtimestamp(now_ts, tz)
+                    if kind == "REL_H":
+                        return Deadline(now_ts + val * H, conf, "SEMANTIC_RELATIVE")
+                    if kind == "REL_D":
+                        ts = (now + timedelta(days=int(val))).replace(hour=10, minute=0, second=0, microsecond=0).timestamp()
+                        return Deadline(ts, conf, "SEMANTIC_WEEKDAY")
+                    if kind == "TODAY_HR":
+                        ts = now.replace(hour=int(val), minute=0, second=0, microsecond=0).timestamp()
+                        return Deadline(ts if ts > now_ts else ts + DAY, conf, "SEMANTIC_DAYPART")
+                    ts = (now + timedelta(days=1)).replace(hour=int(val), minute=0, second=0, microsecond=0).timestamp()
+                    return Deadline(ts, conf, "SEMANTIC_DAYPART")
+        except Exception:
+            pass
+    return None
+
+
+def parse_deadline(
+    text: str,
+    now_ts: float,
+    tz: ZoneInfo = IST,
+    default_h: float = 12.0,
+    embedder: Any | None = None,
+) -> Deadline:
     """
     Deterministic EN + Hinglish deadline extraction with confidence scoring.
     """
@@ -126,36 +181,35 @@ def parse_deadline(text: str, now_ts: float, tz: ZoneInfo = IST, default_h: floa
             delta = (i - now.weekday()) % 7 or 7
             return Deadline(at(delta, 10), 0.55, "WEEKDAY")
 
+    # ISO date ("2026-12-06")
+    m_iso = re.search(r"\b(20\d{2})-(\d{2})-(\d{2})\b", t)
+    if m_iso:
+        try:
+            iso_dt = datetime(int(m_iso.group(1)), int(m_iso.group(2)), int(m_iso.group(3)), 10, 0, tzinfo=tz)
+            return Deadline(iso_dt.timestamp(), 0.90, "EXPLICIT")
+        except ValueError:
+            pass
+
     if re.search(r"\bnext week\b", t):
         return Deadline(at(7, 10), 0.40, "WEEKDAY")
+
+    sem_dl = _semantic_deadline(text, now_ts, tz, embedder)
+    if sem_dl is not None:
+        return sem_dl
 
     return Deadline(now_ts + default_h * H, 0.30, "DEFAULT")
 
 
 # =============================================================================
-# 2. CLAUSE-LEVEL EVIDENCE CLASSIFIER (P-13)
+# 2. CLAUSE-LEVEL EVIDENCE CLASSIFIER (P-13) — Local ONNX NLI Cross-Encoder
 # =============================================================================
-_NEG = re.compile(r"(?:\bnot\b|n't\b|\bnever\b|\bnahi+n?\b|\bnhi\b|\byet to\b|\bbaa?ki\b)")
-_DONE = re.compile(
-    r"\b(?:done|sent|completed|merged|fixed|attached|uploaded|shared|submitted|finished|paid|"
-    r"bhej\s+di(?:ya|a)?|kar\s+di(?:ya)?|ho\s+gay[ai]|dal\s+diya|here\s+is\s+the|here's\s+the|please\s+find)\b"
-)
-_FUT = re.compile(
-    r"(?:\bwill\b|\bi'll\b|\bgonna\b|\bgoing to\b|\btomorrow\b|\btonight\b|\blater\b|\bshortly\b|\bsoon\b|"
-    r"\bafter (?:this|the|my|i)\b|\bonce i\b|\blet me (?!know\b)\w+|\bget back to you\b|\brevert\b|\bkal\b|"
-    r"\bbaad\s+m(?:ein|e)\b|\bshaam\b|\braat\b|\bsubah\b|\b(?:dunga|dungi|karunga|karungi|bhejunga|bhejungi|"
-    r"dekhunga|dekhungi)\b|\b(?:karta|karti|dekhta|dekhti|bhejta|bhejti)\s+h(?:u|oon|un)\b|\babhi\s+busy\b|\bthodi\s+der\b)"
-)
-_DELEG = re.compile(
-    r"(?:\b(?:can|could|would|will)\s+you\b|\b(?:please|plz|pls|kindly)\b|\blet me know\b|"
-    r"\bwaiting\s+(?:on|for)\s+you\b|\bneed\s+(?:it|this|you to)\b|\bbhej\s+(?:do|dena|dijiye)\b|"
-    r"\bbata\s+(?:do|dena|dijiye)\b|\bkab\s+tak\b)"
-)
-_THEIR_PROMISE = re.compile(
-    r"(?:\b(?:i\s+will|i'll|i\s+am\s+going\s+to|i'm\s+gonna|we\s+will|we'll)\b|"
-    r"\b(?:bhej\s+dung[ai]|de\s+dung[ai]|kar\s+dung[ai])\b)"
-)
-_SPLIT = re.compile(r"[.!?;,\n]|\bbut\b|\blekin\b|\bmagar\b|\bphir\b|\bthen\b")
+_CLAUSE_SPLIT = re.compile(r"[.!?;,\n]+")
+_NLI_H_DONE = "The sender says the task is already finished, sent, uploaded, or completed."
+_NLI_H_NEG_DONE = "The sender says the task is NOT finished or NOT sent yet."
+_NLI_H_DEFERRED = "The sender says they will do the task later, tomorrow, or in the future."
+_NLI_H_DELEGATED = "The sender is asking or waiting for the other person to do the task or reply."
+_NLI_H_RECEIPT_ACK = "The sender confirms they received or got the file or message."
+_NLI_H_THEIR_PROMISE = "The sender promises that they themselves will send or do something."
 
 
 class Label:
@@ -172,28 +226,54 @@ class OutgoingAnalysis:
     spawn_waiting: bool
     defer_text: str
     deleg_text: str
+    done_any: bool = False
 
 
-def analyze_outgoing(text: str, has_attachment: bool = False) -> OutgoingAnalysis:
+def analyze_outgoing(
+    text: str,
+    has_attachment: bool = False,
+    embedder: Any | None = None,
+) -> OutgoingAnalysis:
     """
-    Clause-level evidence extraction across English and Hinglish (P-13).
+    Clause-level semantic evidence extraction via local ONNX NLI Cross-Encoder.
     Ties break towards 'still open' to prevent accidental task deletion.
     """
     done_any = neg_done = defer_any = deleg_any = False
     dt, lt = [], []
+    nli = get_nli_classifier()
 
-    for c in _SPLIT.split(norm(text)):
+    for c in _CLAUSE_SPLIT.split(norm(text)):
         c = c.strip()
         if not c:
             continue
-        neg = bool(_NEG.search(c))
-        done = bool(_DONE.search(c))
-        fut = bool(_FUT.search(c))
-        dele = bool(_DELEG.search(c))
+        if nli is not None:
+            try:
+                p_done, p_neg, p_def, p_del = nli.score_hypotheses(
+                    c,
+                    [_NLI_H_DONE, _NLI_H_NEG_DONE, _NLI_H_DEFERRED, _NLI_H_DELEGATED],
+                )
+                neg = p_neg >= 0.22 and p_neg > p_done
+                done = (p_done >= 0.18 and p_done > p_neg) and not neg
+                fut = p_def >= 0.35
+                dele = p_del >= 0.35
+                if not fut and not neg and not done:
+                    dl_c = parse_deadline(c, time.time(), IST, default_h=24.0, embedder=embedder)
+                    if dl_c.src.startswith("SEMANTIC_") or (
+                        (
+                            dl_c.src != "DEFAULT"
+                            or re.search(r"\b(?:i'll|i will|i'm going to|we'll|we will)\b", c)
+                        )
+                        and re.search(r"\b(?:today|tonight|tomorrow|later|soon|will|i'll|i'm)\b", c)
+                    ):
+                        fut = True
+            except Exception:
+                neg = done = fut = dele = False
+        else:
+            neg = done = fut = dele = False
 
-        if done and not neg and not fut:
+        if done and not fut:
             done_any = True
-        if done and neg:
+        if neg:
             neg_done = True
         if fut and not dele and (not neg or done):
             defer_any = True
@@ -211,7 +291,7 @@ def analyze_outgoing(text: str, has_attachment: bool = False) -> OutgoingAnalysi
     else:
         primary = Label.PARTIAL
 
-    return OutgoingAnalysis(primary, defer_any, deleg_any, " ".join(dt), " ".join(lt))
+    return OutgoingAnalysis(primary, defer_any, deleg_any, " ".join(dt), " ".join(lt), done_any and not neg_done)
 
 
 # =============================================================================
@@ -318,16 +398,19 @@ class CommitmentLedger:
     ):
         self._lock = threading.RLock()
         self.items: dict[str, Commitment] = {}
+        self._thread_history: dict[str, list[str]] = {}
         self.journal, self.tz, self.conn = journal, tz, conn
         cache_path = (Path(journal.path).parent / "commitment_verdicts.json") if journal is not None else None
         self.classifier = classifier or DualCommitmentClassifier(
             embedder=embedder,
             cache_path=cache_path,
             use_default_llm=use_default_llm,
+            conn=conn,
         )
         self.sync_verify = sync_verify
         if self.conn:
             self._load_db()
+            self.expire_stale(now=time.time())
 
     def _load_db(self) -> None:
         if not self.conn:
@@ -413,6 +496,16 @@ class CommitmentLedger:
             self._log("open", c)
         return c
 
+    def _record_thread_line(self, thread_id: str, speaker: str, text: str) -> list[str]:
+        if not thread_id or not text:
+            return []
+        hist = self._thread_history.setdefault(thread_id, [])
+        snapshot = list(hist[-5:])
+        hist.append(f"{speaker}: {text[:120]}")
+        if len(hist) > 8:
+            del hist[:-8]
+        return snapshot
+
     def _screen_candidate(
         self,
         text: str,
@@ -422,6 +515,7 @@ class CommitmentLedger:
         deadline_src: str,
         vec: Any | None,
         on_confirm: Any,
+        context_lines: list[str] | tuple[str, ...] = (),
     ) -> Commitment | None:
         """Run Stage-1 gate + Stage-2 LLM cross-check (sync in tests, async when live)."""
         v1 = self.classifier.stage1_screen(
@@ -435,20 +529,20 @@ class CommitmentLedger:
             logger.debug("[Commitments] Rejected %s candidate (%s): %s", direction, v1.reason, text[:60])
             return None
         if v1.decision == "FAST_ACCEPT":
-            return on_confirm(v1.suggested_ctype)
+            return on_confirm(v1.suggested_ctype, "")
 
         # Grey-zone candidate -> Stage 2 LLM verification
         if self.sync_verify or not self.classifier.llm_verifier:
-            v2 = self.classifier.verify_with_llm(text, direction=direction)
+            v2 = self.classifier.verify_with_llm(text, direction=direction, context_lines=context_lines)
             if v2.is_commitment:
-                return on_confirm(v2.suggested_ctype)
+                return on_confirm(v2.suggested_ctype, v2.due_hint)
             return None
 
         def _verify_and_commit() -> None:
             try:
-                v2 = self.classifier.verify_with_llm(text, direction=direction)
+                v2 = self.classifier.verify_with_llm(text, direction=direction, context_lines=context_lines)
                 if v2.is_commitment:
-                    on_confirm(v2.suggested_ctype)
+                    on_confirm(v2.suggested_ctype, v2.due_hint)
             except Exception as exc:
                 logger.debug("[Commitments] Async verify notice: %s", exc)
 
@@ -461,7 +555,7 @@ class CommitmentLedger:
         v = self.classifier.stage1_screen(
             text,
             direction="incoming",
-            lexical_hits={"fut": bool(_FUT.search(norm(text))), "deleg": bool(_DELEG.search(norm(text)))},
+            lexical_hits=None,
             deadline_src=dl.src,
             vec=vec,
         )
@@ -480,28 +574,50 @@ class CommitmentLedger:
         """Creates INCOMING_REQUEST or WAITING_ON_OTHER from a bound contact after Dual Stage-1/2 screening."""
         if prov < Prov.EXTERNAL_CONTACT:
             return None
-        low = norm(text)
-        dl = parse_deadline(text, now, self.tz, default_h=24.0)
-        lex = {"fut": bool(_FUT.search(low)), "deleg": bool(_DELEG.search(low))}
-        is_their_promise = bool(_THEIR_PROMISE.search(low)) and not lex["deleg"] and not _NEG.search(low)
+        dl = parse_deadline(text, now, self.tz, default_h=24.0, embedder=self.classifier.embedder)
+        nli = get_nli_classifier()
+        is_their_promise = False
+        lex = {"fut": dl.src in ("RELATIVE", "EXPLICIT", "DAYPART", "WEEKDAY"), "deleg": False}
+        if nli is not None:
+            try:
+                p_prom, p_del, p_fut = nli.score_hypotheses(text, [_NLI_H_THEIR_PROMISE, _NLI_H_DELEGATED, _NLI_H_DEFERRED])
+                lex["fut"] = lex["fut"] or p_fut >= 0.45
+                lex["deleg"] = p_del >= 0.50
+                is_their_promise = (p_prom >= 0.45 and p_prom > p_del) or (
+                    not lex["deleg"]
+                    and "?" not in text
+                    and (
+                        bool(re.search(r"\b(?:i\s+will|i'll|i\s+am\s+going\s+to|i'm\s+gonna)\b", norm(text)))
+                        or (dl.src != "DEFAULT" and p_prom >= p_del)
+                    )
+                )
+            except Exception:
+                pass
         target_ctype = "WAITING_ON_OTHER" if is_their_promise else "INCOMING_REQUEST"
-        prefix = "promised" if is_their_promise else "asked"
 
-        def _create(_ctype: str) -> Commitment:
+        def _create(verdict_ctype: str, due_hint: str = "") -> Commitment:
+            eff_ctype = target_ctype
+            if verdict_ctype in ("WAITING_ON_OTHER", "INCOMING_REQUEST"):
+                eff_ctype = verdict_ctype
+            elif verdict_ctype == "SELF_PROMISE":
+                eff_ctype = "WAITING_ON_OTHER"
+            prefix = "promised" if eff_ctype == "WAITING_ON_OTHER" else "asked"
+            eff_dl = parse_deadline(due_hint, now, self.tz, default_h=24.0, embedder=self.classifier.embedder) if due_hint.strip() else dl
             return self._new(
                 title=f"{counterparty} {prefix}: {text[:60]}",
-                ctype=target_ctype,
+                ctype=eff_ctype,
                 counterparty=counterparty,
                 thread_id=thread_id,
                 source_sit_id=sit_id,
                 prov=int(prov),
                 user_verified=False,
                 created_ts=now,
-                due_ts=dl.due_ts,
-                due_conf=dl.conf,
+                due_ts=eff_dl.due_ts,
+                due_conf=max(dl.conf, eff_dl.conf),
                 next_eval_ts=now,
             )
 
+        ctx_lines = self._record_thread_line(thread_id, counterparty, text)
         return self._screen_candidate(
             text,
             direction="incoming",
@@ -509,6 +625,7 @@ class CommitmentLedger:
             deadline_src=dl.src,
             vec=vec,
             on_confirm=_create,
+            context_lines=ctx_lines,
         )
 
     def apply_outgoing(
@@ -524,10 +641,37 @@ class CommitmentLedger:
         Processes outgoing communication with typed closure (P-15),
         thread-scoped semantic/LLM reply resolution/rescheduling, and Dual commitment screening.
         """
-        a = analyze_outgoing(text, has_attachment)
+        a = analyze_outgoing(text, has_attachment, embedder=self.classifier.embedder)
+        is_receipt_ack = False
+        nli = get_nli_classifier()
+        if nli is not None:
+            try:
+                is_receipt_ack = nli.score_hypotheses(text, [_NLI_H_RECEIPT_ACK])[0] >= 0.72
+            except Exception:
+                is_receipt_ack = False
+
+        # Multilingual NLI / semantic fallback when clause-level NLI returns PARTIAL (or semantic-only DEFERRED)
+        if a.primary == Label.PARTIAL or (a.primary == Label.DEFERRED and not a.done_any):
+            lbl, sim, margin = self.classifier.classify_intent(
+                text,
+                candidates=("DONE", "DEFERRED", "DELEGATED", "RECEIPT_ACK"),
+                vec=vec,
+            )
+            if sim >= 0.10 and margin >= 0.02:
+                if lbl == "DONE" and (a.primary == Label.PARTIAL or margin >= 0.04):
+                    a = OutgoingAnalysis(Label.DONE, False, False, "", "", True)
+                elif a.primary == Label.PARTIAL:
+                    if lbl == "RECEIPT_ACK":
+                        is_receipt_ack = True
+                    elif lbl == "DEFERRED":
+                        a = OutgoingAnalysis(Label.DEFERRED, True, False, text, "", False)
+                    elif lbl == "DELEGATED":
+                        a = OutgoingAnalysis(Label.DELEGATED, False, True, "", text, False)
+
         made: list[Commitment] = []
         sit_id = getattr(sit, "sid", getattr(sit, "id", ""))
         th_id = getattr(sit, "thread_id", "")
+        ctx_lines = self._record_thread_line(th_id, "me", text)
 
         if a.primary == Label.DONE:
             sit.resolve(now)
@@ -550,34 +694,41 @@ class CommitmentLedger:
 
         # Check existing open commitments in the SAME thread for meaningful resolution/reschedule
         rescheduled_self_promise = False
-        if th_id and a.primary != Label.DONE:
+        if th_id and (a.primary != Label.DONE or is_receipt_ack):
             for c in list(self.items.values()):
-                if c.thread_id == th_id and c.status in ("OPEN", "SNOOZED") and c.ctype != "WAITING_ON_OTHER":
-                    rel = self.classifier.classify_reply_relation(
-                        c.title,
-                        text,
-                        is_done_lexical=False,
-                        is_defer_lexical=(a.primary == Label.DEFERRED),
-                    )
-                    if rel.get("relation") == "COMPLETED":
+                if c.thread_id != th_id or c.status not in ("OPEN", "SNOOZED"):
+                    continue
+                if c.ctype == "WAITING_ON_OTHER":
+                    if is_receipt_ack:
                         c.status = "COMPLETED"
                         self._log("status", c)
-                    elif rel.get("relation") == "DEFERRED_RESCHEDULE":
-                        dl_upd = parse_deadline(str(rel.get("due_hint") or text), now, self.tz)
-                        c.due_ts = dl_upd.due_ts
-                        c.due_conf = max(c.due_conf, dl_upd.conf)
-                        c.status = "OPEN"
-                        c.next_eval_ts = max(now + H, dl_upd.due_ts - 2 * H)
-                        self._log("status", c)
-                        if c.ctype == "SELF_PROMISE":
-                            rescheduled_self_promise = True
+                    continue
+                rel = self.classifier.classify_reply_relation(
+                    c.title,
+                    text,
+                    is_done_lexical=a.done_any,
+                    is_defer_lexical=(a.primary == Label.DEFERRED),
+                )
+                if rel.get("relation") == "COMPLETED":
+                    c.status = "COMPLETED"
+                    self._log("status", c)
+                elif rel.get("relation") == "DEFERRED_RESCHEDULE":
+                    dl_upd = parse_deadline(str(rel.get("due_hint") or text), now, self.tz, embedder=self.classifier.embedder)
+                    c.due_ts = dl_upd.due_ts
+                    c.due_conf = max(c.due_conf, dl_upd.conf)
+                    c.status = "OPEN"
+                    c.next_eval_ts = max(now + H, dl_upd.due_ts - 2 * H)
+                    self._log("status", c)
+                    if c.ctype == "SELF_PROMISE":
+                        rescheduled_self_promise = True
 
         if a.spawn_self and not rescheduled_self_promise:
             cand_self = a.defer_text or text
-            dl = parse_deadline(cand_self, now, self.tz)
-            lex_s = {"fut": True, "deleg": bool(_DELEG.search(norm(cand_self)))}
+            dl = parse_deadline(cand_self, now, self.tz, embedder=self.classifier.embedder)
+            lex_s = {"fut": True, "deleg": bool(a.spawn_waiting)}
 
-            def _create_self(_ctype: str) -> Commitment:
+            def _create_self(_ctype: str, due_hint: str = "") -> Commitment:
+                eff_dl = parse_deadline(due_hint, now, self.tz, embedder=self.classifier.embedder) if due_hint.strip() else dl
                 c_obj = self._new(
                     title=f"To {counterparty}: {text[:60]}",
                     ctype="SELF_PROMISE",
@@ -587,8 +738,8 @@ class CommitmentLedger:
                     prov=int(Prov.USER_IMPLICIT),
                     user_verified=True,
                     created_ts=now,
-                    due_ts=dl.due_ts,
-                    due_conf=dl.conf,
+                    due_ts=eff_dl.due_ts,
+                    due_conf=max(dl.conf, eff_dl.conf),
                     next_eval_ts=now,
                 )
                 return c_obj
@@ -600,16 +751,18 @@ class CommitmentLedger:
                 deadline_src=dl.src,
                 vec=vec,
                 on_confirm=_create_self,
+                context_lines=ctx_lines,
             )
             if created is not None:
                 made.append(created)
 
         if a.spawn_waiting:
             cand_wait = a.deleg_text or text
-            dl = parse_deadline(cand_wait, now, self.tz)
-            lex_w = {"fut": bool(_FUT.search(norm(cand_wait))), "deleg": True}
+            dl = parse_deadline(cand_wait, now, self.tz, embedder=self.classifier.embedder)
+            lex_w = {"fut": bool(a.spawn_self), "deleg": True}
 
-            def _create_wait(_ctype: str) -> Commitment:
+            def _create_wait(_ctype: str, due_hint: str = "") -> Commitment:
+                eff_dl = parse_deadline(due_hint, now, self.tz, embedder=self.classifier.embedder) if due_hint.strip() else dl
                 c_obj = self._new(
                     title=f"Waiting on {counterparty}: {text[:60]}",
                     ctype="WAITING_ON_OTHER",
@@ -619,8 +772,8 @@ class CommitmentLedger:
                     prov=int(Prov.USER_IMPLICIT),
                     user_verified=True,
                     created_ts=now,
-                    due_ts=dl.due_ts + 2 * H,
-                    due_conf=dl.conf,
+                    due_ts=eff_dl.due_ts + 2 * H,
+                    due_conf=max(dl.conf, eff_dl.conf),
                     next_eval_ts=now,
                 )
                 return c_obj
@@ -632,6 +785,7 @@ class CommitmentLedger:
                 deadline_src=dl.src,
                 vec=vec,
                 on_confirm=_create_wait,
+                context_lines=ctx_lines,
             )
             if created_w is not None:
                 made.append(created_w)
@@ -644,18 +798,35 @@ class CommitmentLedger:
         counterparty: str,
         now: float,
         has_attachment: bool = False,
+        text: str = "",
     ) -> list[str]:
-        """Counterparty answered a WAITING timer: attachment -> COMPLETED, else discounted to 35%."""
+        """Counterparty answered a WAITING timer: attachment or completion reply -> COMPLETED, else discounted to 35%."""
         touched = []
-        for c in self.items.values():
+        cp_norm = (counterparty or "").split("@")[0].strip().lower()
+        reply_analysis = analyze_outgoing(text, has_attachment) if text else None
+        for c in list(self.items.values()):
+            c_cp_norm = (c.counterparty or "").split("@")[0].strip().lower()
+            cp_match = (c.counterparty == counterparty) or (cp_norm and c_cp_norm == cp_norm)
             if (
                 c.ctype == "WAITING_ON_OTHER"
-                and c.status == "OPEN"
+                and c.status in ("OPEN", "SNOOZED")
                 and c.thread_id == thread_id
-                and c.counterparty == counterparty
+                and cp_match
             ):
                 c.replied_ts = now
-                if has_attachment:
+                completed = bool(has_attachment)
+                if not completed and reply_analysis is not None:
+                    if reply_analysis.primary == Label.DONE:
+                        completed = True
+                    elif self.classifier.llm_verifier is not None:
+                        rel = self.classifier.classify_reply_relation(
+                            c.title,
+                            text,
+                            is_done_lexical=reply_analysis.done_any,
+                            is_defer_lexical=(reply_analysis.primary == Label.DEFERRED),
+                        )
+                        completed = rel.get("relation") == "COMPLETED"
+                if completed:
                     c.status = "COMPLETED"
                 touched.append(c.cid)
                 self._log("status", c)
@@ -694,6 +865,7 @@ class CommitmentLedger:
         act = (action or "").strip().lower()
         with self._lock:
             if act == "list":
+                self.expire_stale(now=curr)
                 rows = [
                     {
                         "cid": c.cid,
@@ -772,11 +944,25 @@ class CommitmentLedger:
         pi = 1.0 - (1.0 - c.base_priority) * math.exp(-1.5 * rho)
         return clamp(pi * (0.35 if c.replied_ts else 1.0), 0.0, 1.0)
 
+    def expire_stale(self, now: float | None = None, max_age_s: float = 72 * H) -> list[Commitment]:
+        """Auto-expire OPEN/SNOOZED commitments past due_ts and >= max_age_s (72h) from created_ts using PC clock."""
+        curr = now if now is not None else time.time()
+        expired: list[Commitment] = []
+        with self._lock:
+            for c in list(self.items.values()):
+                if c.status in ("OPEN", "SNOOZED") and curr >= c.due_ts and (curr - c.created_ts) >= max_age_s:
+                    c.status = "EXPIRED"
+                    self._log("status", c)
+                    expired.append(c)
+        return expired
+
     def due_for_attention(self, now: float) -> list[Commitment]:
+        self.expire_stale(now=now)
         out = []
         for c in self.items.values():
             if c.status == "SNOOZED" and now >= c.next_eval_ts:
                 c.status = "OPEN"
+                self._log("status", c)
             if c.status != "OPEN" or now < c.next_eval_ts:
                 continue
             if c.due_ts - now - c.effort_s <= 2 * H:
@@ -827,7 +1013,7 @@ class CommitmentLedger:
             now=curr,
             has_attachment=has_attachment,
         )
-        raw_str = label.value if hasattr(label, "value") else str(label)
+        raw_str = label.value if hasattr(label, "value") else label
         legacy_map = {
             "DONE": "RESOLVED_DONE",
             "DEFERRED": "ACKNOWLEDGED_DEFERRED",

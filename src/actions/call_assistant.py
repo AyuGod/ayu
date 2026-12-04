@@ -35,7 +35,7 @@ import numpy as np
 import sounddevice as sd
 
 # Core AYU subsystems
-from actions.user import get_user_name
+from actions.user import get_bot_name, get_user_name
 from core.config import CALL_REPORTS_DIR as DELIVERABLES_DIR
 from speech.gemini import create_gemini_client
 
@@ -532,6 +532,7 @@ class CallAssistant:
 
         # Grounding: dynamic operator name from AYU user profile / USER.md
         self.operator_name = get_user_name() or "the operator"
+        self._bot_name = get_bot_name()
         self.start_time = time.time()
         self.is_active = False
         self.transcript: list[dict[str, str]] = []
@@ -588,7 +589,7 @@ class CallAssistant:
         _restore_system_audio_after_call(self._orig_mic_level)
 
         handover = f"{self.operator_name} is joining the line right now. Thank you for waiting, please go ahead."
-        self._log_turn("AYU", handover)
+        self._log_turn(self._bot_name, handover)
         self._speak(handover)
 
         if self.ui and hasattr(self.ui, "write_log"):
@@ -605,7 +606,7 @@ class CallAssistant:
         self._stop_event.set()
 
         if message:
-            self._log_turn("AYU", message)
+            self._log_turn(self._bot_name, message)
             self._speak(message)
             time.sleep(0.4)
 
@@ -683,7 +684,7 @@ class CallAssistant:
             f"Hello! You've reached {self.operator_name}'s assistant. {self.operator_name} is currently occupied, "
             f"but please leave a message and I'll deliver it immediately."
         )
-        self._log_turn("AYU", greeting)
+        self._log_turn(self._bot_name, greeting)
         self._speak(greeting)
 
         audio_spec = get_audio_loopback_device()
@@ -705,7 +706,7 @@ class CallAssistant:
             if not caller_text:
                 if turns_count == 1:
                     prompt_again = f"I'm listening. Please go ahead with your message for {self.operator_name}."
-                    self._log_turn("AYU", prompt_again)
+                    self._log_turn(self._bot_name, prompt_again)
                     self._speak(prompt_again)
                     continue
                 else:
@@ -734,7 +735,7 @@ class CallAssistant:
 
             if is_just_greeting and turns_count == 1:
                 clarification = "Yes, I can hear you clearly. Please go ahead with your message."
-                self._log_turn("AYU", clarification)
+                self._log_turn(self._bot_name, clarification)
                 self._speak(clarification)
                 continue
 

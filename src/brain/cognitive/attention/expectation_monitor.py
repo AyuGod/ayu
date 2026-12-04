@@ -164,12 +164,16 @@ class ExpectationMonitor:
             return []
 
         curr = now if now is not None else time.time()
+        if hasattr(self.commitment_engine, "expire_stale"):
+            self.commitment_engine.expire_stale(now=curr)
         open_commits = self.commitment_engine.get_open_commitments()
         alerts: list[OverdueExpectationAlert] = []
 
         for c in open_commits:
             if c.status == "SNOOZED" and curr >= c.next_eval_ts:
                 c.status = "OPEN"
+                if hasattr(self.commitment_engine, "_log"):
+                    self.commitment_engine._log("status", c)
             if c.status != "OPEN" or curr < c.next_eval_ts:
                 continue
 

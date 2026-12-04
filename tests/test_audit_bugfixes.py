@@ -267,3 +267,161 @@ def test_mgc_uv_command_strips_parent_virtual_env():
         assert "VIRTUAL_ENV" not in params.env
     finally:
         mgcfile.MGC_DIR = prev_mgc
+
+
+def test_commitment_closure_and_72h_pc_clock_expiration():
+    from brain.cognitive.attention.expectation_monitor import ExpectationMonitor
+    from brain.cognitive.attention.situations import Situation
+    from brain.cognitive.core.knobs import compile_knobs
+    from brain.cognitive.memory.commitment_classifier import DualCommitmentClassifier
+    from brain.cognitive.memory.commitment_engine import CommitmentLedger
+    from brain.cognitive.memory.schema import init_database
+    from brain.cognitive.security.provenance import Prov
+
+    con = init_database(":memory:")
+
+    def _llm(sys_p: str, usr_p: str):
+        if "bhej diya" in usr_p.lower():
+            return {"relation": "COMPLETED", "due_hint": ""}
+        return {"relation": "UNRELATED_TOPIC", "due_hint": ""}
+
+    clf = DualCommitmentClassifier(llm_verifier=_llm)
+    led = CommitmentLedger(conn=con, classifier=clf, sync_verify=True)
+    mon = ExpectationMonitor(conn=con, commitment_engine=led)
+    sit = Situation("s1", "chat", "199548@lid", np.ones(4), np.ones(4), set(), compile_knobs(), last_t=1_700_000_000.0)
+    now = 1_700_000_000.0
+
+    # 1. WAITING_ON_OTHER closes when counterparty replies with completion text (no attachment)
+    w = led.open_from_incoming("I will send you report tomorrow", "199548", "199548@lid", "s1", now, Prov.EXTERNAL_CONTACT)
+    assert w is not None and w.ctype == "WAITING_ON_OTHER"
+    touched = led.on_incoming_reply("199548@lid", "199548@lid", now + 300.0, has_attachment=False, text="bhej diya")
+    assert w.cid in touched
+    assert w.status == "COMPLETED"
+
+    # 2. Mixed-clause outgoing ("bhej diya, kal check kar lena") closes SELF_PROMISE instead of rescheduling
+    _, made = led.apply_outgoing(sit, "I will send the ppt today", "199548", now)
+    assert len(made) == 1
+    sp = made[0]
+    led.apply_outgoing(sit, "bhej diya, kal check kar lena", "199548", now + 600.0)
+    assert sp.status == "COMPLETED"
+
+    # 3. 72h PC-clock expiration from created_ts (even if AI was turned off), without expiring future-due items
+    c_old = led.create_commitment("Old forgotten task", due_offset_hours=12.0, now=now)
+    c_future = led.create_commitment("Next week task", due_offset_hours=120.0, now=now)
+    # Before 72h -> still OPEN
+    assert mon.check_overdue_expectations(now=now + 71 * 3600.0) != []
+    assert c_old.status == "OPEN"
+    # After 72h from created_ts and past due_ts -> c_old EXPIRED, c_future still OPEN
+    mon.check_overdue_expectations(now=now + 73 * 3600.0)
+    assert c_old.status == "EXPIRED"
+    assert c_future.status == "OPEN"
+    # Verify persisted to SQLite
+    row = con.execute("SELECT status FROM commitments WHERE id = ?", (c_old.cid,)).fetchone()
+    assert row is not None and row[0] == "EXPIRED"
+
+
+def test_multilingual_commitment_classifier_and_deadlines():
+    from pathlib import Path
+    from brain.cognitive.attention.situations import Situation
+    from brain.cognitive.core.knobs import compile_knobs
+    from brain.cognitive.memory.commitment_classifier import DualCommitmentClassifier
+    from brain.cognitive.memory.commitment_engine import CommitmentLedger, parse_deadline
+    from brain.cognitive.memory.embedder import create_embedder
+    from brain.cognitive.memory.schema import init_database
+    from brain.cognitive.security.provenance import Prov
+
+    model_dir = Path(ROOT) / ".config" / "models" / "multilingual-e5-small"
+    if not model_dir.is_dir():
+        return
+
+    emb = create_embedder(model_dir=model_dir)
+    con = init_database(":memory:")
+
+    def _llm(sys_p: str, usr_p: str):
+        if "mañana" in usr_p.lower() or "завтра" in usr_p.lower():
+            return {
+                "is_commitment": True,
+                "ctype": "SELF_PROMISE",
+                "confidence": 0.9,
+                "due_hint": "",
+                "due_offset_hours": 18.0,
+                "reason": "multilingual_promise",
+            }
+        return {"is_commitment": False, "ctype": "NONE", "confidence": 0.95, "due_hint": "", "reason": "casual"}
+
+    clf = DualCommitmentClassifier(embedder=emb, llm_verifier=_llm)
+    led = CommitmentLedger(conn=con, classifier=clf, sync_verify=True)
+    sit = Situation("s_ml", "chat", "th_es", np.ones(4), np.ones(4), set(), compile_knobs(), last_t=1_700_000_000.0)
+    now = 1_700_000_000.0
+
+    # 1. Unicode phatic/noise rejected across scripts without LLM
+    v_ja = clf.stage1_screen("おはよう、ありがとう", direction="incoming")
+    assert v_ja.decision == "REJECT"
+
+    # 2. Multilingual semantic deadline parsing (Spanish & Hindi Devanagari) without LLM
+    dl_es = parse_deadline("Te lo envío mañana por la tarde", now, embedder=emb)
+    assert dl_es.src.startswith("SEMANTIC_")
+    assert dl_es.due_ts > now
+
+    dl_hi = parse_deadline("मैं कल सुबह भेज दूंगा", now, embedder=emb)
+    assert dl_hi.src.startswith("SEMANTIC_")
+    assert dl_hi.due_ts > now
+
+    # 3. Multilingual incoming promise (Spanish) + multilingual completion reply (Spanish)
+    c_es = led.open_from_incoming("Te envío el informe mañana por la tarde", "Carlos", "th_es", "s_ml", now, Prov.EXTERNAL_CONTACT)
+    assert c_es is not None
+    assert c_es.ctype == "WAITING_ON_OTHER"
+    led.on_incoming_reply("th_es", "Carlos", now + 600.0, has_attachment=False, text="Ya lo envié, está listo y terminado")
+    assert c_es.status == "COMPLETED"
+
+    # 4. Multilingual outgoing promise + receipt ack / completion in Hindi Devanagari
+    _, made = led.apply_outgoing(sit, "मैं कल शाम तक रिपोर्ट भेज दूंगा", "Carlos", now)
+    assert len(made) == 1
+    assert made[0].ctype == "SELF_PROMISE"
+    led.apply_outgoing(sit, "मैंने भेज दिया है, काम हो गया है", "Carlos", now + 1200.0)
+    assert made[0].status == "COMPLETED"
+
+
+def test_slang_self_learning_from_llm_to_tier1():
+    from pathlib import Path
+    from brain.cognitive.memory.commitment_classifier import DualCommitmentClassifier
+    from brain.cognitive.memory.embedder import create_embedder
+    from brain.cognitive.memory.schema import init_database
+
+    model_dir = Path(ROOT) / ".config" / "models" / "multilingual-e5-small"
+    if not model_dir.is_dir():
+        return
+
+    emb = create_embedder(model_dir=model_dir)
+    con = init_database(":memory:")
+    llm_calls = []
+
+    def _llm(sys_p: str, usr_p: str):
+        llm_calls.append(usr_p)
+        return {
+            "is_commitment": True,
+            "ctype": "SELF_PROMISE",
+            "confidence": 0.92,
+            "due_hint": "tomorrow",
+            "reason": "slang_promise",
+        }
+
+    clf = DualCommitmentClassifier(embedder=emb, llm_verifier=_llm, conn=con)
+
+    # First time seeing slang: Tier 2 LLM classifies it and learns its vector
+    v_llm = clf.verify_with_llm(
+        "aight bet, kal pakka bhejta",
+        direction="outgoing",
+        context_lines=["Friend: send the deck by tomorrow?"],
+    )
+    assert v_llm.is_commitment is True
+    assert len(llm_calls) == 1
+    assert "send the deck by tomorrow?" in llm_calls[0]
+
+    # Second time seeing similar slang on a fresh classifier sharing the same DB:
+    # Tier 1 ONNX matches the learned vector locally with 0 LLM calls!
+    clf2 = DualCommitmentClassifier(embedder=emb, llm_verifier=_llm, conn=con)
+    v_fast = clf2.stage1_screen("aight bet kal pakka", direction="outgoing")
+    assert v_fast.decision == "FAST_ACCEPT"
+    assert v_fast.suggested_ctype == "SELF_PROMISE"
+    assert len(llm_calls) == 1  # No extra LLM call!

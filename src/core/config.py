@@ -281,6 +281,122 @@ DRONZER_API_KEY = os.environ.get("DRONZER_API_KEY", "")
 
 
 # ---------------------------------------------------------------------------
+# Global User & AI Callsigns
+# ---------------------------------------------------------------------------
+DEFAULT_USER_CALLSIGN = "Boss"
+DEFAULT_BOT_CALLSIGN = "AYU"
+
+
+def _resolve_callsign(
+    env_key: str,
+    settings_keys: tuple[str, ...],
+    default: str,
+) -> str:
+    env_val = os.environ.get(env_key, "").strip()
+    if env_val:
+        return env_val
+    p = SETTINGS_FILE
+    if p.is_file():
+        try:
+            with open(p, encoding="utf-8") as f:
+                settings = json.load(f)
+            if isinstance(settings, dict):
+                for k in settings_keys:
+                    val = settings.get(k)
+                    if isinstance(val, str) and val.strip():
+                        return val.strip()
+        except Exception:
+            pass
+    return default
+
+
+def get_user_callsign() -> str:
+    """Return the configured user callsign (env -> app_settings.json -> DEFAULT_USER_CALLSIGN)."""
+    return _resolve_callsign(
+        "AYU_USER_CALLSIGN",
+        ("user_callsign", "user_name", "name", "operator"),
+        DEFAULT_USER_CALLSIGN,
+    )
+
+
+def get_bot_callsign() -> str:
+    """Return the configured AI/bot callsign (env -> app_settings.json -> DEFAULT_BOT_CALLSIGN)."""
+    return _resolve_callsign(
+        "AYU_BOT_CALLSIGN",
+        ("bot_callsign", "assistant_name", "ai_name"),
+        DEFAULT_BOT_CALLSIGN,
+    )
+
+
+def _upsert_env_file(env_path: Path, updates: dict[str, str]) -> None:
+    """Insert or update KEY=VALUE lines in a .env file without clobbering other entries."""
+    lines: list[str] = []
+    if env_path.is_file():
+        lines = env_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    remaining = dict(updates)
+    new_lines: list[str] = []
+    for line in lines:
+        stripped = line.strip()
+        if stripped and not stripped.startswith("#") and "=" in stripped:
+            k = stripped.split("=", 1)[0].strip()
+            if k in remaining:
+                val = remaining.pop(k)
+                new_lines.append(f"{k}={val}")
+                continue
+        new_lines.append(line)
+    for k, val in remaining.items():
+        new_lines.append(f"{k}={val}")
+    env_path.parent.mkdir(parents=True, exist_ok=True)
+    env_path.write_text("\n".join(new_lines) + "\n", encoding="utf-8")
+
+
+def set_callsigns(
+    *,
+    user_callsign: str | None = None,
+    bot_callsign: str | None = None,
+    persist_env: bool = True,
+    persist_settings: bool = True,
+    env_path: Path | None = None,
+    settings_path: Path | None = None,
+) -> tuple[str, str]:
+    """Update global USER_CALLSIGN / BOT_CALLSIGN, process env, .env, and app_settings.json."""
+    global USER_CALLSIGN, BOT_CALLSIGN
+
+    new_user = (user_callsign or "").strip() or get_user_callsign()
+    new_bot = (bot_callsign or "").strip() or get_bot_callsign()
+
+    is_global_target = env_path is None and settings_path is None
+    if is_global_target:
+        USER_CALLSIGN = new_user
+        BOT_CALLSIGN = new_bot
+        os.environ["AYU_USER_CALLSIGN"] = new_user
+        os.environ["AYU_BOT_CALLSIGN"] = new_bot
+
+    if persist_settings:
+        s_path = settings_path or SETTINGS_FILE
+        existing = load_json_config(s_path, default={})
+        data = dict(existing) if isinstance(existing, dict) else {}
+        data["user_callsign"] = new_user
+        data["user_name"] = new_user
+        data["bot_callsign"] = new_bot
+        data["assistant_name"] = new_bot
+        save_json_config(s_path, data)
+
+    if persist_env:
+        e_path = env_path or ENV_FILE
+        _upsert_env_file(
+            e_path,
+            {"AYU_USER_CALLSIGN": new_user, "AYU_BOT_CALLSIGN": new_bot},
+        )
+
+    return new_user, new_bot
+
+
+USER_CALLSIGN: str = get_user_callsign()
+BOT_CALLSIGN: str = get_bot_callsign()
+
+
+# ---------------------------------------------------------------------------
 # Path Helper Functions
 # ---------------------------------------------------------------------------
 

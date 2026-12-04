@@ -33,6 +33,7 @@ _BUILTIN_TOOL_MODULES: tuple[str, ...] = (
     "tools.builtins.globe_tools",
     "tools.builtins.social_tools",
     "tools.builtins.env_config_tool",
+    "tools.builtins.phone_adb_tool",
 )
 
 

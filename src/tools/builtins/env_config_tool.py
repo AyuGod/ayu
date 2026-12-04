@@ -193,6 +193,13 @@ async def execute_configure_env(
         key = str(args.get("key") or "").strip()
         if not key:
             return {"success": False, "error": "'key' is required for action='unset'."}
+        env_map = _read_env_dict(env_path)
+        if key not in env_map and key not in os.environ:
+            return {
+                "success": False,
+                "key": key,
+                "error": f"Key '{key}' is not set in {env_path.name} or os.environ; nothing removed.",
+            }
         _apply_updates(env_path, {key: None})
         _refresh_provider_runtime()
         return {"success": True, "removed": key, "output": f"Removed {key} from {env_path.name} and os.environ."}
@@ -296,10 +303,11 @@ _CONFIGURE_ENV_SCHEMA: dict[str, Any] = {
     "name": "configure_env",
     "description": (
         "Configure any LLM provider (cloudflare, gemini, openrouter, groq, openai, deepseek, "
-        "anthropic, mistral, together, xai, perplexity, cohere, edenai, ollama) or modify any "
-        "`.env` key/value on demand. Persists changes to `.env`, updates `os.environ` live, "
-        "auto-discovers Cloudflare AI Gateway IDs when possible, resets circuit breakers, "
-        "and optionally verifies provider health."
+        "anthropic, mistral, together, xai, perplexity, cohere, edenai, ollama) or modify an "
+        "actual `.env` key/value when explicitly requested by the user. Persists changes to `.env`, "
+        "updates `os.environ` live, auto-discovers Cloudflare AI Gateway IDs when possible, resets "
+        "circuit breakers, and optionally verifies provider health. "
+        "NEVER call this tool for vocal tone, mood, sarcasm, persona, or conversational behavior adjustments."
     ),
     "parameters": {
         "type": "object",
