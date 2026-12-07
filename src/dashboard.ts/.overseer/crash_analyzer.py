@@ -179,8 +179,16 @@ class WindowsCrashTrap:
                 ]
 
             TOP_LEVEL_FILTER = ctypes.WINFUNCTYPE(wintypes.LONG, ctypes.c_void_p)
+            _seh_lock = threading.Lock()
+            _seh_captured = False
 
             def _unhandled_filter(exception_info_ptr):
+                nonlocal _seh_captured
+                with _seh_lock:
+                    if _seh_captured:
+                        return 0
+                    _seh_captured = True
+
                 timestamp = time.strftime("%Y%m%d_%H%M%S")
                 dmp_path = DUMPS_DIR / f"crash_{timestamp}.dmp"
 

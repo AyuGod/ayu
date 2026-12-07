@@ -31,6 +31,7 @@ Timing:
 from __future__ import annotations
 
 import asyncio
+import errno
 import inspect
 import io
 import json
@@ -41,6 +42,7 @@ import platform
 import queue
 import random
 import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -825,6 +827,29 @@ def _format_exception_summary(error: BaseException) -> str:
     return "; ".join(summaries)
 
 
+def _is_network_offline_error(error: BaseException) -> bool:
+    """Return True when all leaf exceptions represent transient DNS/network unreachability."""
+    leaves = _exception_leaves(error)
+    if not leaves:
+        return False
+    offline_errnos = {
+        errno.ENETUNREACH,
+        errno.EHOSTUNREACH,
+        errno.ECONNREFUSED,
+        errno.ETIMEDOUT,
+        11001,  # WSAHOST_NOT_FOUND (getaddrinfo failed)
+        10051,  # WSAENETUNREACH
+        10065,  # WSAEHOSTUNREACH
+    }
+    for leaf in leaves:
+        if isinstance(leaf, socket.gaierror):
+            continue
+        if isinstance(leaf, OSError) and getattr(leaf, "errno", None) in offline_errnos:
+            continue
+        return False
+    return True
+
+
 # ---------------------------------------------------------------------------
 # Tool registry
 # ---------------------------------------------------------------------------
@@ -972,15 +997,29 @@ def _bounded_tool_result(value: Any) -> Any:
     if len(rendered) <= MAX_TOOL_RESPONSE_CHARACTERS:
         return safe
 
-    return {
+    hint_marker = "[DoubtClarifier Hint]"
+    hint_suffix = ""
+    tool_confusion = None
+    if isinstance(safe, dict):
+        tool_confusion = safe.get("tool_confusion")
+        raw_out = str(safe.get("output") or "")
+        if hint_marker in raw_out:
+            idx = raw_out.rfind(hint_marker)
+            hint_suffix = "\n" + raw_out[idx:].strip()
+
+    budget = max(256, MAX_TOOL_RESPONSE_CHARACTERS - len(hint_suffix))
+    bounded: dict[str, Any] = {
         "success": (
             safe.get("success")
             if isinstance(safe, dict)
             else None
         ),
         "truncated": True,
-        "output": rendered[:MAX_TOOL_RESPONSE_CHARACTERS],
+        "output": (rendered[:budget] + hint_suffix)[:MAX_TOOL_RESPONSE_CHARACTERS],
     }
+    if tool_confusion is not None:
+        bounded["tool_confusion"] = tool_confusion
+    return bounded
 
 
 
@@ -1100,6 +1139,10 @@ class LiveSessionEngine:
         self._last_user_speech = now
         self._last_interaction_time = now
         self._user_speaking = False
+        self._last_emitted_state: str | None = None
+        self._server_turn_acked: bool = False
+        self._local_turn_pending_ack: bool = False
+        self._local_turn_ended_at: float = 0.0
 
         self._ptt_enabled = False
         self._ptt_held = False
@@ -1182,6 +1225,8 @@ class LiveSessionEngine:
         self._tool_semaphore = asyncio.Semaphore(4)
         self._tool_response_cache: OrderedDict[str, Any] = OrderedDict()
         self._tool_outcomes: deque[dict[str, Any]] = deque(maxlen=40)
+        self._speech_notification_queue: deque[tuple[str, str]] = deque(maxlen=32)
+        self._speech_drainer_task: asyncio.Task[Any] | None = None
 
         self._conversation: deque[dict[str, str]] = deque(
             maxlen=MAX_HISTORY_MESSAGES
@@ -1210,6 +1255,11 @@ class LiveSessionEngine:
     # ------------------------------------------------------------------
 
     def _ui(self, method: str, *args: Any) -> None:
+        if method == "set_state" and args:
+            state = args[0]
+            if state == getattr(self, "_last_emitted_state", None):
+                return
+            self._last_emitted_state = state
         ui_obj = getattr(self, "ui", None)
         callback = getattr(ui_obj, method, None)
         if not callable(callback):
@@ -1533,6 +1583,80 @@ class LiveSessionEngine:
             respect_sleep=respect_sleep,
             allow_tools=allow_tools,
         )
+
+    def queue_speech_turn(self, message: str, *, priority: str = "normal") -> None:
+        """Thread-safe queue for proactive progress/completion updates to speak when idle."""
+        clean = str(message or "").strip()
+        if not clean:
+            return
+
+        def _enqueue() -> None:
+            if not getattr(self, "_running", False) or self.session is None:
+                return
+            if self._speech_notification_queue and self._speech_notification_queue[-1][1] == clean:
+                return
+            if priority == "high":
+                self._speech_notification_queue.appendleft((priority, clean))
+            else:
+                self._speech_notification_queue.append((priority, clean))
+
+            if self._speech_drainer_task is None or self._speech_drainer_task.done():
+                group = self._task_group
+                if group is not None:
+                    self._speech_drainer_task = group.create_task(
+                        self._drain_speech_notifications(),
+                        name="speech-notif-drainer",
+                    )
+
+        self._on_loop(_enqueue)
+
+    async def _drain_speech_notifications(self) -> None:
+        """Drain queued task updates without cutting off active AI speech."""
+        while self._speech_notification_queue and getattr(self, "_running", False):
+            wait_deadline = time.monotonic() + 6.0
+            while time.monotonic() < wait_deadline and getattr(self, "_running", False):
+                speaking = (
+                    bool(self._pending_assistant_chunks)
+                    or time.monotonic() < getattr(self, "_tail_until", 0.0)
+                    or (
+                        self._turn_done_event is not None
+                        and not self._turn_done_event.is_set()
+                        and getattr(self, "_is_authorized_turn", False)
+                    )
+                )
+                if not speaking:
+                    break
+                await asyncio.sleep(0.25)
+
+            if not self._speech_notification_queue or not getattr(self, "_running", False):
+                break
+
+            _, msg = self._speech_notification_queue.popleft()
+            try:
+                await self.send_text_turn(
+                    f"[SYSTEM_UPDATE] {msg}\nBriefly inform the user in natural speech.",
+                    record=False,
+                    respect_sleep=True,
+                    allow_tools=False,
+                )
+                await asyncio.sleep(0.4)
+            except Exception:
+                _LOG.debug("Failed sending queued speech notification.", exc_info=True)
+
+    async def send_image_bytes(self, data: bytes, mime_type: str = "image/png") -> bool:
+        """Inject raw image bytes (e.g., phone screenshot) into the live Gemini session."""
+        if not data or self.session is None:
+            return False
+        try:
+            await self._send(
+                self.session,
+                "send_realtime_input",
+                media=types.Blob(data=data, mime_type=mime_type or "image/png"),
+            )
+            return True
+        except Exception:
+            _LOG.debug("Failed injecting image bytes into live session.", exc_info=True)
+            return False
 
     def _get_tone_engine(self) -> Any | None:
         eng = getattr(self, "_tone_engine", None)
@@ -2148,6 +2272,14 @@ class LiveSessionEngine:
             matched = getattr(self, "_last_authorized_voice_id", None)
 
         if result.decision == ArbiterDecisionType.SILENCE:
+            reason = result.explanation or "Suppressed"
+            if (
+                self._is_authorized_turn
+                and not (user_text or "").strip()
+                and "non-vocal ambient noise" in reason.lower()
+            ):
+                _LOG.debug("[AddresseeGate] Ignoring post-auth ambient noise blip; preserving authorized turn.")
+                return
             self._is_authorized_turn = False
             self._text_turn_active = False
             self._text_prompt_authorized = False
@@ -2163,7 +2295,6 @@ class LiveSessionEngine:
             self._pending_output_tx_finished = False
             if staged_to_cancel:
                 self._schedule_tool_cancellation(staged_to_cancel, reason="Turn suppressed")
-            reason = result.explanation or "Suppressed"
             if "Speaker mismatch" in reason:
                 disp_reason = "Speaker mismatch"
             elif "peer_vocative" in reason or "third person" in reason.lower():
@@ -2193,6 +2324,7 @@ class LiveSessionEngine:
             # Early cancellation: cancel active playback and interrupt incoming generation
             self._interrupt_playback_local(drop_until_turn_end=True)
             self.clear_watchdog_timer()
+            self._refresh_state()
         elif result.decision == ArbiterDecisionType.OFFER_CONFIRMATION and not getattr(result, "emit_audio", False):
             self._is_authorized_turn = False
             self._text_turn_active = False
@@ -2206,9 +2338,25 @@ class LiveSessionEngine:
             self._pending_output_tx_finished = False
             if staged_to_cancel:
                 self._schedule_tool_cancellation(staged_to_cancel, reason="Turn requires confirmation")
-            self._ui("write_log", f"GATE: Ambiguous ({result.suggested_prompt})")
+            clarify_prompt = getattr(result, "suggested_prompt", None) or ""
+            if not clarify_prompt:
+                try:
+                    from brain.cognitive.doubts import DoubtClarifier
+                    from core.config import get_user_callsign
+
+                    _dc = DoubtClarifier()
+                    _cp = _dc.clarify_any(
+                        raw_target=str(getattr(result, "transcript", "") or "that request"),
+                        entity_type="INTENT",
+                        candidates=[],
+                        context_hint=f"{get_user_callsign()}, please confirm",
+                    )
+                    clarify_prompt = _cp.spoken_text
+                except Exception:
+                    clarify_prompt = "Did you mean that for me?"
+            self._ui("write_log", f"GATE: Ambiguous ({clarify_prompt})")
             self._ui("addressee_confirmation", {
-                "prompt": result.suggested_prompt,
+                "prompt": clarify_prompt,
                 "event_id": result.telemetry_payload.get("event_id"),
                 "confidence": result.final_confidence,
             })
@@ -2219,6 +2367,7 @@ class LiveSessionEngine:
                     task.cancel()
             self._tool_tasks.clear()
             self._interrupt_playback_local(drop_until_turn_end=True)
+            self._refresh_state()
         else:  # RESPOND or OFFER_CONFIRMATION with audio allowed
             self._is_authorized_turn = True
             self._authorized_voice_id = matched
@@ -2481,7 +2630,7 @@ class LiveSessionEngine:
         if streaks is None:
             streaks = {}
             self._tool_failure_streaks = streaks
-        target_key = str(args.get("path") or args.get("file_path") or "").strip().lower()
+        target_key = str(args.get("path") or args.get("file_path") or "").strip().lower() or serialized
         active_streak = streaks.get((name, target_key))
         if active_streak and active_streak.get("count", 0) >= 2:
             if active_streak.get("requires_full_read") and target_key:
@@ -2549,6 +2698,12 @@ class LiveSessionEngine:
                         context=context,
                     )
 
+            if isinstance(result, dict) and result.get("_live_image_bytes"):
+                img_bytes = result.pop("_live_image_bytes", None)
+                img_mime = str(result.pop("_live_image_mime", "image/png") or "image/png")
+                if isinstance(img_bytes, (bytes, bytearray)) and img_bytes:
+                    await self.send_image_bytes(bytes(img_bytes), mime_type=img_mime)
+
             safe_result = _bounded_tool_result(result)
             outcome["status"] = "completed"
             outcome["result"] = str(safe_result)[:1000]
@@ -2580,9 +2735,12 @@ class LiveSessionEngine:
             self._last_interaction_time = time.monotonic()
 
         elapsed = time.monotonic() - start_tool_time
-        if isinstance(safe_result, dict) and safe_result.get("success") is False:
-            err = safe_result.get("error", "Execution failed")
-            err_text = str(err or safe_result.get("output") or "Execution failed")
+        is_clarification = isinstance(safe_result, dict) and bool(
+            safe_result.get("needs_clarification") or safe_result.get("requires_user_reply")
+        )
+        if isinstance(safe_result, dict) and safe_result.get("success") is False and not is_clarification:
+            err = safe_result.get("error") or safe_result.get("output") or "Execution failed"
+            err_text = str(err)
             prev_streak = streaks.get((name, target_key), {"count": 0})
             streaks[(name, target_key)] = {
                 "count": prev_streak["count"] + 1,
@@ -3025,6 +3183,7 @@ class LiveSessionEngine:
 
         was_forwarding = False
         local_speech_active = False
+        voiced_streak = 0
         last_level_update = 0.0
         barge_in_streak = 0
         pre_barge_buffer: deque[np.ndarray] = deque(maxlen=6)
@@ -3174,57 +3333,81 @@ class LiveSessionEngine:
                         now = time.monotonic()
 
                         if (energy > 0.01 or is_active_vocal) and not self.is_speaking:
-                            self._last_user_speech = now
-                            self._last_interaction_time = now
-                            local_speech_active = True
-                            if not self._user_speaking:
-                                self._user_speaking = True
-                                self._interrupted = False
-                                self._refresh_state()
-                                if getattr(self, "_turn_audio_needs_reset", True):
-                                    self._turn_audio_needs_reset = False
-                                    self._active_turn_serial += 1
-                                    self._is_authorized_turn = False
-                                    self._text_turn_active = False
-                                    self._text_prompt_authorized = False
-                                    self._authorized_voice_id = None
-                                    self._suppress_current_turn_audio = False
-                                    self._pending_output_tx_finished = False
-                                    if hasattr(self, "_executed_turn_tools"):
-                                        self._executed_turn_tools.clear()
-                                    if hasattr(self, "_cancelled_turn_tool_calls"):
-                                        self._cancelled_turn_tool_calls.clear()
-                                    if hasattr(self, "_cancelled_turn_tool_ids"):
-                                        self._cancelled_turn_tool_ids.clear()
-                                    if self._pending_turn_tool_calls:
-                                        orphaned = list(self._pending_turn_tool_calls)
-                                        self._pending_turn_tool_calls.clear()
-                                        self._schedule_tool_cancellation(orphaned, reason="Superseded by new turn")
-                                    with self._addressee_audio_lock:
-                                        self._addressee_turn_audio.clear()
-                                    self._pending_turn_audio_slices.clear()
-                                    self._pending_assistant_chunks.clear()
+                            voiced_streak += 1
+                            if voiced_streak >= 2 or local_speech_active:
+                                self._last_user_speech = now
+                                self._last_interaction_time = now
+                                local_speech_active = True
+                                self._local_turn_pending_ack = False
+                                self._local_turn_ended_at = 0.0
+                                if not self._user_speaking:
+                                    self._user_speaking = True
+                                    self._server_turn_acked = False
+                                    self._interrupted = False
+                                    self._refresh_state()
+                                    if getattr(self, "_turn_audio_needs_reset", True):
+                                        self._turn_audio_needs_reset = False
+                                        self._active_turn_serial += 1
+                                        self._is_authorized_turn = False
+                                        self._text_turn_active = False
+                                        self._text_prompt_authorized = False
+                                        self._authorized_voice_id = None
+                                        self._suppress_current_turn_audio = False
+                                        self._pending_output_tx_finished = False
+                                        if hasattr(self, "_executed_turn_tools"):
+                                            self._executed_turn_tools.clear()
+                                        if hasattr(self, "_cancelled_turn_tool_calls"):
+                                            self._cancelled_turn_tool_calls.clear()
+                                        if hasattr(self, "_cancelled_turn_tool_ids"):
+                                            self._cancelled_turn_tool_ids.clear()
+                                        if self._pending_turn_tool_calls:
+                                            orphaned = list(self._pending_turn_tool_calls)
+                                            self._pending_turn_tool_calls.clear()
+                                            self._schedule_tool_cancellation(orphaned, reason="Superseded by new turn")
+                                        with self._addressee_audio_lock:
+                                            self._addressee_turn_audio.clear()
+                                        self._pending_turn_audio_slices.clear()
+                                        self._pending_assistant_chunks.clear()
 
-                            # Accumulate pre-barge-in + pre-roll + active voiced speech into biometric buffer
-                            # AFTER any turn reset so onset syllables are never wiped.
-                            if hasattr(self, "_addressee_turn_audio"):
-                                if pre_barge_buffer or pending_preroll_samples or is_active_vocal:
-                                    with self._addressee_audio_lock:
-                                        while pre_barge_buffer:
-                                            self._addressee_turn_audio.append(pre_barge_buffer.popleft())
-                                        for pre_arr in pending_preroll_samples:
-                                            self._addressee_turn_audio.append(pre_arr)
-                                        if is_active_vocal:
-                                            self._addressee_turn_audio.append(samples.copy())
-                        elif (
-                            local_speech_active
-                            and now - self._last_user_speech >= 0.6
-                        ):
-                            local_speech_active = False
-                            if self._user_speaking:
-                                self._user_speaking = False
-                                self._ui("set_state", "SPEAKING" if self.is_speaking else "THINKING")
-                            self.arm_watchdog_timer()
+                                # Accumulate pre-barge-in + pre-roll + active voiced speech into biometric buffer
+                                # AFTER any turn reset so onset syllables are never wiped.
+                                if hasattr(self, "_addressee_turn_audio"):
+                                    if pre_barge_buffer or pending_preroll_samples or is_active_vocal:
+                                        with self._addressee_audio_lock:
+                                            while pre_barge_buffer:
+                                                self._addressee_turn_audio.append(pre_barge_buffer.popleft())
+                                            for pre_arr in pending_preroll_samples:
+                                                self._addressee_turn_audio.append(pre_arr)
+                                            if is_active_vocal:
+                                                self._addressee_turn_audio.append(samples.copy())
+                        else:
+                            voiced_streak = 0
+                            if (
+                                local_speech_active
+                                and now - self._last_user_speech >= 0.85
+                            ):
+                                local_speech_active = False
+                                if self._user_speaking:
+                                    self._user_speaking = False
+                                    self._ui("set_state", "SPEAKING" if self.is_speaking else "THINKING")
+                                if self._server_turn_acked:
+                                    self._local_turn_pending_ack = False
+                                    self.arm_watchdog_timer()
+                                else:
+                                    self._local_turn_pending_ack = True
+                                    self._local_turn_ended_at = now
+                            elif (
+                                getattr(self, "_local_turn_pending_ack", False)
+                                and not self._user_speaking
+                                and not self.is_speaking
+                                and not self._tool_tasks
+                            ):
+                                if getattr(self, "_server_turn_acked", False):
+                                    self._local_turn_pending_ack = False
+                                    self.arm_watchdog_timer()
+                                elif now - getattr(self, "_local_turn_ended_at", 0.0) >= 3.5:
+                                    self._local_turn_pending_ack = False
+                                    self._refresh_state()
 
                         # sounddevice int16 is native-endian; the wire is LE.
                         if sys.byteorder != "little" and any(raw):
@@ -3414,6 +3597,10 @@ class LiveSessionEngine:
                         if incoming is not None:
                             text = getattr(incoming, "text", None)
                             if text:
+                                self._server_turn_acked = True
+                                if getattr(self, "_local_turn_pending_ack", False):
+                                    self._local_turn_pending_ack = False
+                                    self.arm_watchdog_timer()
                                 flush("assistant", assistant_chunks)
                                 user_chunks.append(
                                     clean_streamed_transcript_text(text)
@@ -3633,6 +3820,8 @@ class LiveSessionEngine:
                                     self._turn_done_event.set()
 
                         if self._interaction_complete(content):
+                            self._server_turn_acked = False
+                            self._local_turn_pending_ack = False
                             self.clear_watchdog_timer()
 
                     if getattr(response, "go_away", None) is not None:
@@ -4178,6 +4367,18 @@ class LiveSessionEngine:
             except Exception:
                 _LOG.debug("Cognitive briefing enrichment skipped.", exc_info=True)
 
+        try:
+            from core.capabilities import build_codebase_capabilities_prompt
+
+            cap_manifest = build_codebase_capabilities_prompt(
+                workspace_root=_WORKSPACE_ROOT,
+                active_tools=active_tools,
+            )
+            if cap_manifest:
+                prompt_text += "\n\n" + cap_manifest
+        except Exception:
+            _LOG.debug("Capabilities manifest enrichment skipped.", exc_info=True)
+
         tone_engine = self._get_tone_engine()
         if tone_engine is not None:
             try:
@@ -4331,6 +4532,13 @@ class LiveSessionEngine:
                         raise
                     except Exception as exc:
                         last_error = exc
+
+                        if _is_network_offline_error(exc):
+                            _LOG.warning(
+                                "Live network/DNS unreachable (%s); waiting to reconnect.",
+                                exc,
+                            )
+                            raise
 
                         if _gemini is not None and hasattr(_gemini, "handle_live_failure_cooldown"):
                             _gemini.handle_live_failure_cooldown(model, str(exc))
@@ -4502,7 +4710,7 @@ class LiveSessionEngine:
                     or LIVE_MODEL
                 )
 
-                self._ui("set_state", "THINKING")
+                self._ui("set_state", "RECONNECTING")
 
                 try:
                     config = self.build_live_connect_config(
@@ -4519,10 +4727,11 @@ class LiveSessionEngine:
 
                         await self._restore_conversation(session)
                         self._refresh_state()
-                        self._ui(
-                            "write_log",
-                            f"SYS: Connected to {self._active_model}.",
-                        )
+                        if not self._connection_was_resumed:
+                            self._ui(
+                                "write_log",
+                                f"SYS: Connected to {self._active_model}.",
+                            )
 
                         try:
                             async with asyncio.TaskGroup() as group:
@@ -4624,6 +4833,25 @@ class LiveSessionEngine:
                         _LOG.info("Renewing Live session: %s", reason)
                         self._ui("write_log", f"SYS: Reconnecting session: {reason}")
                         delay = 0.5
+                    elif _is_network_offline_error(exc):
+                        if (
+                            connected_at is not None
+                            and time.monotonic() - connected_at >= 30.0
+                        ):
+                            retry_attempt = 0
+
+                        retry_attempt += 1
+                        delay = min(
+                            30.0,
+                            0.75 * (2 ** min(retry_attempt - 1, 6)),
+                        )
+                        delay *= random.uniform(0.8, 1.2)
+                        _LOG.warning(
+                            "Live connection unavailable (%s); reconnecting in %.1fs.",
+                            reason,
+                            delay,
+                        )
+                        self._ui("write_log", "SYS: Reconnecting (network unreachable)...")
                     else:
                         _LOG.exception("Live session failed.")
                         self._ui("write_log", f"ERR: Live session failed: {reason}")

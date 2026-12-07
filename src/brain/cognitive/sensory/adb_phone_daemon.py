@@ -186,6 +186,13 @@ class AdbPhoneDaemon:
     Promotes USB/mDNS sessions to `tcpip 5555` so ADB survives Wi-Fi off/on toggles.
     """
 
+    _active_instance: AdbPhoneDaemon | None = None
+
+    @classmethod
+    def get_active_instance(cls) -> AdbPhoneDaemon | None:
+        """Return the currently running daemon instance, if any."""
+        return cls._active_instance
+
     def __init__(
         self,
         phone_bridge: PhoneBridge,
@@ -442,6 +449,7 @@ class AdbPhoneDaemon:
                 self._stop_event.wait(5.0)
 
     def start(self) -> AdbPhoneDaemon:
+        AdbPhoneDaemon._active_instance = self
         if self._http_ingress is not None:
             self._http_ingress.start()
         if self._thread is not None and self._thread.is_alive():
@@ -459,6 +467,8 @@ class AdbPhoneDaemon:
 
     def stop(self) -> None:
         self._stop_event.set()
+        if AdbPhoneDaemon._active_instance is self:
+            AdbPhoneDaemon._active_instance = None
         if self._http_ingress is not None:
             self._http_ingress.stop()
         if self._thread is not None:

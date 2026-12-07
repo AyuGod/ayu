@@ -22,7 +22,7 @@ import pytest
 from helpers.ai.learning.db import LearningDBManager
 from helpers.ai.learning.mistake_vault import MistakeVault
 from helpers.ai.learning.reflexion_engine import ReflexionEngine
-from helpers.ai.learning.grounding_resolver import (
+from brain.cognitive.doubts.grounding_resolver import (
     GroundingDecision,
     GroundingResolver,
     compute_similarity,

@@ -71,11 +71,13 @@ ACTIONS_CONFIG_DIR = CONFIG_DIR
 USER_CONFIG_DIR = CONFIG_DIR / "user"
 INSTA_CONFIG_DIR = CONFIG_DIR / "insta"
 INSTA_CACHE_DIR = INSTA_CONFIG_DIR / ".cache"
+WHATSAPP_CONFIG_DIR = CONFIG_DIR / "whatsapp"
 
 # Standard file paths
 SETTINGS_FILE = USER_CONFIG_DIR / "app_settings.json"
 ROOT_SETTINGS_FILE = CONFIG_DIR / "app_settings.json"
 LOCATION_CACHE_FILE = USER_CONFIG_DIR / "device_location_cache.json"
+WHATSAPP_CONFIG_FILE = WHATSAPP_CONFIG_DIR / "whatsapp.json"
 
 # Broader subsystem paths under src/packages, .config, .cache, and .logs
 PLUGINS_DIR = PACKAGES_DIR / "plugins"
@@ -144,6 +146,11 @@ BRAIN_DIR = SRC_DIR / "brain"
 COGNITIVE_DIR = BRAIN_DIR / "cognitive"
 COGNITIVE_CONFIG_FILE = COGNITIVE_DIR / "config.json"
 COGNITIVE_DB_PATH = COGNITIVE_DIR / "cognitive.db"
+COGNITIVE_RUNTIME_CONFIG_DIR = DOT_CONFIG_DIR / "cognitive"
+COGNITIVE_KNOBS_FILE = COGNITIVE_RUNTIME_CONFIG_DIR / "knobs.json"
+COGNITIVE_JOURNAL_FILE = AYU_DIR / "cognitive_journal.jsonl"
+MGC_DIR = DOT_CONFIG_DIR / "mgc"
+PHONE_NOTIF_SEEN_FILE = LOGS_DIR / "phone_notif_seen.json"
 COGNITIVE_DAEMON_DIR = COGNITIVE_DIR / "daemon"
 APP_MAP_FILE = COGNITIVE_DAEMON_DIR / "app.map"
 APP_MAP_ALT_FILE = COGNITIVE_DIR / "config" / "app.map"
@@ -416,6 +423,14 @@ def get_user_config_dir(ensure: bool = True) -> Path:
     if ensure:
         USER_CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     return USER_CONFIG_DIR
+
+
+def resolve_whatsapp_config_path(workspace_root: Path | None = None) -> Path:
+    """Return `WHATSAPP_CONFIG_FILE` (or workspace-relative `.config/config/whatsapp/whatsapp.json`)."""
+    if workspace_root is None:
+        return WHATSAPP_CONFIG_FILE
+    rel = WHATSAPP_CONFIG_FILE.relative_to(PROJECT_ROOT)
+    return Path(workspace_root) / rel
 
 
 def get_config_path(*subpaths: str | Path, ensure_parent: bool = False) -> Path:

@@ -32,12 +32,16 @@ _CLARIFY_SCHEMA: dict[str, Any] = {
             },
             "target": {
                 "type": "string",
-                "description": "Optional unresolved path, app, or entity name for DoubtClarifier.",
+                "description": "Optional unresolved path, app, device, contact, tool, symbol, or entity name for DoubtClarifier.",
+            },
+            "confirmed_target": {
+                "type": "string",
+                "description": "Optional confirmed canonical target to permanently save via LearningEngine.resolve_doubt.",
             },
             "entity_type": {
                 "type": "string",
-                "enum": ["PATH", "APP", "GENERAL"],
-                "description": "Target entity type ('PATH', 'APP', or 'GENERAL').",
+                "enum": ["PATH", "APP", "DEVICE", "CONTACT", "TOOL", "SYMBOL", "INTENT", "GENERAL"],
+                "description": "Target entity type ('PATH', 'APP', 'DEVICE', 'CONTACT', 'TOOL', 'SYMBOL', 'INTENT', or 'GENERAL').",
             },
         },
         "required": ["question"],

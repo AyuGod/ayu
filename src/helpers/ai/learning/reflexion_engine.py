@@ -19,7 +19,6 @@ import difflib
 import enum
 import json
 import logging
-import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -32,7 +31,7 @@ logger = logging.getLogger("AYU.Helpers.AI.Learning.Reflexion")
 class DetectionMethod(enum.Enum):
     NEURAL_SEMANTIC = "NEURAL_SEMANTIC"
     CONTEXTUAL_TRIANGULATION = "CONTEXTUAL_TRIANGULATION"
-    REGEX_FALLBACK = "REGEX_FALLBACK"
+    NEURAL_NLI_LOCAL = "NEURAL_NLI_LOCAL"
     NONE = "NONE"
 
 
@@ -54,25 +53,53 @@ class PostMortemSummary:
     alias_recorded: bool
 
 
-# ── Tier 3: Deterministic Semantic Pattern Fallback ───────────────────────────
+# ── Tier 3: Zero-Regex Multilingual Local NLI Classifier ─────────────────────
 
-SEMANTIC_CORRECTIVE_PATTERNS: list[re.Pattern] = [
-    # Category 1: Explicit Error / Mistake / Fault declaration
-    re.compile(r"\b(galti|galat|mistake|wrong|incorrect|false|bug|blunder|fault|error|erroneous)\b", re.IGNORECASE),
+_CORRECTIVE_HYPOTHESES: tuple[str, ...] = (
+    "Something is wrong or mistaken.",
+    "The user is correcting or disagreeing with the previous result.",
+    "The user wants to try again or look somewhere else.",
+    "The user is asking where the assistant is searching or questioning the target.",
+)
+_NON_CORRECTIVE_HYPOTHESIS = "Everything is fine and the user is giving a normal request."
 
-    # Category 2: Intent Divergence / "I meant / I asked for / Not this"
-    re.compile(r"\b(meant|wanted|asked\s+for|meant\s+to\s+say|instead\s+of|rather\s+than)\b", re.IGNORECASE),
-    re.compile(r"\b(chahta\s+tha|bol\s+raha\s+tha|kehna\s+tha|ye\s+nahi|woh\s+nahi|nahi\s+ye|wahan\s+nahi|yahan\s+nahi|nahi\s+milna\s+tha|nahi\s+tha)\b", re.IGNORECASE),
+_CORRECTIVE_PROTOTYPES: tuple[str, ...] = (
+    "That was wrong, you made a mistake, check again.",
+    "I meant the other one, not this.",
+    "Tumne galti ki, ye galat hai, fir se dekho.",
+    "No, that is incorrect, use the other folder.",
+    "Where are you searching? Tell me the full folder name.",
+    "Folder ka full name batao, ye galat folder hai.",
+)
+_NORMAL_PROTOTYPES: tuple[str, ...] = (
+    "Open WhatsApp please.",
+    "Good morning, check my phone.",
+    "List the files in this directory.",
+    "Thank you, that worked great, that is all.",
+    "Tell me a joke or a fun story.",
+    "What is the weather like today?",
+)
+_DELIM_TRANS = str.maketrans("", "", "-_ \t\r\n")
+_E5_MATRICES: tuple[Any, Any, Any] | None = None
 
-    # Category 3: Target / Path / Identity Queries
-    re.compile(r"\b(kahan\s+(dhundh|dekh)|where\s+(are\s+you\s+)?(looking|searching)|which\s+(path|folder|dir|directory)|sahi\s+naam|actual\s+(name|repo|project|folder|dir|path)|real\s+(name|repo|project|folder)|full\s+name)\b", re.IGNORECASE),
 
-    # Category 4: Directive Re-examination / Friction Indicators
-    re.compile(r"\b(fir\s+se|wapas|dobara|re-?check|check\s+again|try\s+again|achhe\s+se\s+check|properly|(me|mein)\s+(dekho|dhoondho|check\s+karo))\b", re.IGNORECASE),
+def _get_reflexion_e5_matrices() -> tuple[Any, Any, Any] | None:
+    global _E5_MATRICES
+    if _E5_MATRICES is not None:
+        return _E5_MATRICES
+    try:
+        from brain.cognitive.memory.embedder import EmbedderSpec, create_embedder
+        from core.config import SEMANTIC_EMBEDDER_DIR
 
-    # Category 5: Failure / Ineffective Action
-    re.compile(r"\b(did\s+not\s+work|not\s+working|failed|nahi\s+mila|mil\s+nahi\s+raha|couldn't\s+find)\b", re.IGNORECASE),
-]
+        if not SEMANTIC_EMBEDDER_DIR.is_dir():
+            return None
+        emb = create_embedder(EmbedderSpec.from_dir(SEMANTIC_EMBEDDER_DIR))
+        c_mat = emb.embed_batch(list(_CORRECTIVE_PROTOTYPES))
+        n_mat = emb.embed_batch(list(_NORMAL_PROTOTYPES))
+        _E5_MATRICES = (emb, c_mat, n_mat)
+        return _E5_MATRICES
+    except Exception:
+        return None
 
 
 # ── Smart Neural Classifier Adapter ───────────────────────────────────────────
@@ -120,22 +147,20 @@ class ReflexionEngine:
         self,
         vault: MistakeVault | None = None,
         smart_classifier: SmartClassifierFn | None = None,
-        custom_patterns: list[re.Pattern] | None = None,
+        custom_hypotheses: list[str] | None = None,
     ):
         self.vault = vault or MistakeVault()
         self.smart_classifier = smart_classifier
         self._target_attempt_history: dict[str, int] = {}
-        self._patterns = list(SEMANTIC_CORRECTIVE_PATTERNS)
-        if custom_patterns:
-            self._patterns.extend(custom_patterns)
+        self._hypotheses: list[str] = list(_CORRECTIVE_HYPOTHESES)
+        if custom_hypotheses:
+            self._hypotheses.extend(h for h in custom_hypotheses if h and h.strip())
 
-    def register_corrective_pattern(self, pattern: re.Pattern | str) -> None:
-        """Dynamically registers new corrective phrase patterns or regexes."""
-        if isinstance(pattern, str):
-            compiled = re.compile(pattern, re.IGNORECASE)
-        else:
-            compiled = pattern
-        self._patterns.append(compiled)
+    def register_corrective_hypothesis(self, hypothesis: str) -> None:
+        """Dynamically registers a natural-language corrective intent hypothesis for NLI."""
+        clean = (hypothesis or "").strip()
+        if clean and clean not in self._hypotheses:
+            self._hypotheses.append(clean)
 
     # ── Autonomous Metacognitive Monitoring ───────────────────────────────────
 
@@ -208,24 +233,57 @@ class ReflexionEngine:
                 extracted_target=clean_text,
             )
 
-        # ── Tier 3: Deterministic Semantic Regex Engine (Fail-Safe Fallback) ───
-        detected_res = None
-        for pattern in self._patterns:
-            match = pattern.search(clean_text)
-            if match:
-                detected_res = FeedbackDetectionResult(
-                    is_corrective=True,
-                    confidence=0.85,
-                    method=DetectionMethod.REGEX_FALLBACK,
-                    reason=f"Matched corrective pattern: '{match.group(0)}'",
+        # ── Tier 3: Multilingual Local ONNX NLI + e5-small Centroids (100+ languages, zero regex) ──
+        detected_res: FeedbackDetectionResult | None = None
+        nli_margin = 0.0
+        p_corr = 0.0
+        e5_margin = 0.0
+
+        try:
+            from brain.cognitive.memory.nli_classifier import get_nli_classifier
+
+            nli = get_nli_classifier()
+            if nli is not None:
+                scores = nli.score_hypotheses(
+                    clean_text,
+                    [*self._hypotheses, _NON_CORRECTIVE_HYPOTHESIS],
                 )
-                break
+                if len(scores) >= 2:
+                    p_corr = max(scores[:-1])
+                    p_ok = scores[-1]
+                    nli_margin = p_corr - p_ok
+        except Exception as nli_err:
+            logger.debug("[Reflexion] Local NLI pass notice: %s", nli_err)
+
+        e5_bundle = _get_reflexion_e5_matrices()
+        if e5_bundle is not None:
+            try:
+                emb, c_mat, n_mat = e5_bundle
+                qv = emb.embed(clean_text)
+                max_c = float((c_mat @ qv).max())
+                max_n = float((n_mat @ qv).max())
+                e5_margin = max_c - max_n
+            except Exception as e5_err:
+                logger.debug("[Reflexion] Local e5 pass notice: %s", e5_err)
+
+        is_corr_signal = (
+            (e5_margin >= 0.015)
+            or (p_corr >= 0.35 and nli_margin >= 0.15 and e5_margin > -0.02)
+        )
+        if is_corr_signal:
+            conf = round(min(0.95, 0.68 + max(nli_margin, 0.0) * 0.4 + max(e5_margin, 0.0) * 2.0), 3)
+            detected_res = FeedbackDetectionResult(
+                is_corrective=True,
+                confidence=conf,
+                method=DetectionMethod.NEURAL_NLI_LOCAL,
+                reason=f"Multilingual neural corrective signal (nli_p={p_corr:.2f}, e5_margin={e5_margin:+.3f}).",
+            )
 
         if not detected_res:
             detected_res = FeedbackDetectionResult(
                 is_corrective=False,
                 confidence=0.90,
-                method=DetectionMethod.REGEX_FALLBACK,
+                method=DetectionMethod.NEURAL_NLI_LOCAL,
                 reason="No corrective indicators detected in utterance.",
             )
 
@@ -234,7 +292,9 @@ class ReflexionEngine:
         if detected_res.is_corrective and last_alias:
             logger.info(
                 "[Reflexion:RevocationLoop] Corrective feedback detected ('%s') following application of alias '%s' -> '%s'. Auto-revoking poisoned alias.",
-                clean_text, last_alias.raw_alias, last_alias.canonical_value
+                clean_text,
+                last_alias.raw_alias,
+                last_alias.canonical_value,
             )
             self.vault.penalize_alias(
                 alias_id=last_alias.alias_id,
@@ -274,8 +334,8 @@ class ReflexionEngine:
         if f.lower() == a.lower():
             return f"Casing mismatch between '{f}' and '{a}'."
 
-        f_norm = re.sub(r"[-_\s]+", "", f.lower())
-        a_norm = re.sub(r"[-_\s]+", "", a.lower())
+        f_norm = f.lower().translate(_DELIM_TRANS)
+        a_norm = a.lower().translate(_DELIM_TRANS)
         if f_norm == a_norm:
             return f"Delimiter/separator mismatch between '{f}' and '{a}'."
 
@@ -324,7 +384,9 @@ class ReflexionEngine:
 
         logger.info(
             "[Reflexion] Completed RCA: Faulty='%s', Actual='%s', RootCause='%s'",
-            faulty_target, actual_target, root_cause
+            faulty_target,
+            actual_target,
+            root_cause,
         )
 
         return PostMortemSummary(
@@ -335,3 +397,10 @@ class ReflexionEngine:
             alias_recorded=True,
         )
 
+
+__all__ = [
+    "DetectionMethod",
+    "FeedbackDetectionResult",
+    "PostMortemSummary",
+    "ReflexionEngine",
+]

@@ -1,7 +1,7 @@
 """
 src/helpers/ai/learning/db.py
 ═══════════════════════════════════════════════════════════════════════════════
-Dedicated SQLite Connection Manager & Migration Engine for Learning Subsystem.
+Dedicated SQLite Connection Manager & Migration Engine for Learning & Doubts.
 Database file: src/helpers/ai/learning/.db/learning.db
 
 Ensures:
@@ -20,7 +20,17 @@ import threading
 from collections.abc import Generator
 from pathlib import Path
 
-from core.config import LEARNING_DB_PATH
+try:
+    from core.config import LEARNING_DB_PATH
+except ImportError:
+    LEARNING_DB_PATH = (
+        Path(__file__).resolve().parents[3]
+        / "helpers"
+        / "ai"
+        / "learning"
+        / ".db"
+        / "learning.db"
+    )
 
 logger = logging.getLogger("AYU.Helpers.AI.Learning.DB")
 
@@ -48,15 +58,24 @@ class LearningDBManager:
         """Retrieves or creates a thread-local SQLite connection with resilient WAL mode."""
         conn = getattr(self._local, "conn", None)
         if conn is None:
-            from core.sqlite_safe import open_resilient_sqlite
+            try:
+                from core.sqlite_safe import open_resilient_sqlite
 
-            conn = open_resilient_sqlite(
-                self.db_path,
-                timeout=30.0,
-                check_same_thread=False,
-                row_factory=sqlite3.Row,
-                label="ai_learning.db",
-            )
+                conn = open_resilient_sqlite(
+                    self.db_path,
+                    timeout=30.0,
+                    check_same_thread=False,
+                    row_factory=sqlite3.Row,
+                    label="ai_learning.db",
+                )
+            except ImportError:
+                conn = sqlite3.connect(
+                    str(self.db_path),
+                    timeout=30.0,
+                    check_same_thread=False,
+                )
+                conn.row_factory = sqlite3.Row
+                conn.execute("PRAGMA journal_mode = WAL;")
             conn.execute("PRAGMA foreign_keys = ON;")
             conn.execute("PRAGMA busy_timeout = 30000;")
             self._local.conn = conn
@@ -110,7 +129,7 @@ class LearningDBManager:
                         UNIQUE(raw_alias, entity_id)
                     );
 
-                    CREATE INDEX IF NOT EXISTS idx_aliases_raw 
+                    CREATE INDEX IF NOT EXISTS idx_aliases_raw
                     ON entity_aliases(raw_alias COLLATE NOCASE);
 
                     -- Failure & Post-Mortem Incident Log
@@ -126,7 +145,7 @@ class LearningDBManager:
                         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                     );
 
-                    CREATE INDEX IF NOT EXISTS idx_failures_target 
+                    CREATE INDEX IF NOT EXISTS idx_failures_target
                     ON learning_failures(faulty_target);
 
                     -- Dynamic Preventive Guard Rules
@@ -139,13 +158,16 @@ class LearningDBManager:
                         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
                     );
 
-                    CREATE INDEX IF NOT EXISTS idx_rules_type 
+                    CREATE INDEX IF NOT EXISTS idx_rules_type
                     ON learning_rules(rule_type, active);
                 """)
 
                 # Automatic dynamic column migration for existing databases
                 try:
-                    columns = {row["name"] for row in conn.execute("PRAGMA table_info(entity_aliases)").fetchall()}
+                    columns = {
+                        row["name"]
+                        for row in conn.execute("PRAGMA table_info(entity_aliases)").fetchall()
+                    }
                     if "trust_tier" not in columns:
                         conn.execute("ALTER TABLE entity_aliases ADD COLUMN trust_tier TEXT DEFAULT 'PROVISIONAL'")
                     if "success_count" not in columns:
@@ -158,3 +180,8 @@ class LearningDBManager:
                     logger.debug("[LearningDB] Migration verification note: %s", mig_err)
         logger.info("[LearningDB] Initialized dedicated learning database at: %s", self.db_path)
 
+
+__all__ = [
+    "LEARNING_DB_PATH",
+    "LearningDBManager",
+]

@@ -1,11 +1,9 @@
 """
 src/helpers/ai/learning/__init__.py
 ═══════════════════════════════════════════════════════════════════════════════
-A.Y.U. Unified Experiential Learning Subsystem.
-Located in src/helpers/ai/learning/.
-
-Co-located with interceptor, locator, and micro_reflection to form the
-complete AI execution, observation, and self-correcting toolchain.
+A.Y.U. Experiential Mistake Learning & Immunity Subsystem.
+Owns `learning.db`, `MistakeVault`, and `ReflexionEngine` — catches AI mistakes
+(automatically or via user correction) and prevents repeating them.
 ═══════════════════════════════════════════════════════════════════════════════
 """
 
@@ -13,23 +11,9 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any
 
 from helpers.ai.learning.db import LEARNING_DB_PATH, LearningDBManager
-from helpers.ai.learning.doubt_clarifier import (
-    ClarificationPrompt,
-    DoubtClarifier,
-    EntityVocab,
-    LocalePack,
-    LocaleRegistry,
-)
-from helpers.ai.learning.grounding_resolver import (
-    GroundingDecision,
-    GroundingResolver,
-    GroundingResult,
-    compute_similarity,
-    normalize_slug,
-)
 from helpers.ai.learning.mistake_vault import (
     FailureIncident,
     MistakeVault,
@@ -46,7 +30,7 @@ logger = logging.getLogger("AYU.Helpers.AI.Learning")
 
 
 class LearningEngine:
-    """Unified Facade for the A.Y.U. Learning & Mistake Immunity Subsystem."""
+    """Unified Facade for A.Y.U. Mistake Learning & Immunity."""
 
     _instance: LearningEngine | None = None
     _lock = threading.RLock()
@@ -54,10 +38,8 @@ class LearningEngine:
     def __init__(self, db_manager: LearningDBManager | None = None):
         self.db = db_manager or LearningDBManager.get_instance()
         self.vault = MistakeVault(self.db)
-        self.grounding = GroundingResolver(self.vault)
-        self.clarifier = DoubtClarifier(self.vault)
         self.reflexion = ReflexionEngine(self.vault)
-        logger.info("[LearningEngine] Initialized unified learning engine under helpers.ai.learning.")
+        logger.info("[LearningEngine] Initialized experiential mistake-learning engine.")
 
     @classmethod
     def get_instance(cls, db_manager: LearningDBManager | None = None) -> LearningEngine:
@@ -66,46 +48,15 @@ class LearningEngine:
                 cls._instance = cls(db_manager)
             return cls._instance
 
-    # ── High-Level Public API ─────────────────────────────────────────────────
-
-    def ground_target(
-        self,
-        raw_target: str,
-        entity_type: str | None = None,
-    ) -> GroundingResult:
-        """Grounds an unverified target before tool execution."""
-        return self.grounding.resolve(raw_target, entity_type=entity_type)
-
-    def clarify_doubt(
-        self,
-        grounding_result: GroundingResult,
-        language: str = "hi-en",
-    ) -> ClarificationPrompt:
-        """Generates spoken clarification text when grounding_result.decision == DOUBT."""
-        return self.clarifier.generate_prompt(grounding_result, language=language)
-
-    def resolve_doubt(
-        self,
-        raw_alias: str,
-        confirmed_target: str,
-        entity_type: str = "DIRECTORY",
-    ) -> str:
-        """Saves user's spoken confirmation permanently into learning.db."""
-        return self.clarifier.resolve_with_user_answer(
-            raw_alias=raw_alias,
-            confirmed_target=confirmed_target,
-            entity_type=entity_type,
-        )
-
     def learn_from_mistake(
         self,
         faulty_target: str,
         actual_target: str,
         entity_type: str = "DIRECTORY",
-        trigger_intent: str = "manual_correction",
+        trigger_intent: str = "tool_failure",
         user_feedback: str = "",
     ) -> PostMortemSummary:
-        """Runs post-mortem RCA and immunizes the agent against repeating the mistake."""
+        """Executes post-mortem RCA and permanently vaccinates the mistake."""
         return self.reflexion.process_correction(
             faulty_target=faulty_target,
             actual_target=actual_target,
@@ -114,34 +65,50 @@ class LearningEngine:
             user_feedback=user_feedback,
         )
 
-    def lookup_immunity(
-        self,
-        raw_alias: str,
-        entity_type: str | None = None,
-    ) -> ResolvedEntity | None:
-        """Checks if a target has a vaccinated alias in learning.db."""
+    def lookup_immunity(self, raw_alias: str, entity_type: str | None = None) -> ResolvedEntity | None:
+        """Instant sub-millisecond check against learned mistake aliases."""
         return self.vault.lookup_alias(raw_alias, entity_type=entity_type)
+
+    def detect_user_correction(
+        self,
+        utterance: str,
+        prior_action_failed: bool = False,
+        context: dict[str, Any] | None = None,
+    ) -> FeedbackDetectionResult:
+        """Evaluates if user utterance indicates the AI made a mistake."""
+        return self.reflexion.detect_feedback(
+            text=utterance,
+            prior_action_failed=prior_action_failed,
+            context=context,
+        )
+
+    def post_mortem_and_learn(
+        self,
+        faulty_target: str,
+        actual_target: str,
+        entity_type: str = "DIRECTORY",
+        trigger_intent: str = "auto_reflection",
+        user_feedback: str = "",
+    ) -> PostMortemSummary:
+        """Alias for learn_from_mistake()."""
+        return self.learn_from_mistake(
+            faulty_target=faulty_target,
+            actual_target=actual_target,
+            entity_type=entity_type,
+            trigger_intent=trigger_intent,
+            user_feedback=user_feedback,
+        )
 
 
 __all__ = [
-    "LearningEngine",
-    "GroundingDecision",
-    "GroundingResult",
-    "ClarificationPrompt",
-    "PostMortemSummary",
-    "ResolvedEntity",
+    "DetectionMethod",
     "FailureIncident",
     "FeedbackDetectionResult",
-    "DetectionMethod",
-    "MistakeVault",
-    "GroundingResolver",
-    "DoubtClarifier",
-    "ReflexionEngine",
+    "LEARNING_DB_PATH",
     "LearningDBManager",
-    "LocalePack",
-    "LocaleRegistry",
-    "EntityVocab",
-    "compute_similarity",
-    "normalize_slug",
+    "LearningEngine",
+    "MistakeVault",
+    "PostMortemSummary",
+    "ReflexionEngine",
+    "ResolvedEntity",
 ]
-

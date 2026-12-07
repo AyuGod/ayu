@@ -244,6 +244,7 @@ async def execute_spawn_dev_agent(
     async def _background_agent_runner(task_goal: str, turns: int) -> None:
         try:
             from helpers.agent import DevAgent
+            from tools.registry.task_progress import emit_task_event  # pyrefly: ignore[missing-import]
 
             def _confirm_bridge(title: str, desc: str) -> bool:
                 if ui and hasattr(ui, "show_confirm"):
@@ -252,27 +253,54 @@ async def execute_spawn_dev_agent(
                     return False
                 return False
 
+            def _on_dev_step(step: dict[str, Any]) -> None:
+                turn = step.get("turn", 0)
+                tool = step.get("tool", "step")
+                emit_task_event(
+                    ctx,
+                    phase="progress",
+                    task_name="spawn_dev_agent",
+                    message=f"[DEV_AGENT_PROGRESS] Turn {turn}: running '{tool}' for '{task_goal[:50]}'.",
+                    speak=True,
+                    debounce_s=12.0,
+                )
+
             agent = DevAgent(
                 workspace_root=workspace_root,
                 max_turns=turns,
                 confirm_callback=_confirm_bridge,
             )
-            agent_res = await agent.run(task_goal)
-            tag = "[DEV_AGENT_DONE]" if agent_res.get("success") else "[DEV_AGENT_FAILED]"
+            agent_res = await agent.run(task_goal, on_step_callback=_on_dev_step)
+            succeeded = bool(agent_res.get("success"))
+            tag = "[DEV_AGENT_DONE]" if succeeded else "[DEV_AGENT_FAILED]"
             summary = agent_res.get("summary", "Task completed.")
             notification = f"{tag} Goal: '{task_goal[:80]}'. Outcome: {summary}"
             logger.info("[System:DevAgent] Finished -> %s", notification)
 
-            if session_engine and hasattr(session_engine, "queue_speech_turn"):
-                session_engine.queue_speech_turn(notification)
-            elif "on_dev_agent_complete" in ctx and callable(ctx["on_dev_agent_complete"]):
+            emit_task_event(
+                ctx,
+                phase="completed" if succeeded else "failed",
+                task_name="spawn_dev_agent",
+                message=notification,
+                speak=True,
+                priority="high",
+            )
+            if "on_dev_agent_complete" in ctx and callable(ctx["on_dev_agent_complete"]):
                 ctx["on_dev_agent_complete"](notification)
         except Exception as dev_err:
+            from tools.registry.task_progress import emit_task_event  # pyrefly: ignore[missing-import]
+
             logger.error("[System:DevAgent] Background task failed: %s", dev_err)
             err_notification = f"[DEV_AGENT_FAILED] Agent error on '{task_goal[:60]}': {dev_err}"
-            if session_engine and hasattr(session_engine, "queue_speech_turn"):
-                session_engine.queue_speech_turn(err_notification)
-            elif "on_dev_agent_complete" in ctx and callable(ctx["on_dev_agent_complete"]):
+            emit_task_event(
+                ctx,
+                phase="failed",
+                task_name="spawn_dev_agent",
+                message=err_notification,
+                speak=True,
+                priority="high",
+            )
+            if "on_dev_agent_complete" in ctx and callable(ctx["on_dev_agent_complete"]):
                 ctx["on_dev_agent_complete"](err_notification)
 
     runner_task = asyncio.create_task(_background_agent_runner(goal, max_turns))
@@ -282,12 +310,99 @@ async def execute_spawn_dev_agent(
     return {"status": "started", "message": msg, "success": True, "output": msg}
 
 
+_CROSS_PLATFORM_APPS: frozenset[str] = frozenset({
+    "whatsapp",
+    "whatsapp business",
+    "instagram",
+    "telegram",
+    "youtube",
+    "chrome",
+    "gmail",
+    "maps",
+    "spotify",
+    "settings",
+    "camera",
+    "discord",
+})
+
+
+def _is_phone_adb_online(context: dict[str, Any] | None = None) -> bool:
+    try:
+        from brain.cognitive.sensory.adb_phone_daemon import AdbPhoneDaemon
+
+        daemon = AdbPhoneDaemon.get_active_instance()
+        if daemon is not None and daemon.active_serial:
+            return True
+    except Exception:
+        pass
+    try:
+        from tools.registry.toolroute import _has_online_local_adb
+
+        online, _ = _has_online_local_adb(context)
+        return bool(online)
+    except Exception:
+        return False
+
+
 async def execute_open_app(
     args: dict[str, Any],
     context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Launches an application on PC (`actions.system.open_app`) or connected Android phone (`phone_adb`)."""
-    target = str(args.get("target") or "pc").strip().lower()
+    raw_target = str(args.get("target") or "").strip().lower()
+    app_name = str(args.get("app_name") or args.get("app") or "").strip()
+
+    if (not raw_target or raw_target == "auto") and app_name:
+        on_pc = True
+        try:
+            from actions.system.open_app import is_app_installed_windows
+            on_pc = is_app_installed_windows(app_name)
+        except Exception as pc_exc:
+            logger.warning("[System:open_app] Windows install check failed: %s", pc_exc)
+        on_phone = _is_phone_adb_online(context)
+        logger.info(
+            "[System:open_app] Resolving '%s': raw_target=%r, on_pc=%s, on_phone=%s",
+            app_name,
+            raw_target or "auto",
+            on_pc,
+            on_phone,
+        )
+
+        if app_name.lower() in _CROSS_PLATFORM_APPS:
+            if on_pc and on_phone:
+                question = f"Do you want me to open {app_name} on your PC or on your phone?"
+                try:
+                    from brain.cognitive.doubts import DoubtEngine, detect_locale  # pyrefly: ignore[missing-module-attribute]
+
+                    ctx = context if isinstance(context, dict) else {}
+                    utt = str(ctx.get("user_utterance") or "")
+                    lang = detect_locale(utt) if utt else "en"
+                    DoubtEngine.get_instance().clarify_any(
+                        raw_target=app_name,
+                        entity_type="DEVICE",
+                        candidates=["PC", "Phone (ADB)"],
+                        language=lang,
+                    )
+                except Exception as doubt_exc:
+                    logger.warning("[System:open_app] DoubtEngine note: %s", doubt_exc)
+                return {
+                    "success": False,
+                    "needs_clarification": True,
+                    "spoken_question": question,
+                    "candidates": ["PC", "Phone (ADB)"],
+                    "output": question,
+                }
+            elif on_phone and not on_pc:
+                raw_target = "phone"
+            elif not on_pc and not on_phone:
+                return {
+                    "status": "error",
+                    "success": False,
+                    "app_not_installed": True,
+                    "output": f"'{app_name}' is not installed on this PC and no phone (ADB) is connected.",
+                }
+
+    target = raw_target or "pc"
     if target in ("phone", "mobile", "android"):
         try:
             from tools.builtins.phone_adb_tool import execute_phone_adb
@@ -317,20 +432,26 @@ async def execute_open_app(
                 {"action": "open_app", "arg": pkg, "confirmed": True},
                 context=context,
             )
-            return {
+            out_phone: dict[str, Any] = {
                 "status": "success" if res.get("success") else "error",
                 "output": res.get("output") or res.get("error", ""),
                 "success": bool(res.get("success")),
             }
+            if not out_phone["success"]:
+                out_phone["error"] = res.get("error") or res.get("output") or "Phone ADB open_app failed."
+            return out_phone
         except Exception as exc:
             logger.error("[System:open_app:phone] Execution failed: %s", exc)
             return {"status": "error", "error": str(exc), "output": f"Error opening phone app: {exc}", "success": False}
 
     try:
-        from actions.system.open_app import open_app
+        from actions.system.open_app import is_app_installed_windows, open_app
         res = open_app(parameters=args)
         success = not res.lower().startswith("could not") and not res.lower().startswith("failed")
-        return {"status": "success" if success else "warning", "output": res, "success": success}
+        out: dict[str, Any] = {"status": "success" if success else "warning", "output": res, "success": success}
+        if not success and app_name and not is_app_installed_windows(app_name):
+            out["app_not_installed"] = True
+        return out
     except Exception as exc:
         logger.error("[System:open_app] Execution failed: %s", exc)
         return {"status": "error", "error": str(exc), "output": f"Error opening application: {exc}", "success": False}

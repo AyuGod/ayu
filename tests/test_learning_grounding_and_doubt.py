@@ -20,8 +20,8 @@ from pathlib import Path
 import pytest
 
 from helpers.ai.learning.db import LearningDBManager
-from helpers.ai.learning.doubt_clarifier import DoubtClarifier
-from helpers.ai.learning.grounding_resolver import (
+from brain.cognitive.doubts.doubt_clarifier import DoubtClarifier
+from brain.cognitive.doubts.grounding_resolver import (
     GroundingDecision,
     GroundingResolver,
     PathGroundingProvider,
@@ -132,7 +132,7 @@ class TestLearningSubsystem:
         vault = temp_learning_env["vault"]
         clarifier = DoubtClarifier(vault=vault)
 
-        from helpers.ai.learning.grounding_resolver import GroundingResult
+        from brain.cognitive.doubts.grounding_resolver import GroundingResult
 
         # Ambiguous result
         ambiguous_res = GroundingResult(
@@ -147,10 +147,10 @@ class TestLearningSubsystem:
             ],
         )
 
-        # Hinglish prompt
-        prompt_hinglish = clarifier.generate_prompt(ambiguous_res, language="hi-en")
-        assert "Brahma-Ai-Evo" in prompt_hinglish.spoken_text
-        assert "options mile hain" in prompt_hinglish.spoken_text
+        # Dynamic language directive (non-English without static pack)
+        prompt_hi = clarifier.generate_prompt(ambiguous_res, language="hi")
+        assert "Brahma-Ai-Evo" in prompt_hi.spoken_text
+        assert prompt_hi.language == "hi"
 
         # English prompt
         prompt_en = clarifier.generate_prompt(ambiguous_res, language="en")
@@ -241,7 +241,7 @@ class TestLearningSubsystem:
         vault = temp_learning_env["vault"]
         clarifier = DoubtClarifier(vault=vault)
 
-        from helpers.ai.learning.grounding_resolver import GroundingResult
+        from brain.cognitive.doubts.grounding_resolver import GroundingResult
 
         # Novel container type
         novel_res = GroundingResult(
@@ -273,17 +273,16 @@ class TestLearningSubsystem:
                 ("Akash Sharma", 0.65),
             ],
         )
-        prompt_contact = clarifier.generate_prompt(contact_res, language="hinglish")
-        assert "kisko" in prompt_contact.spoken_text
+        prompt_contact = clarifier.generate_prompt(contact_res, language="en")
         assert "Aakash Verma" in prompt_contact.spoken_text
 
     def test_multilingual_locales_spanish_french_german(self, temp_learning_env):
-        """Verifies true internationalization (Spanish, French, German) and custom locale registration."""
+        """Verifies dynamic multilingual directives (es, fr, de) and custom LocalePack registration."""
         vault = temp_learning_env["vault"]
         clarifier = DoubtClarifier(vault=vault)
 
-        from helpers.ai.learning.grounding_resolver import GroundingResult
-        from helpers.ai.learning.doubt_clarifier import LocalePack, EntityVocab
+        from brain.cognitive.doubts.grounding_resolver import GroundingResult
+        from brain.cognitive.doubts.doubt_clarifier import LocalePack, EntityVocab
 
         res = GroundingResult(
             decision=GroundingDecision.DOUBT,
@@ -297,18 +296,11 @@ class TestLearningSubsystem:
             ],
         )
 
-        # 1. Spanish
-        prompt_es = clarifier.generate_prompt(res, language="es")
-        assert "carpetas" in prompt_es.spoken_text
-        assert "Brahma-Ai-Evo" in prompt_es.spoken_text
-
-        # 2. French
-        prompt_fr = clarifier.generate_prompt(res, language="fr")
-        assert "dossiers" in prompt_fr.spoken_text
-
-        # 3. German
-        prompt_de = clarifier.generate_prompt(res, language="de")
-        assert "Ordner" in prompt_de.spoken_text
+        # 1. Spanish / French / German dynamic directives (zero hardcoded packs)
+        for lang_code in ("es", "fr", "de"):
+            p = clarifier.generate_prompt(res, language=lang_code)
+            assert p.language == lang_code
+            assert "Brahma-Ai-Evo" in p.spoken_text
 
         # 4. Custom Dynamic Locale Registration (e.g. Japanese)
         custom_ja = LocalePack(

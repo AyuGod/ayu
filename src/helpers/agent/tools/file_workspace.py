@@ -405,7 +405,25 @@ def execute_clarify(
     question = str(args.get("question") or "").strip()
     options = [str(o) for o in (args.get("options") or []) if str(o).strip()]
     target = str(args.get("target") or "").strip()
+    confirmed_target = str(args.get("confirmed_target") or "").strip()
     entity_type = str(args.get("entity_type") or "GENERAL").upper().strip()
+
+    if target and confirmed_target:
+        try:
+            from brain.cognitive.doubts import DoubtEngine
+
+            eng = DoubtEngine.get_instance()
+            eng.resolve_doubt(target, confirmed_target, entity_type=entity_type)
+            return {
+                "success": True,
+                "resolved": True,
+                "target": target,
+                "confirmed_target": confirmed_target,
+                "entity_type": entity_type,
+                "output": f"Learned clarification: '{target}' -> '{confirmed_target}'.",
+            }
+        except Exception:
+            pass
 
     if not question and not target:
         return {
@@ -416,17 +434,24 @@ def execute_clarify(
 
     if target and not question:
         try:
-            from helpers.ai.learning import GroundingDecision, LearningEngine
-            eng = LearningEngine.get_instance()
+            from brain.cognitive.doubts import DoubtEngine, GroundingDecision
+
+            eng = DoubtEngine.get_instance()
             res = eng.ground_target(target, entity_type=entity_type)
             if res.decision == GroundingDecision.DOUBT:
                 prompt = eng.clarify_doubt(res)
-                question = prompt.spoken_text
-                if not options:
-                    options = [
-                        str(c[0] if isinstance(c, tuple) else c)
-                        for c in (prompt.candidates or [])
-                    ]
+            else:
+                prompt = eng.clarify_any(
+                    target,
+                    entity_type=entity_type,
+                    candidates=options,
+                )
+            question = prompt.spoken_text
+            if not options:
+                options = [
+                    str(c[0] if isinstance(c, tuple) else c)
+                    for c in (prompt.candidates or [])
+                ]
         except Exception:
             question = f"Please confirm what you mean by '{target}'."
 

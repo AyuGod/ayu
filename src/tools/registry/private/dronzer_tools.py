@@ -69,9 +69,10 @@ DRONZER_TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
         "name": "dronzer_get_devices",
         "description": (
-            "Lists all connected and registered Android mobile devices. "
-            "Returns device IDs, hardware models, manufacturers, battery percentage, charging state, "
-            "Android OS versions, IP addresses, and online/offline status."
+            "Lists remote DRONZER C2 fleet Android devices ONLY. Do NOT use this to check "
+            "the user's personal phone—use phone_adb(action='status') instead. "
+            "Returns fleet device IDs, hardware models, manufacturers, battery percentage, "
+            "charging state, Android OS versions, IP addresses, and online/offline status."
         ),
         "parameters": {
             "type": "object",

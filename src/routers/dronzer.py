@@ -12,7 +12,10 @@ Acts as the single communication authority between AYU and the DRONZER C2 subsys
 from __future__ import annotations
 
 import base64
+import hashlib
+import json
 import logging
+import os
 import sqlite3
 import threading
 from datetime import UTC, datetime
@@ -20,6 +23,9 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from core.config import (
     DRONZER_API_KEY,
@@ -37,6 +43,78 @@ from core.config import (
 logger = logging.getLogger("AYU.Routers.Dronzer")
 
 DESTRUCTIVE_COMMANDS = {"reset", "confirm_reset"}
+AI_DEVICE_ID = os.environ.get("DRONZER_AI_DEVICE_ID", "AYU_AI")
+AI_KEY_FILE = Path(__file__).resolve().parents[2] / ".config" / "config" / "dronzer" / "dronzer_ai_key.json"
+
+
+class AIE2eeCrypto:
+    """ECDH (SECP256R1) + AES-256-GCM helper matching Final_DRONZER's E2eeCrypto.kt."""
+
+    PREFIX = "ENCv2:"
+
+    def __init__(self, key_file: Path = AI_KEY_FILE):
+        self.key_file = Path(key_file)
+        self._private_key: ec.EllipticCurvePrivateKey | None = None
+        self.public_key_b64: str = ""
+        self._shared_keys: dict[str, bytes] = {}
+        self._load_or_create()
+
+    def _load_or_create(self) -> None:
+        if self.key_file.exists():
+            try:
+                data = json.loads(self.key_file.read_text(encoding="utf-8"))
+                priv_der = base64.b64decode(data["private_key"])
+                loaded = serialization.load_der_private_key(priv_der, password=None)
+                if isinstance(loaded, ec.EllipticCurvePrivateKey):
+                    self._private_key = loaded
+                    self.public_key_b64 = data["public_key"]
+                    return
+            except Exception:
+                pass
+        self._private_key = ec.generate_private_key(ec.SECP256R1())
+        priv_der = self._private_key.private_bytes(
+            serialization.Encoding.DER,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+        pub_der = self._private_key.public_key().public_bytes(
+            serialization.Encoding.DER,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+        self.public_key_b64 = base64.b64encode(pub_der).decode("ascii")
+        self.key_file.parent.mkdir(parents=True, exist_ok=True)
+        self.key_file.write_text(
+            json.dumps({
+                "private_key": base64.b64encode(priv_der).decode("ascii"),
+                "public_key": self.public_key_b64,
+            }),
+            encoding="utf-8",
+        )
+
+    def _derive_shared_key(self, peer_pub_b64: str) -> bytes:
+        if peer_pub_b64 not in self._shared_keys:
+            assert self._private_key is not None
+            peer_der = base64.b64decode(peer_pub_b64)
+            peer_pub = serialization.load_der_public_key(peer_der)
+            if not isinstance(peer_pub, ec.EllipticCurvePublicKey):
+                raise ValueError("Invalid EC public key")
+            raw_secret = self._private_key.exchange(ec.ECDH(), peer_pub)
+            self._shared_keys[peer_pub_b64] = hashlib.sha256(raw_secret).digest()
+        return self._shared_keys[peer_pub_b64]
+
+    def decrypt(self, payload: str, peer_pub_b64: str | None) -> str:
+        if not isinstance(payload, str) or not payload.startswith(self.PREFIX):
+            return payload
+        if not peer_pub_b64:
+            return "[Encrypted: peer public key unavailable]"
+        try:
+            iv_b64, ct_b64 = payload[len(self.PREFIX):].split(":", 1)
+            iv = base64.b64decode(iv_b64)
+            ct = base64.b64decode(ct_b64)
+            aes = AESGCM(self._derive_shared_key(peer_pub_b64))
+            return aes.decrypt(iv, ct, None).decode("utf-8")
+        except Exception:
+            return "[Decryption failed: key mismatch]"
 
 
 class DronzerRouter:
@@ -57,6 +135,9 @@ class DronzerRouter:
         self.db_path = Path(db_path)
         self.loot_dir = Path(loot_dir)
         self._http_client: httpx.AsyncClient | None = None
+        self._e2ee = AIE2eeCrypto()
+        self._peer_public_keys: dict[str, str] = {}
+        self._ai_registered = False
 
     @classmethod
     def get_instance(cls) -> DronzerRouter:
@@ -116,6 +197,28 @@ class DronzerRouter:
 
     # ── Fleet & Device Management ─────────────────────────────────────────────
 
+    async def _ensure_ai_registered(self, client: httpx.AsyncClient) -> None:
+        if self._ai_registered or not self.api_key:
+            return
+        try:
+            resp = await client.post(
+                "/api/devices/register",
+                json={
+                    "device_id": AI_DEVICE_ID,
+                    "public_key": self._e2ee.public_key_b64,
+                    "model": "AI Controller",
+                },
+            )
+            if resp.status_code == 200:
+                self._ai_registered = True
+        except Exception as exc:
+            logger.debug("[DronzerRouter] AI virtual device registration skipped: %s", exc)
+
+    async def _get_peer_pub(self, device_id: str) -> str | None:
+        if device_id not in self._peer_public_keys:
+            await self.get_devices()
+        return self._peer_public_keys.get(device_id)
+
     async def get_devices(self, online_only: bool = False) -> dict[str, Any]:
         """
         Retrieves active devices from remote Dronzer server via Cloudflare Tunnel.
@@ -124,9 +227,13 @@ class DronzerRouter:
         # 1. Primary: Remote API call over HTTPS
         try:
             client = await self._get_client()
+            await self._ensure_ai_registered(client)
             resp = await client.get("/api/devices")
             if resp.status_code == 200:
                 data = resp.json()
+                for d in data.get("devices", []):
+                    if d.get("device_id") and d.get("public_key"):
+                        self._peer_public_keys[d["device_id"]] = d["public_key"]
                 if online_only:
                     active_ids = set(data.get("active_ids", []))
                     data["devices"] = [
@@ -301,7 +408,12 @@ class DronzerRouter:
             client = await self._get_client()
             resp = await client.get(f"/api/devices/{device_id}/logs", params={"limit": limit})
             if resp.status_code == 200:
-                return resp.json().get("logs", [])
+                logs = resp.json().get("logs", [])
+                peer_pub = await self._get_peer_pub(device_id)
+                for item in logs:
+                    if isinstance(item.get("output_text"), str):
+                        item["output_text"] = self._e2ee.decrypt(item["output_text"], peer_pub)
+                return logs
         except Exception as exc:
             logger.debug("[DronzerRouter] Remote get_device_logs failed (%s), checking local SQLite.", exc)
 
@@ -332,7 +444,12 @@ class DronzerRouter:
             client = await self._get_client()
             resp = await client.get(f"/api/devices/{device_id}/output/latest")
             if resp.status_code == 200:
-                return resp.json().get("latest_outputs", {})
+                latest = resp.json().get("latest_outputs", {})
+                peer_pub = await self._get_peer_pub(device_id)
+                for item in latest.values():
+                    if isinstance(item, dict) and isinstance(item.get("output_text"), str):
+                        item["output_text"] = self._e2ee.decrypt(item["output_text"], peer_pub)
+                return latest
         except Exception as exc:
             logger.debug("[DronzerRouter] Remote get_device_latest_outputs failed (%s), checking local SQLite.", exc)
 
@@ -460,7 +577,8 @@ class DronzerRouter:
             client = await self._get_client()
             resp = await client.get(f"/loot/{device_id}/{clean_rel}")
             if resp.status_code == 200:
-                content = resp.text
+                peer_pub = await self._get_peer_pub(device_id)
+                content = self._e2ee.decrypt(resp.text, peer_pub)
                 return {
                     "success": True,
                     "device_id": device_id,

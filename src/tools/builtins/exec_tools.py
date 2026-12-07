@@ -34,23 +34,39 @@ async def _handle_bash_run_script(args: dict[str, Any], context: dict[str, Any] 
     cwd = args.get("cwd")
     if bool(args.get("background", False)):
         from tools.registry.bg_process_registry import get_bg_process_registry
+        from tools.registry.task_progress import emit_task_event  # pyrefly: ignore[missing-import]
 
         def _default_event_cb(evt: dict[str, Any]) -> None:
             user_cb = ctx.get("on_process_event")
             if callable(user_cb):
                 user_cb(evt)
                 return
-            sess_eng = ctx.get("session_engine")
-            if sess_eng and hasattr(sess_eng, "queue_speech_turn"):
-                if evt.get("type") == "watch_match":
-                    sess_eng.queue_speech_turn(
-                        f"[BG_WATCH {evt.get('session_id')}] Match on `{evt.get('command')}`: {evt.get('line')}"
-                    )
-                elif evt.get("type") == "process_completed":
-                    sess_eng.queue_speech_turn(
-                        f"[BG_DONE {evt.get('session_id')}] Process exited (code={evt.get('exit_code')}): {evt.get('command')}"
-                    )
+            etype = evt.get("type")
+            if etype == "watch_match":
+                emit_task_event(
+                    ctx,
+                    phase="progress",
+                    task_name=f"bg:{evt.get('session_id')}",
+                    message=f"[BG_WATCH {evt.get('session_id')}] Match on `{evt.get('command')}`: {evt.get('line')}",
+                    speak=True,
+                )
+            elif etype == "process_completed":
+                code = evt.get("exit_code")
+                phase = "completed" if code == 0 else "failed"
+                emit_task_event(
+                    ctx,
+                    phase=phase,
+                    task_name=f"bg:{evt.get('session_id')}",
+                    message=f"[BG_DONE {evt.get('session_id')}] Process exited (code={code}): {evt.get('command')}",
+                    speak=True,
+                    priority="high",
+                )
 
+        notify = (
+            bool(args["notify_on_complete"])
+            if "notify_on_complete" in args
+            else (ctx.get("tool_scope") == "voice")
+        )
         return await asyncio.to_thread(
             get_bg_process_registry().spawn,
             str(cmd),
@@ -58,7 +74,7 @@ async def _handle_bash_run_script(args: dict[str, Any], context: dict[str, Any] 
             owner_task_id=task_id,
             session_key=str(ctx.get("session_id") or ""),
             watch_patterns=args.get("watch_patterns"),
-            notify_on_complete=bool(args.get("notify_on_complete", False)),
+            notify_on_complete=notify,
             event_callback=_default_event_cb,
         )
 

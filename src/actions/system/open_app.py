@@ -125,49 +125,143 @@ def normalize_app_name(raw: str, system: str | None = None) -> str:
 # 2. OS-Specific Native Launchers
 # ---------------------------------------------------------------------------
 
+_START_APPS_CACHE: tuple[float, list[tuple[str, str]]] | None = None
+_START_APPS_LOCK = threading.Lock()
+
+
+def _get_windows_start_apps() -> list[tuple[str, str]]:
+    """Return cached `(Name, AppID)` pairs from `Get-StartApps` (Win32 + UWP Store apps)."""
+    import json
+
+    global _START_APPS_CACHE
+    now = time.monotonic()
+    with _START_APPS_LOCK:
+        if _START_APPS_CACHE is not None and (now - _START_APPS_CACHE[0]) < 120.0:
+            return _START_APPS_CACHE[1]
+    apps: list[tuple[str, str]] = []
+    try:
+        res = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-Command", "Get-StartApps | ConvertTo-Json -Compress"],
+            capture_output=True,
+            text=True,
+            timeout=5.0,
+            shell=False,
+        )
+        if res.returncode == 0 and res.stdout.strip():
+            data = json.loads(res.stdout)
+            if isinstance(data, dict):
+                data = [data]
+            if isinstance(data, list):
+                for item in data:
+                    if isinstance(item, dict):
+                        n = str(item.get("Name") or "").strip()
+                        aid = str(item.get("AppID") or "").strip()
+                        if n and aid:
+                            apps.append((n, aid))
+    except Exception as exc:
+        logger.debug("[OpenApp] Get-StartApps query failed: %s", exc)
+    with _START_APPS_LOCK:
+        _START_APPS_CACHE = (now, apps)
+    return apps
+
+
+def _find_start_menu_shortcut(app_name: str) -> Path | None:
+    target_low = app_name.lower().removesuffix(".exe").strip()
+    roots = [
+        Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs",
+        Path(os.environ.get("PROGRAMDATA", r"C:\ProgramData")) / "Microsoft" / "Windows" / "Start Menu" / "Programs",
+    ]
+    for root in roots:
+        if not root.is_dir():
+            continue
+        try:
+            for lnk in root.rglob("*.lnk"):
+                if lnk.stem.lower() == target_low:
+                    return lnk
+            for lnk in root.rglob("*.lnk"):
+                if target_low and target_low in lnk.stem.lower():
+                    return lnk
+        except Exception:
+            continue
+    return None
+
+
+def _resolve_windows_launch_target(app_name: str) -> tuple[str, str] | None:
+    """Resolve a Windows app name to a verified launch target `(kind, value)` or `None`."""
+    clean = (app_name or "").strip()
+    if not clean:
+        return None
+
+    # 1. Explicit existing path or Windows URI scheme (e.g. ms-settings:)
+    is_uri = ":" in clean and clean[1:2] != ":" and " " not in clean.split(":", 1)[0]
+    if is_uri or Path(clean).exists():
+        return ("startfile", clean)
+
+    # 2. Verified PATH executable
+    exe = shutil.which(clean) or shutil.which(clean.removesuffix(".exe"))
+    if exe:
+        return ("exe", exe)
+
+    # 3. Start Menu `.lnk` shortcut
+    lnk = _find_start_menu_shortcut(clean)
+    if lnk is not None:
+        return ("startfile", str(lnk))
+
+    # 4. Microsoft Store / UWP & StartApps (`shell:AppsFolder\<AppID>`)
+    clean_low = clean.lower().removesuffix(".exe").strip()
+    start_apps = _get_windows_start_apps()
+    for name, aid in start_apps:
+        if name.lower() == clean_low:
+            return ("uwp", aid)
+    for name, aid in start_apps:
+        if clean_low and clean_low in name.lower():
+            return ("uwp", aid)
+
+    return None
+
+
+def is_app_installed_windows(app_name: str) -> bool:
+    """Return True if `app_name` resolves to an installed Windows app/executable/shortcut."""
+    if _SYSTEM != "Windows":
+        return True
+    return _resolve_windows_launch_target(app_name) is not None
+
+
 def _launch_windows(app_name: str) -> bool:
     """
-    Launch Windows applications ensuring an interactive desktop window is created.
-    Uses native Windows ShellExecute (os.startfile) first, then 'start', then PATH,
-    and finally Start Menu search.
+    Launch verified Windows applications (PATH executable, explicit file/URI,
+    Start Menu `.lnk`, or Store/UWP `shell:AppsFolder\\<AppID>`) without
+    spawning blind `cmd /c start` error dialogs.
     """
-    # 1. Native Windows ShellExecute (instant non-blocking Win32 API)
-    try:
-        os.startfile(app_name)
-        return True
-    except Exception:
-        pass
+    resolved = _resolve_windows_launch_target(app_name)
+    if resolved is None:
+        return False
 
-    # 2. Windows 'start' shell command (non-blocking process creation)
-    try:
-        cmd = f'start "" "{app_name}"' if not app_name.startswith("start ") else app_name
-        subprocess.Popen(cmd, shell=True)
-        return True
-    except Exception as e:
-        logger.debug("[OpenApp] Windows start command failed: %s", e)
+    kind, target = resolved
+    if kind == "startfile":
+        try:
+            os.startfile(target)
+            return True
+        except Exception as e:
+            logger.debug("[OpenApp] startfile launch failed: %s", e)
+            return False
 
-    # 3. PATH search with CREATE_NEW_CONSOLE
-    exe = shutil.which(app_name) or shutil.which(app_name.split(".")[0])
-    if exe:
+    if kind == "exe":
         try:
             creationflags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
-            subprocess.Popen([exe], creationflags=creationflags)
+            subprocess.Popen([target], creationflags=creationflags)
             return True
         except Exception as e:
             logger.debug("[OpenApp] Direct executable launch failed: %s", e)
+            return False
 
-    # 4. Start Menu search fallback via PyAutoGUI (if available)
-    try:
-        import pyautogui  # type: ignore[import-not-found]
-        pyautogui.PAUSE = 0.05
-        pyautogui.press("win")
-        time.sleep(0.3)
-        pyautogui.write(app_name, interval=0.02)
-        time.sleep(0.4)
-        pyautogui.press("enter")
-        return True
-    except Exception:
-        pass
+    if kind == "uwp":
+        try:
+            subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{target}"])
+            return True
+        except Exception as e:
+            logger.debug("[OpenApp] AppsFolder launch failed: %s", e)
+            return False
 
     return False
 

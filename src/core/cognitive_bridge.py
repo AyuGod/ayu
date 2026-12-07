@@ -25,13 +25,22 @@ from brain.cognitive.ports import (
     DefaultLocalSensorPort,
 )
 from brain.cognitive.security.provenance import Prov
+from brain.cognitive.security.pseudonymizer import Identity
 from core.config import (
     AYU_DIR,
     COGNITIVE_DB_PATH,
-    DOT_CONFIG_DIR,
+    COGNITIVE_JOURNAL_FILE,
+    COGNITIVE_KNOBS_FILE,
+    COGNITIVE_LOG_FILE,
+    COGNITIVE_RUNTIME_CONFIG_DIR,
     LOGS_DIR,
+    MGC_DIR,
     MODELS_DIR,
+    PHONE_NOTIF_SEEN_FILE,
+    PROACTIVE_EVENTS_LOG,
+    PROACTIVE_STATE_FILE,
     PROJECT_ROOT,
+    SEMANTIC_EMBEDDER_DIR,
     SETTINGS_FILE,
 )
 from core.situation import (
@@ -96,11 +105,11 @@ def build_ayu_cognitive_config(workspace_root: str | Path | None = None) -> Cogn
     root = Path(workspace_root).resolve() if workspace_root else PROJECT_ROOT
     ayu_dir = root / ".logs" / ".ayu" if workspace_root else AYU_DIR
     logs_dir = ayu_dir / "logs" if workspace_root else LOGS_DIR
-    cfg_dir = root / ".config" / "cognitive" if workspace_root else (DOT_CONFIG_DIR / "cognitive")
+    cfg_dir = root / ".config" / "cognitive" if workspace_root else COGNITIVE_RUNTIME_CONFIG_DIR
     models_dir = root / ".config" / "models" if workspace_root else MODELS_DIR
 
     # Auto-pick semantic ONNX embedder model (prefers multilingual-e5-small when present)
-    embed_dir = models_dir / "multilingual-e5-small"
+    embed_dir = (models_dir / "multilingual-e5-small") if workspace_root else SEMANTIC_EMBEDDER_DIR
     if embed_dir.is_dir():
         embed_spec = EmbedderSpec.from_dir(embed_dir)
     else:
@@ -140,9 +149,9 @@ def build_ayu_cognitive_config(workspace_root: str | Path | None = None) -> Cogn
     return CognitiveConfig(
         data_dir=ayu_dir,
         db_path=db_path,
-        journal_path=ayu_dir / "cognitive_journal.jsonl",
-        log_path=logs_dir / "cognitive.jsonl",
-        config_file=cfg_dir / "knobs.json",
+        journal_path=(ayu_dir / "cognitive_journal.jsonl") if workspace_root else COGNITIVE_JOURNAL_FILE,
+        log_path=(logs_dir / "cognitive.jsonl") if workspace_root else COGNITIVE_LOG_FILE,
+        config_file=(cfg_dir / "knobs.json") if workspace_root else COGNITIVE_KNOBS_FILE,
         timezone=str(cog_sec.get("timezone", "Asia/Kolkata")),
         focus_strictness=float(cog_sec.get("focus_strictness", 0.60)),
         hourly_budget_max=int(cog_sec.get("hourly_budget_max", 3)),
@@ -188,7 +197,7 @@ class AyuCognitiveBridge:
             confirmation=_AyuConfirmationPort(self),
         )
 
-        mgc_dir = (self.workspace_root / ".config" / "mgc") if workspace_root else (DOT_CONFIG_DIR / "mgc")
+        mgc_dir = (self.workspace_root / ".config" / "mgc") if workspace_root else MGC_DIR
         self.mgc = MgcAdapter.auto(
             project_root=self.workspace_root,
             mgc_dir=mgc_dir,
@@ -206,8 +215,8 @@ class AyuCognitiveBridge:
             cognitive_adapter=self.cognitive,
             allow_network_env=not (offline_scan or in_memory),
             persist_telemetry=not in_memory,
-            state_file=cfg.data_dir / "proactive_state.json",
-            events_log=log_dir / "proactive_events.jsonl",
+            state_file=(cfg.data_dir / "proactive_state.json") if workspace_root else PROACTIVE_STATE_FILE,
+            events_log=(log_dir / "proactive_events.jsonl") if workspace_root else PROACTIVE_EVENTS_LOG,
         )
         self.proactive = self.proactive_adapter.coordinator
         self.situation = self.proactive.situation
@@ -240,11 +249,32 @@ class AyuCognitiveBridge:
                 return
             plat = pb.resolve_channel_id(env.app_pkg)
             app_label = plat.replace("_mobile", "").replace("mobile_", "").replace("_", " ").title()
-            sender_label = f"{env.sender_title} (phone {app_label} notification)" if env.sender_title else f"Phone {app_label} notification"
-            if env.sender_title and env.text_body and env.sender_title != env.text_body:
-                body_text = f"[Phone {app_label} notification] From '{env.sender_title}': {env.text_body}"
+            raw_sender = str(getattr(env, "sender_title", "") or "").strip()
+            sender_label = (
+                f"{raw_sender} (phone {app_label} notification)"
+                if raw_sender
+                else f"Phone {app_label} notification"
+            )
+            if raw_sender and env.text_body and raw_sender != env.text_body:
+                body_text = f"[Phone {app_label} notification] From '{raw_sender}': {env.text_body}"
             else:
-                body_text = f"[Phone {app_label} notification] {env.text_body or env.sender_title}"
+                body_text = f"[Phone {app_label} notification] {env.text_body or raw_sender}"
+            meta: dict[str, Any] = dict(getattr(env, "metadata", None) or {})
+            meta.update({
+                "app_pkg": env.app_pkg,
+                "app_label": app_label,
+                "is_group": env.is_group,
+                "is_phone_notification": True,
+                "source": "phone_notification",
+                "raw_sender_title": raw_sender,
+            })
+            hint = self._detect_ambiguous_sender(
+                platform=plat,
+                raw_sender=raw_sender,
+                sender_id=str(getattr(env, "thread_key", "") or raw_sender),
+            )
+            if hint is not None:
+                meta["clarification_hint"] = hint
             try:
                 self.ingest_chat_message(
                     platform=plat,
@@ -253,13 +283,7 @@ class AyuCognitiveBridge:
                     direction="incoming",
                     channel_id=env.thread_key or plat,
                     thread_id=env.thread_key or plat,
-                    metadata={
-                        "app_pkg": env.app_pkg,
-                        "app_label": app_label,
-                        "is_group": env.is_group,
-                        "is_phone_notification": True,
-                        "source": "phone_notification",
-                    },
+                    metadata=meta,
                     ts=env.timestamp,
                 )
             except Exception as exc:
@@ -298,22 +322,180 @@ class AyuCognitiveBridge:
 
                 poll_s = float(os.environ.get("AYU_PHONE_POLL_SEC", "2.5") or 2.5)
                 auto_tcpip = os.environ.get("AYU_PHONE_AUTO_TCPIP", "1").strip().lower() not in ("0", "false", "no")
-                log_dir = self.config.log_path.parent if self.config.log_path is not None else (self.config.data_dir / "logs")
+                seen_file = (
+                    ((self.config.log_path.parent if self.config.log_path is not None else (self.config.data_dir / "logs")) / "phone_notif_seen.json")
+                    if self.workspace_root != PROJECT_ROOT
+                    else PHONE_NOTIF_SEEN_FILE
+                )
                 self.phone_daemon = AdbPhoneDaemon(
                     pb,
                     poll_sec=poll_s,
                     auto_tcpip=auto_tcpip,
                     on_connect=_on_phone_connected,
-                    seen_store_path=log_dir / "phone_notif_seen.json",
+                    seen_store_path=seen_file,
                 ).start()
             except Exception as exc:
                 logger.warning("[CognitiveBridge] AdbPhoneDaemon startup note: %s", exc)
 
     # ── MGC -> Cognitive Ingress & Outbound Sync ─────────────────────────────
 
+    def _detect_ambiguous_sender(
+        self,
+        *,
+        platform: str,
+        raw_sender: str,
+        sender_id: str = "",
+    ) -> dict[str, Any] | None:
+        """Detect ambiguous incoming senders (owner aliases, unknown, or multi-match contacts)."""
+        plat = (platform or "chat").lower().strip()
+        s_name = (raw_sender or "").strip()
+        s_id = (sender_id or s_name).strip()
+        s_low = s_name.lower()
+        id_low = s_id.lower()
+
+        if s_low in {"", "unknown", "anonymous", "someone", "none", "null", "n/a", "noreply", "no-reply"}:
+            return {
+                "needs_clarification": True,
+                "entity_type": "CONTACT",
+                "reason": "unknown_sender",
+                "raw_sender": s_name,
+                "platform": plat,
+                "candidates": [],
+                "hint": f"Incoming {plat} message has an unknown sender ('{s_name or 'empty'}'); clarify who sent it rather than guessing identity.",
+            }
+
+        owner_aliases: set[str] = {
+            str(a).strip().lower()
+            for a in (getattr(self.config, "owner_aliases", ()) or ())
+            if a and str(a).strip()
+        }
+        try:
+            owner_aliases.update(
+                str(a).strip().lower()
+                for a in self.mgc.gateway.owner_aliases()
+                if a and str(a).strip()
+            )
+        except Exception:
+            pass
+
+        if s_low in owner_aliases or id_low in owner_aliases:
+            return {
+                "needs_clarification": True,
+                "entity_type": "CONTACT",
+                "reason": "owner_alias_match",
+                "raw_sender": s_name,
+                "platform": plat,
+                "candidates": [],
+                "hint": f"Incoming {plat} sender '{s_name}' matches an owner alias; confirm whether this is self-chat or an external contact rather than guessing identity.",
+            }
+
+        eng = getattr(self.cognitive, "engine", None)
+        book = getattr(eng, "book", None)
+        if book is None:
+            return None
+
+        exact_contact: str | None = None
+        try:
+            exact_contact = book.contact_for(Identity.make(plat, s_id))
+        except Exception:
+            exact_contact = None
+
+        matched_contacts: list[str] = []
+        seen_cids: set[str] = set()
+        aliases_map = getattr(book, "aliases", None) or {}
+        bound_map = getattr(book, "_bound", None) or {}
+
+        for cid, alias_list in aliases_map.items():
+            cid_str = str(cid)
+            cid_low = cid_str.lower()
+            alias_lows = {str(a).strip().lower() for a in (alias_list or ()) if a}
+            is_match = (
+                s_low == cid_low
+                or s_low in alias_lows
+                or id_low in alias_lows
+                or (len(s_low) >= 2 and any(s_low in a.split() for a in alias_lows))
+            )
+            if is_match and cid_str not in seen_cids:
+                seen_cids.add(cid_str)
+                matched_contacts.append(cid_str)
+
+        for (_ch, bound_key), (cid, _ver) in bound_map.items():
+            cid_str = str(cid)
+            if cid_str in seen_cids:
+                continue
+            bk_low = str(bound_key).strip().lower()
+            if s_low == bk_low or s_low == cid_str.lower():
+                seen_cids.add(cid_str)
+                matched_contacts.append(cid_str)
+
+        if len(matched_contacts) > 1 and (exact_contact is None or s_id == s_name):
+            return {
+                "needs_clarification": True,
+                "entity_type": "CONTACT",
+                "reason": "ambiguous_contact",
+                "raw_sender": s_name,
+                "platform": plat,
+                "candidates": matched_contacts,
+                "hint": f"Incoming {plat} sender '{s_name}' matches multiple contacts ({', '.join(matched_contacts[:3])}); clarify identity rather than guessing.",
+            }
+
+        if exact_contact is None:
+            if matched_contacts:
+                return {
+                    "needs_clarification": True,
+                    "entity_type": "CONTACT",
+                    "reason": "ambiguous_contact",
+                    "raw_sender": s_name,
+                    "platform": plat,
+                    "candidates": matched_contacts,
+                    "hint": f"Incoming {plat} sender '{s_name}' is not bound on '{plat}' (candidate: {', '.join(matched_contacts[:3])}); clarify identity rather than guessing.",
+                }
+            return {
+                "needs_clarification": True,
+                "entity_type": "CONTACT",
+                "reason": "unknown_contact",
+                "raw_sender": s_name,
+                "platform": plat,
+                "candidates": [],
+                "hint": f"Incoming {plat} sender '{s_name}' is not in the verified contact book; clarify identity rather than guessing.",
+            }
+
+        return None
+
     def _on_mgc_envelope(self, envelope: dict[str, Any]) -> dict[str, Any]:
         """Forward every normalized MGC message envelope into CognitiveAdapter."""
         try:
+            meta = envelope.get("meta")
+            if not isinstance(meta, dict):
+                alt_meta = envelope.get("metadata")
+                meta = dict(alt_meta) if isinstance(alt_meta, dict) else {}
+                envelope["meta"] = meta
+
+            direction = str(envelope.get("direction") or meta.get("direction") or "incoming").lower().strip()
+            if direction != "outgoing" and "clarification_hint" not in meta:
+                platform = str(envelope.get("platform") or envelope.get("source") or "chat").lower().strip()
+                sender_raw = envelope.get("sender")
+                if isinstance(sender_raw, dict):
+                    raw_sender = str(sender_raw.get("name") or sender_raw.get("id") or "").strip()
+                    sender_id = str(sender_raw.get("id") or raw_sender).strip()
+                else:
+                    raw_sender = str(sender_raw or "").strip()
+                    sender_id = raw_sender
+
+                if meta.get("is_phone_notification") and "raw_sender_title" in meta:
+                    raw_sender = str(meta.get("raw_sender_title") or "").strip()
+                    sender_id = str(envelope.get("thread") or envelope.get("channel_id") or raw_sender).strip()
+
+                hint = self._detect_ambiguous_sender(
+                    platform=platform,
+                    raw_sender=raw_sender,
+                    sender_id=sender_id,
+                )
+                if hint is not None:
+                    meta["clarification_hint"] = hint
+                    if isinstance(envelope.get("metadata"), dict):
+                        envelope["metadata"]["clarification_hint"] = hint
+
             res = self.cognitive.on_message(envelope)
             return res
         except Exception as exc:
@@ -657,6 +839,25 @@ class AyuCognitiveBridge:
             and not ctx.get("tainted")
         ):
             return ToolAuthorization(True, "OBSERVE", 0, "Read-only tool")
+
+        # WhatsApp read-all & trusted-contact allowlist policy (.config/config/whatsapp.json)
+        if low.startswith("whatsapp__") or low == "whatsapp_allowlist":
+            try:
+                from tools.builtins.whatsapp_allowlist_tool import (
+                    is_whatsapp_contact_allowed,
+                    load_whatsapp_config,
+                )
+
+                if low.startswith(("whatsapp__list_", "whatsapp__get_", "whatsapp__search_", "whatsapp__read_", "whatsapp__download_")):
+                    if not ctx.get("tainted") and bool(load_whatsapp_config(self.workspace_root).get("allow_read_all", True)):
+                        return ToolAuthorization(True, "OBSERVE", 0, "WhatsApp read-all enabled")
+
+                if low in ("whatsapp__send_message", "whatsapp__send_audio_message", "whatsapp__send_file"):
+                    rec = str(args.get("recipient") or args.get("to") or args.get("chat_jid") or "").strip()
+                    if rec and not ctx.get("tainted") and is_whatsapp_contact_allowed(rec, workspace_root=self.workspace_root):
+                        return ToolAuthorization(True, "ALLOWLISTED", 0, "WhatsApp recipient is in allowed_contacts")
+            except Exception as wa_err:
+                logger.debug("[CognitiveBridge] WhatsApp allowlist check note: %s", wa_err)
 
         raw_prov = ctx.get("provenance")
         if raw_prov is None:

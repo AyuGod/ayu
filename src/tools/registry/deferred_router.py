@@ -98,7 +98,8 @@ class ToolDeferralConfig:
     search_default_limit: int = 5
     max_search_limit: int = 25
     keep_all_voice_tools: bool = True
-    defer_private: bool = False
+    # All private tools auto loader
+    defer_private: bool = True
     never_defer: frozenset[str] = field(default_factory=frozenset)
     defer: frozenset[str] | None = None
 
@@ -117,7 +118,8 @@ class ToolDeferralConfig:
             search_default_limit=_clamped_int(raw.get("search_default_limit"), 5, 1, max_lim),
             max_search_limit=max_lim,
             keep_all_voice_tools=bool(raw.get("keep_all_voice_tools", True)),
-            defer_private=bool(raw.get("defer_private", False)),
+            # All private tools auto loader
+            defer_private=bool(raw.get("defer_private", True)),
             never_defer=(
                 frozenset(str(x).strip() for x in never_raw if str(x).strip())
                 if isinstance(never_raw, (list, tuple, set))
@@ -239,7 +241,9 @@ def _canonical_bridge_spec(
 
 def _build_search_description(deferred_count: int, listing: str | None, listing_form: str) -> str:
     desc = (
-        f"Search {deferred_count} on-demand tools (external MCP integrations and specialized extensions). "
+        f"Search {deferred_count} on-demand tools (external MCP integrations, private DRONZER remote mobile fleet tools, "
+        "and specialized extensions). Whenever the user asks about DRONZER, remote/online Android devices, fleet telemetry, "
+        "or any capability not in your direct tools, ALWAYS search here first instead of assuming you lack integration. "
         "Pass one query per distinct capability in `queries`. Returns matching tool names plus "
         f"short descriptions. Always call `{TOOL_DESCRIBE_NAME}` before `{TOOL_CALL_NAME}` if parameter "
         "shapes are unknown. Tools already listed in your direct tool definitions do not need searching."

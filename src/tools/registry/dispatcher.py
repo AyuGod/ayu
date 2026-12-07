@@ -25,8 +25,17 @@ from collections.abc import Callable
 from typing import Any
 
 from tools.registry.registry import registry
+try:
+    from tools.registry.task_progress import progress_heartbeat  # pyrefly: ignore[missing-import]
+except ImportError:
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def progress_heartbeat(*_args: Any, **_kwargs: Any):
+        yield
 from tools.registry.toolroute import (
     auto_discover_mirror_routes,
+    detect_tool_confusion,
     get_fallback_route,
     handle_no_tool_available,
 )
@@ -193,48 +202,7 @@ async def dispatch_tool(
     except Exception as intercept_err:
         logger.warning("[Dispatcher:PreFlight] Interceptor notice: %s", intercept_err)
 
-    # 1.1 Pre-Flight Experiential Grounding & Mistake Immunity
-    try:
-        from helpers.ai.learning import GroundingDecision, LearningEngine
-        learning_engine = LearningEngine.get_instance()
-        target_path = clean_args.get("path") or clean_args.get("file_path")
-        if target_path and isinstance(target_path, str) and len(target_path.strip()) > 2:
-            grounding_res = learning_engine.ground_target(target_path, entity_type="PATH")
-            if grounding_res.decision == GroundingDecision.AUTO_CORRECT:
-                logger.info(
-                    "[Dispatcher:Learning] Auto-grounded path '%s' -> '%s'",
-                    target_path,
-                    grounding_res.resolved_target,
-                )
-                if "path" in clean_args:
-                    clean_args["path"] = grounding_res.resolved_target
-                if "file_path" in clean_args:
-                    clean_args["file_path"] = grounding_res.resolved_target
-            elif grounding_res.decision == GroundingDecision.DOUBT:
-                prompt = learning_engine.clarify_doubt(grounding_res)
-                logger.warning(
-                    "[Dispatcher:Learning] Doubt encountered for target '%s': %s",
-                    target_path,
-                    prompt.spoken_text,
-                )
-                clean_args["_learning_doubt"] = {
-                    "spoken_question": prompt.spoken_text,
-                    "suggested_target": prompt.suggested_target,
-                    "candidates": prompt.candidates,
-                }
-                ui = ctx.get("ui") if isinstance(ctx, dict) else None
-                if ui and hasattr(ui, "doubt_clarify"):
-                    ui.doubt_clarify(
-                        question=prompt.spoken_text,
-                        original_target=prompt.original_target,
-                        suggested_target=prompt.suggested_target,
-                        candidates=prompt.candidates,
-                        entity_type=prompt.entity_type,
-                    )
-    except Exception as learn_err:
-        logger.debug("[Dispatcher:Learning] Pre-flight grounding pass notice: %s", learn_err)
-
-    # 1.2 Cognitive Security & Provenance ActionGate (Stage P-28 / P-29)
+    # 1.1 Cognitive Security & Provenance ActionGate (Stage P-28 / P-29) — always precedes clarification
     _cog_bridge = None
     try:
         from core.cognitive_bridge import get_cognitive_bridge
@@ -258,6 +226,71 @@ async def dispatch_tool(
             }
     except Exception as gate_err:
         logger.debug("[Dispatcher:CognitiveGate] Pre-flight gate note: %s", gate_err)
+
+    # 1.2 Pre-Flight Universal Experiential Grounding & DoubtClarifier (<15ms, no network LLM)
+    already_clarified = bool(clean_args.pop("_clarified", False))
+    clarify_depth = int(ctx.get("_clarify_depth", 0) or 0) if isinstance(ctx, dict) else 0
+    if clean_name != "clarify" and not already_clarified and clarify_depth < 1:
+        try:
+            from brain.cognitive.doubts import DoubtEngine, GroundingDecision, detect_locale
+
+            doubt_engine = DoubtEngine.get_instance()
+            _ENTITY_ARG_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+                ("PATH", ("path", "file_path", "directory")),
+                ("APP", ("app_name", "application")),
+                ("DEVICE", ("device_id", "serial")),
+                ("CONTACT", ("recipient", "to", "contact")),
+            )
+            user_utt = str(ctx.get("user_utterance") or ctx.get("query") or "") if isinstance(ctx, dict) else ""
+            for ent_type, arg_keys in _ENTITY_ARG_GROUPS:
+                matched_key = next(
+                    (k for k in arg_keys if isinstance(clean_args.get(k), str) and len(clean_args[k].strip()) > 2),
+                    None,
+                )
+                if not matched_key:
+                    continue
+                target_val = str(clean_args[matched_key]).strip()
+                grounding_res = doubt_engine.ground_target(target_val, entity_type=ent_type)
+                if grounding_res.decision == GroundingDecision.AUTO_CORRECT:
+                    logger.info(
+                        "[Dispatcher:Doubts] Auto-grounded %s '%s' -> '%s'",
+                        ent_type,
+                        target_val,
+                        grounding_res.resolved_target,
+                    )
+                    clean_args[matched_key] = grounding_res.resolved_target
+                elif grounding_res.decision == GroundingDecision.DOUBT:
+                    ask_key = f"tool:{clean_name}:{ent_type}:{target_val.lower()}"
+                    if not doubt_engine.should_ask(ask_key):
+                        continue
+                    lang = detect_locale(user_utt) if user_utt else "hi-en"
+                    prompt = doubt_engine.clarify_doubt(grounding_res, language=lang)
+                    logger.warning(
+                        "[Dispatcher:Learning] Doubt encountered for %s '%s': %s",
+                        ent_type,
+                        target_val,
+                        prompt.spoken_text,
+                    )
+                    ui = ctx.get("ui") if isinstance(ctx, dict) else None
+                    if ui and hasattr(ui, "doubt_clarify"):
+                        ui.doubt_clarify(
+                            question=prompt.spoken_text,
+                            original_target=prompt.original_target,
+                            suggested_target=prompt.suggested_target,
+                            candidates=prompt.candidates,
+                            entity_type=prompt.entity_type,
+                        )
+                    return {
+                        "success": False,
+                        "needs_clarification": True,
+                        "spoken_question": prompt.spoken_text,
+                        "suggested_target": prompt.suggested_target,
+                        "candidates": prompt.candidates,
+                        "entity_type": prompt.entity_type,
+                        "output": prompt.spoken_text,
+                    }
+        except Exception as learn_err:
+            logger.debug("[Dispatcher:Learning] Pre-flight grounding pass notice: %s", learn_err)
 
     # 2. Execution Routine
     registry.discover_builtin_tools()
@@ -289,11 +322,13 @@ async def dispatch_tool(
         # C. External MCP Tools
         return await execute_mcp_tool(name=t_name, args=t_args)
 
-    raw_res = await _execute_raw(clean_name, clean_args)
+    async with progress_heartbeat(ctx, task_name=clean_name):
+        raw_res = await _execute_raw(clean_name, clean_args)
 
     # 2.5 Dynamic Strict Mirror Fallback Engine
     is_success = raw_res.get("success", True)
-    if not is_success:
+    needs_user_input = bool(raw_res.get("needs_clarification") or raw_res.get("requires_user_reply"))
+    if not is_success and not needs_user_input:
         fallback_route = get_fallback_route(clean_name)
         if fallback_route and fallback_route.should_fallback(raw_res, clean_args):
             mcp_tool_name = fallback_route.mcp_mirror
@@ -339,6 +374,19 @@ async def dispatch_tool(
             return healed
     except Exception as heal_err:
         logger.debug("[Dispatcher:MicroReflection] Self-healing notice: %s", heal_err)
+
+    # 3.5 Proactive Tool-Confusion Pivot Hint (e.g., dronzer_get_devices empty while local ADB is online)
+    if isinstance(raw_res, dict):
+        try:
+            confusion = detect_tool_confusion(clean_name, clean_args, raw_res, ctx)
+            if confusion and confusion.get("confused"):
+                raw_res["tool_confusion"] = confusion
+                hint = str(confusion.get("suggestion") or "").strip()
+                if hint:
+                    existing_out = str(raw_res.get("output") or "").strip()
+                    raw_res["output"] = f"{existing_out}\n[DoubtClarifier Hint] {hint}".strip()
+        except Exception as conf_err:
+            logger.debug("[Dispatcher:ToolConfusion] Check note: %s", conf_err)
 
     return raw_res
 

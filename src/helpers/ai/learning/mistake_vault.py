@@ -1,7 +1,7 @@
 """
 src/helpers/ai/learning/mistake_vault.py
 ═══════════════════════════════════════════════════════════════════════════════
-Persistent Vaccine & Failure Vault for A.Y.U. Learning Engine.
+Persistent Vaccine & Failure Vault for A.Y.U. Cognitive Doubts & Learning.
 Interacts with src/helpers/ai/learning/.db/learning.db.
 
 Features:
@@ -98,7 +98,7 @@ class MistakeVault:
 
         conn = self.db.get_connection()
         query = """
-            SELECT 
+            SELECT
                 ce.canonical_value,
                 ce.entity_type,
                 ea.confidence,
@@ -138,15 +138,22 @@ class MistakeVault:
                 u_low = user_utterance.lower()
                 canon_val = row["canonical_value"]
                 canon_name = Path(canon_val).name
-                # Check lowercase or acronym contrast
                 has_lowercase_directive = any(term in u_low for term in ("lower", "small", "chota", "choti", "exact"))
-                if has_lowercase_directive and (canon_name.isupper() or any(c.isupper() for c in canon_name) or "." in canon_name):
-                    logger.info("[MistakeVault] Intent contrast bypass: suppressed '%s' -> '%s' due to explicit case/structural directive", clean, canon_val)
+                if has_lowercase_directive and (
+                    canon_name.isupper() or any(c.isupper() for c in canon_name) or "." in canon_name
+                ):
+                    logger.info(
+                        "[MistakeVault] Intent contrast bypass: suppressed '%s' -> '%s' due to explicit case/structural directive",
+                        clean,
+                        canon_val,
+                    )
                     return None
-                # Check negation / exclusion
                 if any(term in u_low for term in ("not ", "nahi", "except", "only")):
                     if canon_name.lower() in u_low or canon_val.lower() in u_low:
-                        logger.info("[MistakeVault] Intent contrast bypass: user explicitly negated '%s'", canon_name)
+                        logger.info(
+                            "[MistakeVault] Intent contrast bypass: user explicitly negated '%s'",
+                            canon_name,
+                        )
                         return None
 
             # 3. Adaptive Scoring: Penalized provisional aliases decay in confidence
@@ -204,7 +211,10 @@ class MistakeVault:
         if alias_id:
             row = conn.execute("SELECT * FROM entity_aliases WHERE alias_id = ?", (alias_id,)).fetchone()
         elif raw_alias:
-            row = conn.execute("SELECT * FROM entity_aliases WHERE raw_alias = ? COLLATE NOCASE", (raw_alias.strip(),)).fetchone()
+            row = conn.execute(
+                "SELECT * FROM entity_aliases WHERE raw_alias = ? COLLATE NOCASE",
+                (raw_alias.strip(),),
+            ).fetchone()
 
         if not row:
             return False
@@ -222,10 +232,10 @@ class MistakeVault:
         with self.db.cursor() as cur:
             cur.execute(
                 """
-                UPDATE entity_aliases 
-                SET penalty_count = ?, 
+                UPDATE entity_aliases
+                SET penalty_count = ?,
                     confidence = ?,
-                    trust_tier = ?, 
+                    trust_tier = ?,
                     last_penalized_at = CURRENT_TIMESTAMP
                 WHERE alias_id = ?
                 """,
@@ -234,7 +244,10 @@ class MistakeVault:
 
         logger.warning(
             "[MistakeVault:Revocation] Penalized alias '%s' (penalties=%d, tier=%s, reason: %s)",
-            t_raw, penalties, new_tier, reason
+            t_raw,
+            penalties,
+            new_tier,
+            reason,
         )
         return True
 
@@ -252,7 +265,10 @@ class MistakeVault:
         if alias_id:
             row = conn.execute("SELECT * FROM entity_aliases WHERE alias_id = ?", (alias_id,)).fetchone()
         elif raw_alias:
-            row = conn.execute("SELECT * FROM entity_aliases WHERE raw_alias = ? COLLATE NOCASE", (raw_alias.strip(),)).fetchone()
+            row = conn.execute(
+                "SELECT * FROM entity_aliases WHERE raw_alias = ? COLLATE NOCASE",
+                (raw_alias.strip(),),
+            ).fetchone()
 
         if not row:
             return False
@@ -263,15 +279,15 @@ class MistakeVault:
         penalties = int(row["penalty_count"]) if "penalty_count" in row.keys() else 0
 
         # Graduate to USER_VERIFIED after 3 successes with 0 penalties
-        graduated = (trust_tier == "PROVISIONAL" and successes >= 3 and penalties == 0)
+        graduated = trust_tier == "PROVISIONAL" and successes >= 3 and penalties == 0
         new_tier = "USER_VERIFIED" if graduated else trust_tier
         new_conf = 1.0 if graduated else float(row["confidence"])
 
         with self.db.cursor() as cur:
             cur.execute(
                 """
-                UPDATE entity_aliases 
-                SET success_count = ?, 
+                UPDATE entity_aliases
+                SET success_count = ?,
                     confidence = ?,
                     trust_tier = ?
                 WHERE alias_id = ?
@@ -326,7 +342,6 @@ class MistakeVault:
         if not clean_alias or not canonical_value:
             return
 
-        # Determine trust tier
         if trust_tier:
             final_tier = trust_tier
         elif source in ("POST_MORTEM", "USER_CONFIRMED", "USER_CLARIFIED", "USER_SPECIFIED", "MANUAL"):
@@ -352,7 +367,7 @@ class MistakeVault:
                 ON CONFLICT(raw_alias, entity_id) DO UPDATE SET
                     confidence = MAX(confidence, excluded.confidence),
                     source = excluded.source,
-                    trust_tier = CASE 
+                    trust_tier = CASE
                         WHEN excluded.trust_tier = 'USER_VERIFIED' THEN 'USER_VERIFIED'
                         ELSE trust_tier
                     END,
@@ -363,7 +378,12 @@ class MistakeVault:
             )
         logger.info(
             "[MistakeVault] Vaccinated alias: '%s' -> '%s' (type=%s, conf=%.2f, tier=%s, src=%s)",
-            clean_alias, canonical_value, entity_type, final_conf, final_tier, source
+            clean_alias,
+            canonical_value,
+            entity_type,
+            final_conf,
+            final_tier,
+            source,
         )
 
     # ── Failures & Post-Mortem Logging ────────────────────────────────────────
@@ -383,7 +403,7 @@ class MistakeVault:
         with self.db.cursor() as cur:
             cur.execute(
                 """
-                INSERT INTO learning_failures 
+                INSERT INTO learning_failures
                 (failure_id, timestamp, trigger_intent, faulty_target, error_type, actual_target, root_cause, resolved_via)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
@@ -463,3 +483,10 @@ class MistakeVault:
             })
         return rules
 
+
+__all__ = [
+    "FailureIncident",
+    "LAST_APPLIED_ALIAS",
+    "MistakeVault",
+    "ResolvedEntity",
+]

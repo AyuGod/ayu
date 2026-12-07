@@ -215,9 +215,9 @@ class DashHttpRequestHandler(SimpleHTTPRequestHandler):
             answer = str(data.get("answer", "")).strip()
             entity_type = str(data.get("entity_type", "DIRECTORY")).strip()
             try:
-                from helpers.ai.learning import LearningEngine
-                le = LearningEngine.get_instance()
-                le.resolve_doubt(raw_alias=alias, confirmed_target=answer, entity_type=entity_type)
+                from brain.cognitive.doubts import DoubtEngine
+                de = DoubtEngine.get_instance()
+                de.resolve_doubt(raw_alias=alias, confirmed_target=answer, entity_type=entity_type)
             except Exception as ex:
                 logger.warning(f"Error saving resolved doubt: {ex}")
 
@@ -530,6 +530,17 @@ class DashWindow:
             )
             if self.start_speech and self.worker.is_available:
                 threading.Timer(1.2, self.worker.start).start()
+            threading.Timer(4.0, self._start_call_watcher_deferred).start()
+
+    @staticmethod
+    def _start_call_watcher_deferred() -> None:
+        try:
+            from actions.call_assistant import start_call_watcher
+
+            start_call_watcher(auto_pickup_seconds=10.0)
+            logger.info("[DashTS] Call screening watcher online (10s auto-pickup active)")
+        except Exception as exc:
+            logger.debug("[DashTS] Call watcher auto-start notice: %s", exc)
 
     def _dispatch_to_web(self, event_type: str, payload_json: str) -> None:
         """Safely dispatches speech engine events to the WebGL frontend via WebView2."""
@@ -602,13 +613,6 @@ class DashWindow:
 
 def launch_dash() -> int:
     """Application entry point."""
-    try:
-        from actions.call_assistant import start_call_watcher
-        start_call_watcher(auto_pickup_seconds=10.0)
-        logger.info("[DashTS] Call screening watcher online (10s auto-pickup active)")
-    except Exception as exc:
-        logger.debug("[DashTS] Call watcher auto-start notice: %s", exc)
-
     dash = DashWindow(use_server=True)
     return dash.run()
 

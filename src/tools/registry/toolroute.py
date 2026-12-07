@@ -63,6 +63,8 @@ class ToolMirrorRoute:
 
     def should_fallback(self, native_result: dict[str, Any], native_args: dict[str, Any]) -> bool:
         """Determines if the failed native result qualifies for MCP mirror fallback."""
+        if native_result.get("needs_clarification") or native_result.get("requires_user_reply"):
+            return False
         if self.condition:
             try:
                 return self.condition(native_result, native_args)
@@ -133,6 +135,8 @@ def _adapt_native_open_app_to_mcp_app(args: dict[str, Any]) -> dict[str, Any]:
 def _condition_open_app_fallback(res: dict[str, Any], args: dict[str, Any]) -> bool:
     """Only fallback to Windows MCP if PC target and native launch failed."""
     if args.get("target") == "phone":
+        return False
+    if res.get("needs_clarification") or res.get("requires_user_reply") or res.get("app_not_installed"):
         return False
     return not res.get("success", False)
 
@@ -374,8 +378,139 @@ def handle_no_tool_available(
     }
 
 
+# ── Overlapping Tool Groups & Confusion Detection ─────────────────────────────
+
+OVERLAPPING_TOOL_GROUPS: tuple[tuple[str, ...], ...] = (
+    ("phone_adb", "dronzer_get_devices"),
+    ("phone_adb", "dronzer_execute"),
+    ("open_app", "windows_mcp__App"),
+    ("read_file", "windows_mcp__FileSystem"),
+    ("bash__run_script", "windows_mcp__PowerShell"),
+)
+
+
+def _has_online_local_adb(context: dict[str, Any] | None = None) -> tuple[bool, list[str]]:
+    """Fast local check for online ADB devices (respects context overrides for testing)."""
+    if isinstance(context, dict):
+        if "adb_online_serials" in context:
+            serials = [str(s) for s in (context.get("adb_online_serials") or []) if str(s).strip()]
+            return bool(serials), serials
+        if "local_adb_online" in context:
+            online = bool(context.get("local_adb_online"))
+            return online, ["local-adb"] if online else []
+
+    try:
+        import subprocess
+        from brain.cognitive.sensory.adb_phone_daemon import resolve_adb_binary
+
+        adb_bin = resolve_adb_binary()
+        if not adb_bin:
+            return False, []
+        res = subprocess.run(
+            [adb_bin, "devices"],
+            capture_output=True,
+            text=True,
+            timeout=1.5,
+            shell=False,
+        )
+        if res.returncode != 0:
+            return False, []
+        serials: list[str] = []
+        for line in (res.stdout or "").splitlines()[1:]:
+            parts = line.strip().split()
+            if len(parts) >= 2 and parts[1] == "device":
+                serials.append(parts[0])
+        return bool(serials), serials
+    except Exception:
+        return False, []
+
+
+def detect_tool_confusion(
+    tool_name: str,
+    args: dict[str, Any] | None = None,
+    result: dict[str, Any] | None = None,
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """Detect when an overlapping or wrong-tier tool was chosen and suggest the better alternative."""
+    clean_name = (tool_name or "").strip()
+    if not clean_name:
+        return None
+    res = result if isinstance(result, dict) else {}
+    call_args = args if isinstance(args, dict) else {}
+    ctx = context if isinstance(context, dict) else {}
+
+    matching_groups = [grp for grp in OVERLAPPING_TOOL_GROUPS if clean_name in grp]
+    if not matching_groups:
+        return None
+
+    # Case 1: DRONZER remote fleet tool returned 0 devices / offline while local personal ADB is online
+    if clean_name == "dronzer_get_devices":
+        active_ids = res.get("active_ids") or []
+        connected_count = res.get("connected_count")
+        if connected_count is None:
+            connected_count = len(active_ids)
+        try:
+            zero_connected = int(connected_count) == 0
+        except (TypeError, ValueError):
+            zero_connected = not bool(active_ids)
+
+        if zero_connected:
+            adb_online, serials = _has_online_local_adb(ctx)
+            if adb_online:
+                return {
+                    "confused": True,
+                    "tool_name": clean_name,
+                    "suggested_tool": "phone_adb",
+                    "suggested_args": {"action": "status"},
+                    "overlap_group": ("phone_adb", "dronzer_get_devices"),
+                    "adb_serials": serials,
+                    "reason": "dronzer_get_devices returned 0 connected devices while local ADB has an online device.",
+                    "suggestion": (
+                        "No remote DRONZER devices are currently connected, but a local Android device "
+                        f"({serials[0]}) is online via ADB. Use phone_adb(action='status') for the user's personal phone."
+                    ),
+                }
+
+    if clean_name == "dronzer_execute" and not res.get("success", True):
+        err_text = str(res.get("error") or res.get("output") or "").lower()
+        if any(tok in err_text for tok in ("no connected", "offline", "not connected", "no active device", "device not found")):
+            adb_online, serials = _has_online_local_adb(ctx)
+            if adb_online:
+                return {
+                    "confused": True,
+                    "tool_name": clean_name,
+                    "suggested_tool": "phone_adb",
+                    "suggested_args": {"action": "status"},
+                    "overlap_group": ("phone_adb", "dronzer_execute"),
+                    "adb_serials": serials,
+                    "reason": "dronzer_execute failed with no connected DRONZER device while local ADB is online.",
+                    "suggestion": (
+                        "Remote DRONZER device is offline, but a local Android phone is connected via ADB. "
+                        "Use phone_adb(action='status') instead."
+                    ),
+                }
+
+    # Case 2: Direct MCP mirror invocation when a native primary exists and failed (or filesystem non-search)
+    native_primary = get_primary_native_for_mcp(clean_name)
+    if native_primary and not res.get("success", True):
+        if clean_name.lower() == "windows_mcp__filesystem" and str(call_args.get("mode") or "").lower() in ("search", "find", "list", "dir"):
+            return None
+        return {
+            "confused": True,
+            "tool_name": clean_name,
+            "suggested_tool": native_primary,
+            "suggested_args": dict(call_args),
+            "overlap_group": next((g for g in matching_groups if native_primary in g), matching_groups[0]),
+            "reason": f"MCP mirror '{clean_name}' failed; native primary '{native_primary}' should be preferred.",
+            "suggestion": f"Prefer native primary tool '{native_primary}' instead of '{clean_name}'.",
+        }
+
+    return None
+
+
 __all__ = [
     "ToolMirrorRoute",
+    "OVERLAPPING_TOOL_GROUPS",
     "register_mirror_route",
     "auto_discover_mirror_routes",
     "resolve_incoming_call",
@@ -384,4 +519,5 @@ __all__ = [
     "get_fallback_route",
     "list_registered_mirror_pairs",
     "handle_no_tool_available",
+    "detect_tool_confusion",
 ]

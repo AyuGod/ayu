@@ -13,6 +13,7 @@ Provides 3-tier gated ADB access for AYU:
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import subprocess
@@ -35,12 +36,14 @@ _TIER1_ACTIONS: frozenset[str] = frozenset({
     "screen_state",
     "list_packages",
     "screenshot",
+    "media_status",
 })
 
 _TIER2_ACTIONS: frozenset[str] = frozenset({
     "open_app",
     "media_play_pause",
     "media_next",
+    "media_previous",
     "volume_up",
     "volume_down",
     "ring_phone",
@@ -48,6 +51,22 @@ _TIER2_ACTIONS: frozenset[str] = frozenset({
     "input_text",
     "toggle_dnd",
 })
+
+_MEDIA_ACTION_SKIP_PREVIOUS = 16
+_MEDIA_ACTION_SKIP_NEXT = 32
+_MEDIA_STATE_NAMES = {
+    "0": "NONE",
+    "1": "STOPPED",
+    "2": "PAUSED",
+    "3": "PLAYING",
+    "4": "FAST_FORWARDING",
+    "5": "REWINDING",
+    "6": "BUFFERING",
+    "7": "ERROR",
+    "8": "CONNECTING",
+    "9": "SKIPPING_TO_PREVIOUS",
+    "10": "SKIPPING_TO_NEXT",
+}
 
 _SHELL_META_RE = re.compile(r"[;&|`$<>]|(?:\$\()")
 _DANGEROUS_TOKENS_RE = re.compile(
@@ -92,6 +111,55 @@ def _run_adb_safe(adb_bin: str, serial: str, *args: str, timeout: float = 8.0) -
         timeout=timeout,
         shell=False,
     )
+
+
+def _parse_media_session_dump(dump_text: str) -> dict[str, Any] | None:
+    """Parse active media button session from `dumpsys media_session` output."""
+    if not dump_text:
+        return None
+    m_btn = re.search(r"Media button session is\s+([^\s(]+)", dump_text)
+    target_session = m_btn.group(1).strip() if m_btn else ""
+    if not target_session or target_session == "null":
+        m_stack = re.search(r"Sessions Stack - have \d+ sessions:\s*\n\s*\S+\s+([^\s(]+)", dump_text)
+        target_session = m_stack.group(1).strip() if m_stack else ""
+    if not target_session or target_session == "null":
+        return None
+
+    idx = dump_text.find(target_session)
+    # Use the occurrence inside Sessions Stack if available
+    stack_idx = dump_text.find("Sessions Stack")
+    if stack_idx != -1:
+        sub_idx = dump_text.find(target_session, stack_idx)
+        if sub_idx != -1:
+            idx = sub_idx
+    block = dump_text[idx:idx + 1800] if idx != -1 else dump_text
+
+    pkg_m = re.search(r"\bpackage=([^\s]+)", block)
+    state_m = re.search(r"PlaybackState\s*\{[^}]*\bstate=([A-Z_]+)\((\d+)\)", block)
+    actions_m = re.search(r"PlaybackState\s*\{[^}]*\bactions=(\d+)", block)
+    meta_m = re.search(r"\bmetadata:\s*size=\d+,\s*description=([^\r\n]+)", block)
+
+    actions_mask = int(actions_m.group(1)) if actions_m else 0
+    state_name = state_m.group(1) if state_m else "UNKNOWN"
+    if state_m and state_m.group(2) in _MEDIA_STATE_NAMES:
+        state_name = _MEDIA_STATE_NAMES[state_m.group(2)]
+
+    return {
+        "session": target_session,
+        "package": pkg_m.group(1).strip() if pkg_m else target_session.split("/")[0],
+        "state": state_name,
+        "actions_mask": actions_mask,
+        "supports_next": bool(actions_mask & _MEDIA_ACTION_SKIP_NEXT),
+        "supports_previous": bool(actions_mask & _MEDIA_ACTION_SKIP_PREVIOUS),
+        "metadata": meta_m.group(1).strip() if meta_m else None,
+    }
+
+
+def _get_active_media_session(adb_bin: str, serial: str) -> dict[str, Any] | None:
+    res = _run_adb_safe(adb_bin, serial, "shell", "dumpsys", "media_session")
+    if res.returncode != 0:
+        return None
+    return _parse_media_session_dump(res.stdout or "")
 
 
 async def execute_phone_adb(
@@ -184,7 +252,29 @@ async def execute_phone_adb(
         if res.returncode != 0 or not res.stdout:
             return {"success": False, "error": "Failed capturing phone screenshot."}
         out_path.write_bytes(res.stdout)
-        return {"success": True, "path": str(out_path), "bytes": len(res.stdout)}
+        return {
+            "success": True,
+            "path": str(out_path),
+            "bytes": len(res.stdout),
+            "_live_image_bytes": res.stdout,
+            "_live_image_mime": "image/png",
+            "output": f"Captured phone screenshot ({len(res.stdout)} bytes) and sent image to live vision.",
+        }
+
+    if action == "media_status":
+        sess = _get_active_media_session(adb_bin, serial)
+        if not sess:
+            return {"success": True, "active": False, "output": "No active media session on phone."}
+        return {
+            "success": True,
+            "active": True,
+            **sess,
+            "output": (
+                f"Active media: {sess.get('metadata') or 'Unknown'} "
+                f"({sess['package']}, state={sess['state']}, "
+                f"supports_next={sess['supports_next']}, supports_previous={sess['supports_previous']})."
+            ),
+        }
 
     # Tier 2 mutating actions
     if action == "open_app":
@@ -193,13 +283,63 @@ async def execute_phone_adb(
         res = _run_adb_safe(adb_bin, serial, "shell", "monkey", "-p", raw_arg, "-c", "android.intent.category.LAUNCHER", "1")
         return {"success": res.returncode == 0, "output": f"Launched {raw_arg}." if res.returncode == 0 else res.stderr.strip()}
 
-    if action == "media_play_pause":
-        res = _run_adb_safe(adb_bin, serial, "shell", "input", "keyevent", "85")
-        return {"success": res.returncode == 0, "output": "Toggled media play/pause."}
+    if action in ("media_play_pause", "media_next", "media_previous"):
+        before = _get_active_media_session(adb_bin, serial)
+        if before is None:
+            return {"success": False, "error": "No active media session found on phone."}
 
-    if action == "media_next":
-        res = _run_adb_safe(adb_bin, serial, "shell", "input", "keyevent", "87")
-        return {"success": res.returncode == 0, "output": "Skipped to next track."}
+        if action == "media_next" and not before.get("supports_next"):
+            return {
+                "success": False,
+                "supported": False,
+                "package": before.get("package"),
+                "state": before.get("state"),
+                "actions_mask": before.get("actions_mask"),
+                "error": (
+                    f"Active media session ({before.get('package')}) does not support skipping to next track "
+                    f"(actions={before.get('actions_mask')})."
+                ),
+            }
+        if action == "media_previous" and not before.get("supports_previous"):
+            return {
+                "success": False,
+                "supported": False,
+                "package": before.get("package"),
+                "state": before.get("state"),
+                "actions_mask": before.get("actions_mask"),
+                "error": (
+                    f"Active media session ({before.get('package')}) does not support skipping to previous track "
+                    f"(actions={before.get('actions_mask')})."
+                ),
+            }
+
+        dispatch_cmd, fallback_keycode = {
+            "media_play_pause": ("play-pause", "85"),
+            "media_next": ("next", "87"),
+            "media_previous": ("previous", "88"),
+        }[action]
+        res = _run_adb_safe(adb_bin, serial, "shell", "cmd", "media_session", "dispatch", dispatch_cmd)
+        if res.returncode != 0:
+            res = _run_adb_safe(adb_bin, serial, "shell", "input", "keyevent", fallback_keycode)
+        if res.returncode != 0:
+            return {"success": False, "error": res.stderr.strip() or f"Failed dispatching {action}."}
+
+        await asyncio.sleep(0.25)
+        after = _get_active_media_session(adb_bin, serial)
+        state_before = before.get("state")
+        state_after = after.get("state") if after else None
+        meta = (after or before).get("metadata")
+        return {
+            "success": True,
+            "package": before.get("package"),
+            "state_before": state_before,
+            "state_after": state_after,
+            "metadata": meta,
+            "output": (
+                f"Dispatched '{dispatch_cmd}' to {before.get('package')} "
+                f"({state_before} -> {state_after}; track: {meta or 'unknown'})."
+            ),
+        }
 
     if action == "volume_up":
         res = _run_adb_safe(adb_bin, serial, "shell", "input", "keyevent", "24")
@@ -239,10 +379,12 @@ async def execute_phone_adb(
 _PHONE_ADB_SCHEMA: dict[str, Any] = {
     "name": "phone_adb",
     "description": (
-        "Inspect or safely control the user's connected Android phone over ADB. "
+        "PRIMARY tool for inspecting or safely controlling the user's personal Android phone "
+        "over local USB or Wi-Fi ADB (prefer this over remote fleet tools like dronzer_* for the "
+        "user's own phone). "
         "Tier-1 read-only actions ('status', 'battery', 'notifications', 'foreground_app', "
-        "'screen_state', 'list_packages', 'screenshot') run immediately. "
-        "Tier-2 mutating actions ('open_app', 'media_play_pause', 'media_next', 'volume_up', "
+        "'screen_state', 'list_packages', 'screenshot', 'media_status') run immediately. "
+        "Tier-2 mutating actions ('open_app', 'media_play_pause', 'media_next', 'media_previous', 'volume_up', "
         "'volume_down', 'ring_phone', 'tap', 'input_text', 'toggle_dnd') require confirmed=true "
         "after user confirmation. Destructive/root/wipe commands are strictly blocked."
     ),
