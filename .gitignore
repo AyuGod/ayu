@@ -65,6 +65,7 @@ NVIDIA Corporation/
 
 # Packages, Nested MCP Repos, Scratch, Backups & Review Artifacts
 src/packages/
+src/server/dronzer/
 src/tools/mcp/whatsapp-mcp/
 src/tools/mcp/windows-mcp/
 scratch/
