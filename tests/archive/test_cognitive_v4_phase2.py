@@ -1,4 +1,4 @@
-"""
+﻿"""
 A.Y.U. Cognitive Engine v4.0 — Phase 2 Verification Test Suite
 ══════════════════════════════════════════════════════════════
 Verifies:
@@ -28,7 +28,7 @@ from brain.cognitive.sensory.coverage import (
     ChannelStatus,
     ChannelCoverageRecord,
 )
-from brain.cognitive.sensory.phone_bridge import (
+from connections.phone.phone_bridge import (
     PhoneBridge,
     MobileNotificationEnvelope,
 )

@@ -58,10 +58,19 @@ export interface SavedPlaceEntity {
   zoom: number;
 }
 
+export interface PlottedPointEntity {
+  id: string;
+  label: string;
+  lat: number;
+  lon: number;
+  createdAt: number;
+}
+
 export type OverlayPickResult =
   | { kind: "flight"; item: FlightEntity }
   | { kind: "hazard"; item: HazardEntity }
-  | { kind: "place"; item: SavedPlaceEntity };
+  | { kind: "place"; item: SavedPlaceEntity }
+  | { kind: "point"; item: PlottedPointEntity };
 
 const TILE_SIZE = 256;
 
@@ -203,11 +212,13 @@ export class OverlayRenderer {
     flights: FlightEntity[];
     hazards: HazardEntity[];
     places: SavedPlaceEntity[];
+    plottedPoints?: PlottedPointEntity[];
     focusedFlightHex: string | null;
     selectedFlightRoute?: FlightRouteInfo | null;
   }): void {
     if (!this.ready) return;
-    if (!opts.flights.length && !opts.hazards.length && !opts.places.length && !opts.selectedFlightRoute) return;
+    const plottedPoints = opts.plottedPoints ?? [];
+    if (!opts.flights.length && !opts.hazards.length && !opts.places.length && !plottedPoints.length && !opts.selectedFlightRoute) return;
     const gl = this.gl;
     const camDist = Math.hypot(opts.camPos[0], opts.camPos[1], opts.camPos[2]);
     const scale = clamp(camDist * 0.011, 0.004, 0.028);
@@ -242,6 +253,34 @@ export class OverlayRenderer {
         pushRing3D(pins, pos, east, north, s * 1.15, s * (1.35 + 0.15 * pulse), 16);
       }
       this.drawTris(pins, 0.16, 0.96, 0.72, 0.95);
+    }
+
+    // 1b. Plotted Client / Target Points (crisp pinpoint + expanding concentric wave ripples)
+    if (plottedPoints.length) {
+      const cores: number[] = [];
+      const waves: number[] = [];
+      const ptScale = clamp(camDist * 0.0055, 0.0028, 0.014);
+      for (let i = 0; i < plottedPoints.length; i++) {
+        const pt = plottedPoints[i];
+        const pos = latLonToVec3(pt.lat, pt.lon, 1.007);
+        const { east, north } = this.surfaceBasis(pos);
+        const s = ptScale;
+        const pN: Vec3 = [pos[0] + north[0] * s, pos[1] + north[1] * s, pos[2] + north[2] * s];
+        const pS: Vec3 = [pos[0] - north[0] * s, pos[1] - north[1] * s, pos[2] - north[2] * s];
+        const pE: Vec3 = [pos[0] + east[0] * s, pos[1] + east[1] * s, pos[2] + east[2] * s];
+        const pW: Vec3 = [pos[0] - east[0] * s, pos[1] - east[1] * s, pos[2] - east[2] * s];
+        pushTri(cores, pN, pE, pS);
+        pushTri(cores, pN, pS, pW);
+
+        const phase1 = (opts.time * 0.85 + i * 0.25) % 1.0;
+        const phase2 = (opts.time * 0.85 + i * 0.25 + 0.5) % 1.0;
+        const r1 = s * (1.2 + phase1 * 3.4);
+        const r2 = s * (1.2 + phase2 * 3.4);
+        pushRing3D(waves, pos, east, north, r1, r1 + s * 0.34, 24);
+        pushRing3D(waves, pos, east, north, r2, r2 + s * 0.26, 24);
+      }
+      this.drawTris(cores, 0.13, 0.90, 1.0, 0.98);
+      this.drawTris(waves, 0.13, 0.90, 1.0, 0.52);
     }
 
     // 2. Earthquakes (waving ripple), Wildfires, Cyclones (spinning vortex), Volcanoes
@@ -398,11 +437,13 @@ export class OverlayRenderer {
     flights: FlightEntity[];
     hazards: HazardEntity[];
     places: SavedPlaceEntity[];
+    plottedPoints?: PlottedPointEntity[];
     focusedFlightHex: string | null;
     selectedFlightRoute?: FlightRouteInfo | null;
   }): void {
     if (!this.ready) return;
-    if (!opts.flights.length && !opts.hazards.length && !opts.places.length && !opts.selectedFlightRoute) return;
+    const plottedPoints = opts.plottedPoints ?? [];
+    if (!opts.flights.length && !opts.hazards.length && !opts.places.length && !plottedPoints.length && !opts.selectedFlightRoute) return;
     const gl = this.gl;
 
     const worldSize = TILE_SIZE * Math.pow(2, opts.zoom);
@@ -453,6 +494,27 @@ export class OverlayRenderer {
         pushRing2D(pins, sx, sy, 11, 13.5 + 3 * pulse);
       }
       this.drawTris(pins, 0.16, 0.96, 0.72, 0.94);
+    }
+
+    // 1b. Plotted Client / Target Points (2D pinpoint + expanding concentric wave ripples)
+    if (plottedPoints.length) {
+      const cores: number[] = [];
+      const waves: number[] = [];
+      for (let i = 0; i < plottedPoints.length; i++) {
+        const pt = plottedPoints[i];
+        const [sx, sy] = toPixel(pt.lat, pt.lon);
+        if (sx < -60 || sx > opts.viewportW + 60 || sy < -60 || sy > opts.viewportH + 60) continue;
+        pushTri(cores, pxToNDC(sx, sy - 9), pxToNDC(sx + 8, sy), pxToNDC(sx, sy + 9));
+        pushTri(cores, pxToNDC(sx, sy - 9), pxToNDC(sx, sy + 9), pxToNDC(sx - 8, sy));
+        const p1 = (opts.time * 0.85 + i * 0.25) % 1.0;
+        const p2 = (opts.time * 0.85 + i * 0.25 + 0.5) % 1.0;
+        const r1 = 10 + p1 * 34;
+        const r2 = 10 + p2 * 34;
+        pushRing2D(waves, sx, sy, r1, r1 + 3.0, 24);
+        pushRing2D(waves, sx, sy, r2, r2 + 2.2, 24);
+      }
+      this.drawTris(cores, 0.13, 0.90, 1.0, 0.98);
+      this.drawTris(waves, 0.13, 0.90, 1.0, 0.55);
     }
 
     // 2. Earthquakes, Wildfires, Cyclones, Volcanoes
@@ -596,6 +658,7 @@ export class OverlayRenderer {
     flights: FlightEntity[];
     hazards: HazardEntity[];
     places: SavedPlaceEntity[];
+    plottedPoints?: PlottedPointEntity[];
   }): OverlayPickResult | null {
     let best: OverlayPickResult | null = null;
     let bestDistSq = 16 * 16;
@@ -614,6 +677,15 @@ export class OverlayRenderer {
       return { x: originX + nx * worldSize, y: originY + ny * worldSize };
     };
 
+    for (const pt of opts.plottedPoints ?? []) {
+      const sp = toScreen(pt.lat, pt.lon, 1.007);
+      if (!sp) continue;
+      const d = (opts.clientX - sp.x) ** 2 + (opts.clientY - sp.y) ** 2;
+      if (d < bestDistSq) {
+        bestDistSq = d;
+        best = { kind: "point", item: pt };
+      }
+    }
     for (const pl of opts.places) {
       const sp = toScreen(pl.lat, pl.lon, 1.006);
       if (!sp) continue;

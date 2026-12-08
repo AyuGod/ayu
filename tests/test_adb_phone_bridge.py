@@ -19,12 +19,12 @@ SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
-from brain.cognitive.sensory.adb_phone_daemon import (
+from connections.phone.daemon import (
     AdbPhoneDaemon,
     PhoneBridgeHttpIngress,
     parse_dumpsys_notifications,
 )
-from brain.cognitive.sensory.phone_bridge import BridgeValidator, PhoneBridge
+from connections.phone.phone_bridge import BridgeValidator, PhoneBridge
 from tools.builtins.phone_adb_tool import execute_phone_adb
 
 _SAMPLE_DUMPSYS = """
@@ -196,3 +196,268 @@ def test_adb_phone_daemon_dedup_across_restart(tmp_path: Path) -> None:
     ):
         d2._poll_notifications_once("192.168.1.50:5555")
     assert posted2 == []
+
+
+def test_incoming_call_detection_across_oems_and_apps() -> None:
+    from connections.phone.daemon import parse_dumpsys_notifications_detailed
+
+    raw = """
+      NotificationRecord(0x111 pkg=com.samsung.android.incallui user=UserHandle{0} id=1 tag=null key=0|com.samsung.android.incallui|1|null|1001)
+        extras={
+          android.title=String (The Wolf)
+          android.text=String (Incoming call)
+        }
+        category=call
+      NotificationRecord(0x222 pkg=com.whatsapp user=UserHandle{0} id=2 tag=null key=0|com.whatsapp|2|null|1002)
+        extras={
+          android.title=String (Alice)
+          android.text=String (Incoming voice call)
+        }
+      NotificationRecord(0x333 pkg=org.telegram.messenger user=UserHandle{0} id=3 tag=null key=0|org.telegram.messenger|3|null|1003)
+        extras={
+          android.title=String (Bob)
+          android.text=String (Hey, are you free?)
+        }
+    """
+    parsed = parse_dumpsys_notifications_detailed(raw)
+    assert parsed["0|com.samsung.android.incallui|1|null|1001"][3] is True
+    assert parsed["0|com.whatsapp|2|null|1002"][3] is True
+    assert parsed["0|org.telegram.messenger|3|null|1003"][3] is False
+
+
+def test_cognitive_bridge_bypasses_llm_for_incoming_calls(tmp_path: Path, monkeypatch: Any) -> None:
+    import json
+    from connections.phone import call_policy
+    from core.cognitive_bridge import AyuCognitiveBridge
+
+    cfg_path = tmp_path / "calls.json"
+    cfg_path.write_text(
+        json.dumps({
+            "categories": {"friends": [{"name": "The Wolf", "aliases": ["your friend Pranjal", "Pranjal"], "numbers": []}], "family": [], "business": [], "others": []},
+            "spam": {},
+        }),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(call_policy, "_default_evaluator", call_policy.CallPolicyEvaluator(cfg_path))
+
+    bridge = AyuCognitiveBridge(in_memory=True)
+    ingested: list[Any] = []
+    emitted: list[Any] = []
+    bridge.ingest_chat_message = lambda **kwargs: ingested.append(kwargs)  # type: ignore[method-assign]
+    bridge.proactive.emit_event = lambda ev: emitted.append(ev)  # type: ignore[method-assign]
+
+    bridge.phone_bridge.ingest_envelope({
+        "app_pkg": "com.whatsapp",
+        "sender_title": "The Wolf",
+        "text_body": "Incoming voice call",
+        "thread_key": "0|com.whatsapp|call|1",
+        "is_group": False,
+        "action_taken": "POSTED",
+        "metadata": {"is_incoming_call": True},
+    })
+
+    assert ingested == []
+    assert len(emitted) == 1
+    assert emitted[0].event_type == "INCOMING_CALL"
+    assert any(n in emitted[0].message for n in ("The Wolf", "Pranjal", "your friend Pranjal"))
+
+
+def test_call_policy_priority_and_spam_filtering(tmp_path: Path) -> None:
+    import json
+    from connections.phone.call_policy import CallPolicyEvaluator
+
+    cfg_path = tmp_path / "calls.json"
+    cfg_path.write_text(
+        json.dumps({
+            "categories": {
+                "family": [{"name": "The Wolf", "aliases": ["your Dad", "Papa"], "numbers": ["+91 98765 43210"]}],
+                "friends": ["Pranjal Singh"],
+                "business": [{"name": "Client", "aliases": ["Acme Corp"], "numbers": []}],
+                "others": ["Dr. Rao"],
+            },
+            "spam": {
+                "ignore_suspected_spam": True,
+                "ignore_telemarketer_prefixes": ["140", "160", "1800"],
+                "blocked_numbers": ["+91 99887 76655"],
+                "spam_keywords": ["suspected spam", "telemarketer"],
+            },
+        }),
+        encoding="utf-8",
+    )
+
+    ev = CallPolicyEvaluator(cfg_path)
+    dad_saved = ev.classify("The Wolf", "Incoming call")
+    assert dad_saved.tier_name == "URGENT_VOICE_INTERRUPT"
+    assert dad_saved.display_name in ("your Dad", "Papa")
+
+    # Unsaved number in list -> speaks random alias instead of raw digits
+    dad_unsaved = ev.classify("+919876543210", "Incoming call")
+    assert dad_unsaved.category == "family"
+    assert dad_unsaved.display_name in ("your Dad", "Papa")
+    assert ev.classify("Pranjal Singh", "Incoming voice call").tier_name == "URGENT_VOICE_INTERRUPT"
+    assert ev.classify("Acme Corp", "Incoming call").category == "business"
+    assert ev.classify("Dr. Rao", "Incoming call").category == "others"
+
+    # Non-priority unknown caller -> SOFT_VOICE_NUDGE
+    unknown = ev.classify("Random Person", "Incoming call")
+    assert unknown.tier_name == "SOFT_VOICE_NUDGE"
+    assert unknown.is_spam is False
+
+    # Spam cases -> SILENT_RECORD
+    assert ev.classify("Suspected spam", "Incoming call").is_spam is True
+    assert ev.classify("+91 1409123456", "Incoming call").is_spam is True
+    assert ev.classify("1800123456", "Incoming call").is_spam is True
+    assert ev.classify("+91 99887 76655", "Incoming call").is_spam is True
+    assert ev.classify("9999999999", "Incoming call").is_spam is True
+
+
+def test_cognitive_bridge_drops_spam_and_routes_priority_calls(tmp_path: Path, monkeypatch: Any) -> None:
+    import json
+    from brain.awareness.proactive.contracts import ModalityTier
+    from connections.phone import call_policy
+    from core.cognitive_bridge import AyuCognitiveBridge
+
+    cfg_path = tmp_path / "calls.json"
+    cfg_path.write_text(
+        json.dumps({
+            "categories": {"friends": ["Pranjal Singh"], "family": [], "business": [], "others": []},
+            "spam": {"ignore_suspected_spam": True, "ignore_telemarketer_prefixes": ["140"], "blocked_numbers": [], "spam_keywords": ["suspected spam"]},
+        }),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(call_policy, "_default_evaluator", call_policy.CallPolicyEvaluator(cfg_path))
+
+    bridge = AyuCognitiveBridge(in_memory=True)
+    ingested: list[Any] = []
+    emitted: list[Any] = []
+    bridge.ingest_chat_message = lambda **kwargs: ingested.append(kwargs)  # type: ignore[method-assign]
+    bridge.proactive.emit_event = lambda ev: emitted.append(ev)  # type: ignore[method-assign]
+
+    # 1. Spam call -> completely ignored
+    bridge.phone_bridge.ingest_envelope({
+        "app_pkg": "com.google.android.dialer",
+        "sender_title": "1409876543",
+        "text_body": "Suspected spam",
+        "thread_key": "0|dialer|spam|1",
+        "is_group": False,
+        "action_taken": "POSTED",
+        "metadata": {"is_incoming_call": True},
+    })
+    assert emitted == []
+    assert ingested == []
+
+    # 2. Priority call -> URGENT_VOICE_INTERRUPT
+    bridge.phone_bridge.ingest_envelope({
+        "app_pkg": "com.whatsapp",
+        "sender_title": "Pranjal Singh",
+        "text_body": "Incoming voice call",
+        "thread_key": "0|wa|call|2",
+        "is_group": False,
+        "action_taken": "POSTED",
+        "metadata": {"is_incoming_call": True},
+    })
+    assert len(emitted) == 1
+    assert emitted[0].min_tier == ModalityTier.URGENT_VOICE_INTERRUPT
+
+    # 3. Unknown non-spam call -> SOFT_VOICE_NUDGE
+    bridge.phone_bridge.ingest_envelope({
+        "app_pkg": "com.google.android.dialer",
+        "sender_title": "Delivery Guy",
+        "text_body": "Incoming call",
+        "thread_key": "0|dialer|call|3",
+        "is_group": False,
+        "action_taken": "POSTED",
+        "metadata": {"is_incoming_call": True},
+    })
+    assert len(emitted) == 2
+    assert emitted[1].min_tier == ModalityTier.SOFT_VOICE_NUDGE
+    assert ingested == []
+
+
+def test_frontend_engine_system_turn_ignores_addressee_gate_suppression() -> None:
+    import time
+    from speech.filters import ArbiterDecisionType
+    from speech.frontend_engine import LiveSessionEngine
+
+    worker = LiveSessionEngine.__new__(LiveSessionEngine)
+    worker._system_turn_active = True
+    worker._system_turn_until = time.monotonic() + 10.0
+    worker._text_turn_active = True
+    worker._text_prompt_authorized = False
+    worker._is_authorized_turn = True
+    worker._suppress_current_turn_audio = False
+    worker._last_arbiter_result = None
+    worker._turn_audio_needs_reset = False
+    worker._wake_triggered_this_turn = False
+    worker._addressee_eval_pending = True
+
+    # Empty ambient noise during system turn must not schedule AddresseeGate evaluation
+    worker._evaluate_addressee_turn("")
+    assert worker._addressee_eval_pending is False
+
+    # SILENCE and OFFER_CONFIRMATION must not suppress an active system turn
+    silence_res = SimpleNamespace(
+        decision=ArbiterDecisionType.SILENCE,
+        explanation="Neural VAD classified audio as non-vocal ambient noise.",
+        final_confidence=0.0,
+        telemetry_payload={},
+    )
+    worker._apply_arbiter_result(silence_res, "")
+    assert worker._suppress_current_turn_audio is False
+    assert worker._is_authorized_turn is True
+
+    confirm_res = SimpleNamespace(
+        decision=ArbiterDecisionType.OFFER_CONFIRMATION,
+        explanation="Low confidence",
+        final_confidence=0.3,
+        emit_audio=False,
+        telemetry_payload={},
+    )
+    worker._apply_arbiter_result(confirm_res, "")
+    assert worker._is_authorized_turn is True
+    assert worker._text_turn_active is True
+
+
+def test_manage_call_priority_tool_clarification_and_add(tmp_path: Path, monkeypatch: Any) -> None:
+    import asyncio
+    import json
+    from connections.phone import call_policy
+    from tools.builtins.call_priority_tool import execute_manage_call_priority
+
+    cfg_path = tmp_path / "calls.json"
+    cfg_path.write_text(
+        json.dumps({"categories": {"family": [], "friends": [], "business": [], "others": []}, "spam": {}}),
+        encoding="utf-8",
+    )
+    ev = call_policy.CallPolicyEvaluator(cfg_path)
+    monkeypatch.setattr(call_policy, "_default_evaluator", ev)
+
+    # Simulate an incoming call from "Rahul"
+    ev.record_last_caller("Rahul", "Incoming call", "com.whatsapp")
+
+    # 1. Missing category -> asks which category + optional aliases
+    res_ask = asyncio.run(execute_manage_call_priority(action="add_priority", name="this contact"))
+    assert res_ask["success"] is False
+    assert res_ask["needs_clarification"] is True
+    assert "Rahul" in res_ask["question"]
+    assert "family" in res_ask["question"]
+
+    # 2. Category provided without aliases -> adds and asks for optional alias
+    res_added = asyncio.run(execute_manage_call_priority(action="add_priority", category="friends", name="this contact"))
+    assert res_added["success"] is True
+    assert res_added["ask_optional_alias"] is True
+    assert ev.classify("Rahul", "Incoming call").tier_name == "URGENT_VOICE_INTERRUPT"
+    assert ev.classify("Rahul", "Incoming call").category == "friends"
+
+    # 3. Merge optional alias -> speaks alias
+    res_alias = asyncio.run(
+        execute_manage_call_priority(action="add_priority", category="friends", name="Rahul", aliases=["your friend Rahul"])
+    )
+    assert res_alias["success"] is True
+    assert res_alias["ask_optional_alias"] is False
+    assert ev.classify("Rahul", "Incoming call").display_name == "your friend Rahul"
+
+    # 4. Block spam number
+    res_spam = asyncio.run(execute_manage_call_priority(action="block_spam", name="+91 99112 23344"))
+    assert res_spam["success"] is True
+    assert ev.classify("+919911223344", "Incoming call").is_spam is True

@@ -310,148 +310,15 @@ async def execute_spawn_dev_agent(
     return {"status": "started", "message": msg, "success": True, "output": msg}
 
 
-_CROSS_PLATFORM_APPS: frozenset[str] = frozenset({
-    "whatsapp",
-    "whatsapp business",
-    "instagram",
-    "telegram",
-    "youtube",
-    "chrome",
-    "gmail",
-    "maps",
-    "spotify",
-    "settings",
-    "camera",
-    "discord",
-})
-
-
-def _is_phone_adb_online(context: dict[str, Any] | None = None) -> bool:
-    try:
-        from brain.cognitive.sensory.adb_phone_daemon import AdbPhoneDaemon
-
-        daemon = AdbPhoneDaemon.get_active_instance()
-        if daemon is not None and daemon.active_serial:
-            return True
-    except Exception:
-        pass
-    try:
-        from tools.registry.toolroute import _has_online_local_adb
-
-        online, _ = _has_online_local_adb(context)
-        return bool(online)
-    except Exception:
-        return False
-
-
 async def execute_open_app(
     args: dict[str, Any],
     context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Launches an application on PC (`actions.system.open_app`) or connected Android phone (`phone_adb`)."""
-    raw_target = str(args.get("target") or "").strip().lower()
-    app_name = str(args.get("app_name") or args.get("app") or "").strip()
-
-    if (not raw_target or raw_target == "auto") and app_name:
-        on_pc = True
-        try:
-            from actions.system.open_app import is_app_installed_windows
-            on_pc = is_app_installed_windows(app_name)
-        except Exception as pc_exc:
-            logger.warning("[System:open_app] Windows install check failed: %s", pc_exc)
-        on_phone = _is_phone_adb_online(context)
-        logger.info(
-            "[System:open_app] Resolving '%s': raw_target=%r, on_pc=%s, on_phone=%s",
-            app_name,
-            raw_target or "auto",
-            on_pc,
-            on_phone,
-        )
-
-        if app_name.lower() in _CROSS_PLATFORM_APPS:
-            if on_pc and on_phone:
-                question = f"Do you want me to open {app_name} on your PC or on your phone?"
-                try:
-                    from brain.cognitive.doubts import DoubtEngine, detect_locale  # pyrefly: ignore[missing-module-attribute]
-
-                    ctx = context if isinstance(context, dict) else {}
-                    utt = str(ctx.get("user_utterance") or "")
-                    lang = detect_locale(utt) if utt else "en"
-                    DoubtEngine.get_instance().clarify_any(
-                        raw_target=app_name,
-                        entity_type="DEVICE",
-                        candidates=["PC", "Phone (ADB)"],
-                        language=lang,
-                    )
-                except Exception as doubt_exc:
-                    logger.warning("[System:open_app] DoubtEngine note: %s", doubt_exc)
-                return {
-                    "success": False,
-                    "needs_clarification": True,
-                    "spoken_question": question,
-                    "candidates": ["PC", "Phone (ADB)"],
-                    "output": question,
-                }
-            elif on_phone and not on_pc:
-                raw_target = "phone"
-            elif not on_pc and not on_phone:
-                return {
-                    "status": "error",
-                    "success": False,
-                    "app_not_installed": True,
-                    "output": f"'{app_name}' is not installed on this PC and no phone (ADB) is connected.",
-                }
-
-    target = raw_target or "pc"
-    if target in ("phone", "mobile", "android"):
-        try:
-            from tools.builtins.phone_adb_tool import execute_phone_adb
-
-            app_name = str(args.get("app_name") or args.get("app") or "").strip()
-            pkg_map = {
-                "whatsapp": "com.whatsapp",
-                "whatsapp business": "com.whatsapp.w4b",
-                "instagram": "com.instagram.android",
-                "telegram": "org.telegram.messenger",
-                "youtube": "com.google.android.youtube",
-                "chrome": "com.android.chrome",
-                "gmail": "com.google.android.gm",
-                "maps": "com.google.android.apps.maps",
-                "spotify": "com.spotify.music",
-                "camera": "com.android.camera",
-                "settings": "com.android.settings",
-            }
-            pkg = pkg_map.get(app_name.lower(), app_name)
-            if "." not in pkg and app_name:
-                pkgs_res = await execute_phone_adb({"action": "list_packages"}, context=context)
-                for p in pkgs_res.get("packages") or []:
-                    if app_name.lower().replace(" ", "") in p.lower():
-                        pkg = p
-                        break
-            res = await execute_phone_adb(
-                {"action": "open_app", "arg": pkg, "confirmed": True},
-                context=context,
-            )
-            out_phone: dict[str, Any] = {
-                "status": "success" if res.get("success") else "error",
-                "output": res.get("output") or res.get("error", ""),
-                "success": bool(res.get("success")),
-            }
-            if not out_phone["success"]:
-                out_phone["error"] = res.get("error") or res.get("output") or "Phone ADB open_app failed."
-            return out_phone
-        except Exception as exc:
-            logger.error("[System:open_app:phone] Execution failed: %s", exc)
-            return {"status": "error", "error": str(exc), "output": f"Error opening phone app: {exc}", "success": False}
-
+    """Thin tool-registry wrapper delegating PC and Phone app launches to `actions.system.open_app`."""
     try:
-        from actions.system.open_app import is_app_installed_windows, open_app
-        res = open_app(parameters=args)
-        success = not res.lower().startswith("could not") and not res.lower().startswith("failed")
-        out: dict[str, Any] = {"status": "success" if success else "warning", "output": res, "success": success}
-        if not success and app_name and not is_app_installed_windows(app_name):
-            out["app_not_installed"] = True
-        return out
+        from actions.system.open_app import open_app_structured
+
+        return await open_app_structured(args, context=context)
     except Exception as exc:
         logger.error("[System:open_app] Execution failed: %s", exc)
         return {"status": "error", "error": str(exc), "output": f"Error opening application: {exc}", "success": False}

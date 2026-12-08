@@ -234,7 +234,7 @@ class AyuCognitiveBridge:
         eng = getattr(self.cognitive, "engine", None)
         pb = getattr(eng, "phone_bridge", None)
         if pb is None:
-            from brain.cognitive.sensory.phone_bridge import PhoneBridge
+            from connections.phone.phone_bridge import PhoneBridge
 
             pb = PhoneBridge(coverage_monitor=getattr(eng, "coverage_monitor", None))
             if eng is not None:
@@ -260,6 +260,71 @@ class AyuCognitiveBridge:
             else:
                 body_text = f"[Phone {app_label} notification] {env.text_body or raw_sender}"
             meta: dict[str, Any] = dict(getattr(env, "metadata", None) or {})
+            is_call = bool(meta.get("is_incoming_call", False))
+            if not is_call:
+                from connections.phone.daemon import is_incoming_call_notification
+                is_call = is_incoming_call_notification(env.app_pkg, raw_sender, env.text_body or "")
+
+            if is_call:
+                try:
+                    from brain.awareness.proactive.contracts import ModalityTier, ProactiveEvent, ProactivePOV
+                    from connections.phone.call_policy import classify_call, record_last_caller
+
+                    cls = classify_call(raw_sender, env.text_body or "")
+                    if cls.is_spam:
+                        logger.info(
+                            "[PhoneCallPolicy] Ignored spam call from '%s' (%s)",
+                            raw_sender or "unknown",
+                            cls.reason,
+                        )
+                        return
+
+                    if raw_sender:
+                        record_last_caller(
+                            sender_title=raw_sender,
+                            text_body=env.text_body or "",
+                            app_pkg=env.app_pkg,
+                        )
+
+                    tier = (
+                        ModalityTier.URGENT_VOICE_INTERRUPT
+                        if cls.is_priority
+                        else ModalityTier.SOFT_VOICE_NUDGE
+                    )
+                    caller = cls.display_name or raw_sender or "Someone"
+                    call_msg = (
+                        f"Boss, {caller} is calling you."
+                        if "dialer" in env.app_pkg.lower() or "incallui" in env.app_pkg.lower() or "telecom" in env.app_pkg.lower()
+                        else f"Boss, {caller} is calling you on {app_label}."
+                    )
+                    ev = ProactiveEvent(
+                        pov=ProactivePOV.SYSTEM,
+                        event_type="INCOMING_CALL",
+                        title=f"Incoming {app_label} call",
+                        message=call_msg,
+                        severity=0.92 if cls.is_priority else 0.72,
+                        urgency=0.95 if cls.is_priority else 0.70,
+                        confidence=0.95,
+                        dedup_key=f"phone:call:{env.thread_key or caller}",
+                        topic="phone_call",
+                        ttl_s=45.0,
+                        requires_breakpoint=False,
+                        min_tier=tier,
+                        max_tier=tier,
+                        metadata={
+                            "app_pkg": env.app_pkg,
+                            "app_label": app_label,
+                            "caller": caller,
+                            "is_incoming_call": True,
+                            "call_category": cls.category,
+                            "is_priority_call": cls.is_priority,
+                        },
+                    )
+                    self.proactive.emit_event(ev)
+                except Exception as exc:
+                    logger.debug("[CognitiveBridge] Incoming call proactive note: %s", exc)
+                return
+
             meta.update({
                 "app_pkg": env.app_pkg,
                 "app_label": app_label,
@@ -318,7 +383,7 @@ class AyuCognitiveBridge:
 
         if not in_memory and os.environ.get("AYU_ENABLE_PHONE_ADB", "").strip().lower() in ("1", "true", "yes", "on"):
             try:
-                from brain.cognitive.sensory.adb_phone_daemon import AdbPhoneDaemon
+                from connections.phone.daemon import AdbPhoneDaemon
 
                 poll_s = float(os.environ.get("AYU_PHONE_POLL_SEC", "2.5") or 2.5)
                 auto_tcpip = os.environ.get("AYU_PHONE_AUTO_TCPIP", "1").strip().lower() not in ("0", "false", "no")
@@ -839,6 +904,15 @@ class AyuCognitiveBridge:
             and not ctx.get("tainted")
         ):
             return ToolAuthorization(True, "OBSERVE", 0, "Read-only tool")
+
+        if (
+            low == "phone_adb"
+            and str(args.get("action") or "status").strip().lower()
+            in {"status", "battery", "screen_state", "media_status", "notifications", "foreground_app", "list_packages"}
+            and "provenance" not in ctx
+            and not ctx.get("tainted")
+        ):
+            return ToolAuthorization(True, "OBSERVE", 0, "Read-only phone_adb query")
 
         # WhatsApp read-all & trusted-contact allowlist policy (.config/config/whatsapp.json)
         if low.startswith("whatsapp__") or low == "whatsapp_allowlist":

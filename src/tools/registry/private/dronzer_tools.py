@@ -32,7 +32,7 @@ DRONZER_TOOL_DEFINITIONS: list[dict[str, Any]] = [
             "Executes an operational command on a live connected Android device over WebSocket. "
             "Supported commands:\n"
             "• Visual & Screen: 'c1' (front camera snapshot), 'c2' (rear camera snapshot), 'ss' (screenshot), 'monster' (rapid multi-lens capture).\n"
-            "• Location & Telemetry: 'location' (real-time GPS coords and address), 'sensors' (accelerometer, gyro, light), 'info' (hardware, OS, display).\n"
+            "• Location & Telemetry: 'location' (real-time GPS coords and address — exact lat/lon can be plotted on the Globe via globe_control(action='plot_point', lat=..., lon=..., place_name=<device_id>)), 'sensors' (accelerometer, gyro, light), 'info' (hardware, OS, display).\n"
             "• Communication & Data: 'sms' (SMS dump), 'calllogs' (call history), 'contacts' (address book), 'notifs' (intercepted notifications), 'gallery' (media index).\n"
             "• Hardware & System: 'sys_set' (arg: 'flashlight on/off', 'brightness <0-255>', 'volume <0-15>', 'wifi on/off', 'bluetooth on/off'), 'sys_get' (settings dump), 'vibrate' (haptic pulse), 'clc' (clear cache).\n"
             "• Remote ADB & Terminal: 'adb' (arg: e.g. 'pm list packages -3', 'dumpsys battery'), 'adb_port', 'adb_toggle'.\n"

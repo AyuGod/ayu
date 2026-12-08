@@ -1,4 +1,4 @@
-"""
+﻿"""
 Danger-Restricted Android ADB Voice/Agent Tool (`phone_adb`).
 ═════════════════════════════════════════════════════════════
 Provides 3-tier gated ADB access for AYU:
@@ -20,7 +20,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from brain.cognitive.sensory.adb_phone_daemon import (
+from connections.phone.daemon import (
     parse_dumpsys_notifications,
     resolve_adb_binary,
 )
@@ -240,9 +240,10 @@ async def execute_phone_adb(
         return {"success": res.returncode == 0, "awake": awake}
 
     if action == "list_packages":
-        res = _run_adb_safe(adb_bin, serial, "shell", "pm", "list", "packages", "-3")
+        pm_args = ("shell", "pm", "list", "packages") if raw_arg.lower() == "all" else ("shell", "pm", "list", "packages", "-3")
+        res = _run_adb_safe(adb_bin, serial, *pm_args)
         pkgs = [ln.replace("package:", "").strip() for ln in (res.stdout or "").splitlines() if ln.strip()]
-        return {"success": res.returncode == 0, "count": len(pkgs), "packages": pkgs[:100]}
+        return {"success": res.returncode == 0, "count": len(pkgs), "packages": pkgs[:200]}
 
     if action == "screenshot":
         out_dir = Path(".logs/tmp")

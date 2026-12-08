@@ -311,7 +311,7 @@ def _dispatch_globe_commands(
     # Check saved places first, then geocode if location/place_name provided without explicit lat/lon
     resolved_name: str | None = None
     lookup_query = location or place_name
-    if lookup_query and (lat is None or lon is None) and action not in ("focus_flight", "find_flight_to", "save_place", "delete_place"):
+    if lookup_query and (lat is None or lon is None) and action not in ("focus_flight", "find_flight_to", "save_place", "delete_place", "clear_points"):
         try:
             sys.path.insert(0, str(GLOBE_DIR / ".abilities"))
             from places import SavedPlacesManager  # type: ignore[import-not-found]
@@ -326,7 +326,7 @@ def _dispatch_globe_commands(
         except Exception:
             pass
 
-    if lookup_query and (lat is None or lon is None) and action not in ("find_flight_to", "save_place", "delete_place"):
+    if lookup_query and (lat is None or lon is None) and action not in ("find_flight_to", "save_place", "delete_place", "clear_points"):
         qs = urllib.parse.urlencode({"q": lookup_query})
         geo = _http_json(f"{base_url}/api/geocode?{qs}", method="GET", timeout=4.0)
         results = (geo or {}).get("results") or []
@@ -505,6 +505,43 @@ def _dispatch_globe_commands(
         res = _http_json(f"{base_url}/api/abilities/places", method="POST", payload={"op": "delete", "name": target_name})
         _http_json(f"{base_url}/api/control", method="POST", payload={"action": "refresh_places"})
         return {"ok": bool((res or {}).get("removed")), "output": f"Removed saved place '{target_name}'." if (res or {}).get("removed") else f"Saved place '{target_name}' not found."}
+
+    if action == "plot_point":
+        if lat is None or lon is None:
+            return {"ok": False, "output": "Provide lat and lon (or a resolvable location) to plot a point on the globe."}
+        label = str(place_name or resolved_name or location or f"{float(lat):.5f}, {float(lon):.5f}").strip()
+        point_id = label.lower().replace(" ", "_")
+        payload = {
+            "action": "plot_point",
+            "id": point_id,
+            "label": label,
+            "lat": float(lat),
+            "lon": float(lon),
+            "zoom": float(zoom) if zoom is not None else 15.5,
+            "jump": True,
+        }
+        _http_json(f"{base_url}/api/control", method="POST", payload=payload)
+        return {
+            "ok": True,
+            "port": port,
+            "id": point_id,
+            "label": label,
+            "lat": float(lat),
+            "lon": float(lon),
+            "output": f"Plotted '{label}' at {float(lat):.5f}°, {float(lon):.5f}° with wave ping on Globe.",
+        }
+
+    if action == "clear_points":
+        target_name = str(place_name or location or "").strip()
+        payload = {"action": "clear_points"}
+        if target_name:
+            payload["id"] = target_name.lower().replace(" ", "_")
+        _http_json(f"{base_url}/api/control", method="POST", payload=payload)
+        return {
+            "ok": True,
+            "port": port,
+            "output": f"Cleared plotted point '{target_name}'." if target_name else "Cleared all plotted points on Globe.",
+        }
 
     if lat is not None and lon is not None:
         payload: dict[str, Any] = {"action": "fly_to", "lat": float(lat), "lon": float(lon), "jump": True}

@@ -517,7 +517,10 @@
         "lock screen",
         "session management",
         "login",
-        "screensaver"
+        "screensaver",
+        "download manager",
+        "file transfer",
+        "network utility"
       ],
       "classes": [
         "CabinetWClass",
@@ -714,7 +717,9 @@
     "resqfly.exe": "SYSTEM",
     "resqfly": "SYSTEM",
     "lockapp.exe": "SYSTEM",
-    "lockapp": "SYSTEM"
+    "lockapp": "SYSTEM",
+    "fdm.exe": "SYSTEM",
+    "fdm": "SYSTEM"
   },
   "content_detection": {
     "file_extensions": {
@@ -901,32 +906,38 @@
     "chrome": {
       "Windows": "chrome",
       "Darwin": "Google Chrome",
-      "Linux": "google-chrome"
+      "Linux": "google-chrome",
+      "Android": "com.android.chrome"
     },
     "google chrome": {
       "Windows": "chrome",
       "Darwin": "Google Chrome",
-      "Linux": "google-chrome"
+      "Linux": "google-chrome",
+      "Android": "com.android.chrome"
     },
     "firefox": {
       "Windows": "firefox",
       "Darwin": "Firefox",
-      "Linux": "firefox"
+      "Linux": "firefox",
+      "Android": "org.mozilla.firefox"
     },
     "edge": {
       "Windows": "msedge",
       "Darwin": "Microsoft Edge",
-      "Linux": "microsoft-edge"
+      "Linux": "microsoft-edge",
+      "Android": "com.microsoft.emmx"
     },
     "microsoft edge": {
       "Windows": "msedge",
       "Darwin": "Microsoft Edge",
-      "Linux": "microsoft-edge"
+      "Linux": "microsoft-edge",
+      "Android": "com.microsoft.emmx"
     },
     "brave": {
       "Windows": "brave",
       "Darwin": "Brave Browser",
-      "Linux": "brave-browser"
+      "Linux": "brave-browser",
+      "Android": "com.brave.browser"
     },
     "safari": {
       "Windows": "msedge",
@@ -936,37 +947,50 @@
     "opera": {
       "Windows": "opera",
       "Darwin": "Opera",
-      "Linux": "opera"
+      "Linux": "opera",
+      "Android": "com.opera.browser"
     },
     "whatsapp": {
       "Windows": "WhatsApp",
       "Darwin": "WhatsApp",
-      "Linux": "whatsapp"
+      "Linux": "whatsapp",
+      "Android": "com.whatsapp"
+    },
+    "whatsapp business": {
+      "Windows": "WhatsApp",
+      "Darwin": "WhatsApp",
+      "Linux": "whatsapp",
+      "Android": "com.whatsapp.w4b"
     },
     "telegram": {
       "Windows": "Telegram",
       "Darwin": "Telegram",
-      "Linux": "telegram"
+      "Linux": "telegram",
+      "Android": "org.telegram.messenger"
     },
     "discord": {
       "Windows": "discord:",
       "Darwin": "Discord",
-      "Linux": "discord"
+      "Linux": "discord",
+      "Android": "com.discord"
     },
     "slack": {
       "Windows": "Slack",
       "Darwin": "Slack",
-      "Linux": "slack"
+      "Linux": "slack",
+      "Android": "com.Slack"
     },
     "zoom": {
       "Windows": "Zoom",
       "Darwin": "zoom.us",
-      "Linux": "zoom"
+      "Linux": "zoom",
+      "Android": "us.zoom.videomeetings"
     },
     "teams": {
       "Windows": "msteams",
       "Darwin": "Microsoft Teams",
-      "Linux": "teams"
+      "Linux": "teams",
+      "Android": "com.microsoft.teams"
     },
     "skype": {
       "Windows": "skype",
@@ -976,22 +1000,26 @@
     "signal": {
       "Windows": "signal",
       "Darwin": "Signal",
-      "Linux": "signal"
+      "Linux": "signal",
+      "Android": "org.thoughtcrime.securesms"
     },
     "spotify": {
       "Windows": "Spotify",
       "Darwin": "Spotify",
-      "Linux": "spotify"
+      "Linux": "spotify",
+      "Android": "com.spotify.music"
     },
     "vlc": {
       "Windows": "vlc",
       "Darwin": "VLC",
-      "Linux": "vlc"
+      "Linux": "vlc",
+      "Android": "org.videolan.vlc"
     },
     "netflix": {
       "Windows": "Netflix",
       "Darwin": "Netflix",
-      "Linux": "firefox"
+      "Linux": "firefox",
+      "Android": "com.netflix.mediaclient"
     },
     "vscode": {
       "Windows": "code",
@@ -1136,7 +1164,8 @@
     "settings": {
       "Windows": "ms-settings:",
       "Darwin": "System Preferences",
-      "Linux": "gnome-control-center"
+      "Linux": "gnome-control-center",
+      "Android": "com.android.settings"
     },
     "calculator": {
       "Windows": "calc.exe",
@@ -1151,27 +1180,59 @@
     "instagram": {
       "Windows": "Instagram",
       "Darwin": "Instagram",
-      "Linux": "firefox"
+      "Linux": "firefox",
+      "Android": "com.instagram.android"
     },
     "tiktok": {
       "Windows": "TikTok",
       "Darwin": "TikTok",
-      "Linux": "firefox"
+      "Linux": "firefox",
+      "Android": "com.zhiliaoapp.musically"
+    },
+    "youtube": {
+      "Windows": "chrome",
+      "Darwin": "Google Chrome",
+      "Linux": "google-chrome",
+      "Android": "com.google.android.youtube"
+    },
+    "gmail": {
+      "Windows": "chrome",
+      "Darwin": "Google Chrome",
+      "Linux": "google-chrome",
+      "Android": "com.google.android.gm"
+    },
+    "maps": {
+      "Windows": "bingmaps:",
+      "Darwin": "Maps",
+      "Linux": "firefox",
+      "Android": "com.google.android.apps.maps"
+    },
+    "camera": {
+      "Windows": "microsoft.windows.camera:",
+      "Darwin": "Photo Booth",
+      "Linux": "cheese",
+      "Android": "com.android.camera"
+    },
+    "play store": {
+      "Android": "com.android.vending"
     },
     "notion": {
       "Windows": "Notion",
       "Darwin": "Notion",
-      "Linux": "notion"
+      "Linux": "notion",
+      "Android": "notion.id"
     },
     "obsidian": {
       "Windows": "Obsidian",
       "Darwin": "Obsidian",
-      "Linux": "obsidian"
+      "Linux": "obsidian",
+      "Android": "md.obsidian"
     },
     "capcut": {
       "Windows": "CapCut",
       "Darwin": "CapCut",
-      "Linux": "capcut"
+      "Linux": "capcut",
+      "Android": "com.lemon.lvoverseas"
     },
     "steam": {
       "Windows": "steam",
@@ -1187,6 +1248,18 @@
       "Windows": "EpicGamesLauncher",
       "Darwin": "Epic Games Launcher",
       "Linux": "legendary"
+    },
+    "chatgpt": {
+      "Android": "com.openai.chatgpt"
+    },
+    "reddit": {
+      "Android": "com.reddit.frontpage"
+    },
+    "zomato": {
+      "Android": "com.application.zomato"
+    },
+    "chess": {
+      "Android": "com.chess"
     }
   }
 }

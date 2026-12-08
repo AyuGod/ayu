@@ -106,10 +106,11 @@ async def progress_heartbeat(
     context: dict[str, Any] | None,
     *,
     task_name: str,
-    interval_s: float = 3.5,
-    repeat_s: float = 10.0,
+    interval_s: float = 6.0,
+    repeat_s: float = 20.0,
+    max_updates: int = 2,
 ) -> AsyncIterator[None]:
-    """Emit automatic progress updates if an async tool takes longer than ``interval_s``."""
+    """Emit bounded progress updates if an async tool takes longer than ``interval_s``."""
     ctx = context if isinstance(context, dict) else {}
     # Skip heartbeat for clarify/meta tools or when no live session/ui is attached
     if task_name in {"clarify", "tool_search", "tool_describe"} or (
@@ -129,7 +130,8 @@ async def progress_heartbeat(
             pass
 
         elapsed = interval_s
-        while not done_evt.is_set():
+        updates_sent = 0
+        while not done_evt.is_set() and updates_sent < max_updates:
             emit_task_event(
                 ctx,
                 phase="progress",
@@ -138,6 +140,7 @@ async def progress_heartbeat(
                 speak=True,
                 debounce_s=max(repeat_s - 0.5, 1.0),
             )
+            updates_sent += 1
             try:
                 await asyncio.wait_for(done_evt.wait(), timeout=repeat_s)
                 return

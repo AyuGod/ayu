@@ -1,4 +1,4 @@
-"""
+﻿"""
 A.Y.U. Cognitive Engine v3.5 — Master Cognitive Coordinator & 7-Subsystem Memory Core
 ════════════════════════════════════════════════════════════════════════════════════
 Unified "Chief of Staff" orchestrator implementing the v3.5 Final Baseline Specification:
@@ -114,7 +114,7 @@ from brain.cognitive.security.pseudonymizer import (
 
 # Sensory
 from brain.cognitive.sensory.coverage import CoverageMonitor, SensorCoverageMonitor
-from brain.cognitive.sensory.phone_bridge import PhoneBridge
+from connections.phone.phone_bridge import PhoneBridge
 from brain.cognitive.utils import clamp as _clamp
 from brain.cognitive.utils import unit
 from brain.cognitive.watcher import get_cognitive_watcher

@@ -284,8 +284,10 @@ _GLOBE_TOOLS = (
                 "Use action='fly_to' with location='<city>' and flights=True to show live flights OVER a city/region "
                 "(e.g. 'Show me flights over Delhi'). Use action='find_flight_to' ONLY to find which flight is flying TO a destination "
                 "(with optional origin/country). "
-                "Can fly to any city/landmark/saved-place/coordinates, switch map style or tactical vision shader, "
-                "switch 3D/2D/Real-Earth, zoom, toggle layers, focus flights/hazards, chase satellites, or manage saved places."
+                "Can fly to any city/landmark/saved-place/coordinates, plot exact coordinates with a wave ping ('plot_point'), "
+                "switch map style or tactical vision shader, "
+                "switch 3D/2D/Real-Earth, zoom, toggle layers, focus flights/hazards, chase satellites, or manage saved places. "
+                "When plotting exact coordinates (e.g. from DRONZER !location), use action='plot_point' with lat, lon, and place_name."
             ),
             "parameters": {
                 "type": "object",
@@ -300,7 +302,8 @@ _GLOBE_TOOLS = (
                             "'show_earthquakes', 'show_wildfires', 'show_cyclones', 'show_volcanoes', 'show_all_hazards', "
                             "'focus_earthquake', 'next_earthquake', "
                             "'focus_wildfire', 'next_wildfire', 'focus_cyclone', 'next_cyclone', 'focus_volcano', 'next_volcano', "
-                            "'save_place', 'list_places', 'delete_place', 'show_places', 'hide_places', 'toggle_places', 'set_real_earth', "
+                            "'save_place', 'list_places', 'delete_place', 'show_places', 'hide_places', 'toggle_places', "
+                            "'plot_point', 'clear_points', 'set_real_earth', "
                             "'real_earth', 'holo_globe', 'clear_cache', 'reload', 'focus', 'get_state'."
                         ),
                     },

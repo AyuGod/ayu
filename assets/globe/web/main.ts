@@ -18,6 +18,7 @@ import {
   type FlightEntity,
   type FlightRouteInfo,
   type HazardEntity,
+  type PlottedPointEntity,
   type SavedPlaceEntity,
 } from "../.abilities/overlay_renderer.js";
 
@@ -83,6 +84,7 @@ class GlobeApp {
   private selectedFlightRoute: FlightRouteInfo | null = null;
   private hazards: HazardEntity[] = [];
   private savedPlaces: SavedPlaceEntity[] = [];
+  private plottedPoints: PlottedPointEntity[] = [];
   private pendingMarkCoord: { lat: number; lon: number } | null = null;
   private lastUserActivityMs = performance.now();
   private hazardsLastActiveMs = 0;
@@ -200,7 +202,8 @@ class GlobeApp {
         this.liveSatellites.length > 0 ||
         this.showFlights ||
         this.showHazards ||
-        (this.showPlaces && this.savedPlaces.length > 0)
+        (this.showPlaces && this.savedPlaces.length > 0) ||
+        this.plottedPoints.length > 0
       ) {
         this.requestRender();
       }
@@ -783,6 +786,7 @@ class GlobeApp {
         flights: this.flights,
         hazards: this.hazards,
         places: this.showPlaces ? this.savedPlaces : [],
+        plottedPoints: this.plottedPoints,
       });
       if (ovPick) {
         if (ovPick.kind === "flight") {
@@ -815,6 +819,12 @@ class GlobeApp {
             `<div class="sat-tooltip-header"><span class="sat-tooltip-dot" style="background:${col};box-shadow:0 0 8px ${col}"></span><span>${icon} ${h.title}</span></div>` +
             `<div class="sat-tooltip-row"><span class="lbl">LOC</span><span class="val">${h.lat.toFixed(2)}°, ${h.lon.toFixed(2)}°</span></div>` +
             `<div class="sat-tooltip-row"><span class="lbl">TIME</span><span class="val">${h.time_utc || "Live"}</span></div>`;
+        } else if (ovPick.kind === "point") {
+          const pt = ovPick.item;
+          this.elSatTooltip.innerHTML =
+            `<div class="sat-tooltip-header"><span class="sat-tooltip-dot" style="background:#22e6ff;box-shadow:0 0 8px #22e6ff"></span><span>📡 ${pt.label}</span></div>` +
+            `<div class="sat-tooltip-row"><span class="lbl">LAT</span><span class="val">${pt.lat.toFixed(5)}°</span></div>` +
+            `<div class="sat-tooltip-row"><span class="lbl">LON</span><span class="val">${pt.lon.toFixed(5)}°</span></div>`;
         } else {
           const p = ovPick.item;
           this.elSatTooltip.innerHTML =
@@ -1186,6 +1196,7 @@ class GlobeApp {
         flights: this.showFlights ? this.flights : [],
         hazards: this.showHazards ? this.hazards : [],
         places: this.showPlaces ? this.savedPlaces : [],
+        plottedPoints: this.plottedPoints,
         focusedFlightHex: this.focusedFlightHex,
         selectedFlightRoute: this.showFlights ? this.selectedFlightRoute : null,
       });
@@ -1216,6 +1227,7 @@ class GlobeApp {
         flights: this.showFlights ? this.flights : [],
         hazards: this.showHazards ? this.hazards : [],
         places: this.showPlaces ? this.savedPlaces : [],
+        plottedPoints: this.plottedPoints,
         focusedFlightHex: this.focusedFlightHex,
         selectedFlightRoute: this.showFlights ? this.selectedFlightRoute : null,
       });
@@ -1258,7 +1270,43 @@ class GlobeApp {
 
       for (const cmd of cmds) {
         const action = String(cmd.action || "").toLowerCase();
-        if (action === "fly_to") {
+        if (action === "plot_point") {
+          this.exitSatelliteFocus();
+          const lat = clamp(Number(cmd.lat ?? this.targetLat), -85, 85);
+          const lon = wrapLon(Number(cmd.lon ?? this.targetLon));
+          const label = String(cmd.label || cmd.place_name || `${lat.toFixed(5)}, ${lon.toFixed(5)}`);
+          const id = String(cmd.id || label.toLowerCase().replace(/\s+/g, "_"));
+          this.plottedPoints = [
+            ...this.plottedPoints.filter((p) => p.id !== id),
+            { id, label, lat, lon, createdAt: performance.now() },
+          ];
+          this.elHint.textContent = `📡 PLOTTED ${label} (${lat.toFixed(5)}°, ${lon.toFixed(5)}°)`;
+          if (cmd.fly !== false) {
+            const zoom = cmd.zoom !== undefined ? Number(cmd.zoom) : 15.5;
+            const farMove = Math.abs(lat - this.lat) > 8 || Math.abs(wrapLon(lon - this.lon)) > 8;
+            if ((cmd.jump || this.mode === "2d") && farMove && zoom >= TRANSITION_3D_TO_2D_ZOOM) {
+              this.autoRotate = false;
+              this.jumpAnim = {
+                targetLat: lat,
+                targetLon: lon,
+                targetZoom: clamp(zoom, MIN_ZOOM_3D, MAX_ZOOM_2D),
+                label,
+                phase: this.mode === "2d" || this.zoom > JUMP_OUT_ZOOM + 0.5 ? "zoom_out" : "travel",
+                phaseStartMs: performance.now(),
+                startLat: this.lat,
+                startLon: this.lon,
+                startZoom: this.zoom,
+              };
+            } else {
+              this.flyTo(lat, lon, zoom);
+            }
+          }
+          this.requestRender();
+        } else if (action === "clear_points") {
+          const targetId = cmd.id ? String(cmd.id).toLowerCase().replace(/\s+/g, "_") : "";
+          this.plottedPoints = targetId ? this.plottedPoints.filter((p) => p.id !== targetId) : [];
+          this.requestRender();
+        } else if (action === "fly_to") {
           if (this.showHazards) this.hazardsLastActiveMs = performance.now();
           if (this.showFlights) this.flightsLastActiveMs = performance.now();
           this.exitSatelliteFocus();

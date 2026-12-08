@@ -1192,6 +1192,8 @@ class LiveSessionEngine:
         self._text_turn_active: bool = False
         self._text_turn_started_at: float = 0.0
         self._text_prompt_authorized: bool = False
+        self._system_turn_active: bool = False
+        self._system_turn_until: float = 0.0
         self._authorized_voice_id: str | None = None
         self._last_authorized_voice_id: str | None = None
         self._turn_audio_needs_reset: bool = True
@@ -1367,6 +1369,8 @@ class LiveSessionEngine:
         return bool(getattr(self.ui, "muted", False))
 
     def _refresh_state(self) -> None:
+        if not hasattr(self, "_awake"):
+            return
         if not self._awake:
             state = "SLEEPING"
         elif self._muted:
@@ -1513,6 +1517,11 @@ class LiveSessionEngine:
         self._text_turn_active = True
         self._text_turn_started_at = time.monotonic()
         self._text_prompt_authorized = bool(allow_tools)
+        if not record:
+            self._system_turn_active = True
+            self._system_turn_until = time.monotonic() + 15.0
+        if not allow_tools and "[SYSTEM ANNOUNCEMENT" not in text:
+            text = f"[SYSTEM ANNOUNCEMENT — DO NOT CALL ANY TOOLS; SPEAK DIRECTLY]\n{text}"
         self._pending_turn_audio_slices.clear()
         self._pending_assistant_chunks.clear()
 
@@ -2131,6 +2140,15 @@ class LiveSessionEngine:
         task = getattr(self, "_addressee_eval_task", None)
         return task is not None and not task.done()
 
+    def _is_system_turn_active(self) -> bool:
+        """True while a startup greeting or proactive announcement is in flight."""
+        if not getattr(self, "_system_turn_active", False):
+            return False
+        if time.monotonic() >= getattr(self, "_system_turn_until", 0.0):
+            self._system_turn_active = False
+            return False
+        return True
+
     def _is_turn_authorized(self) -> bool:
         """Returns True only if the current turn has been authorized without suppression."""
         if getattr(self, "_suppress_current_turn_audio", False):
@@ -2143,6 +2161,9 @@ class LiveSessionEngine:
         Determines if speech was directed to AI vs third person in the room.
         Schedules evaluation asynchronously in executor or runs synchronously if outside loop.
         """
+        if self._is_system_turn_active() and not (user_text or "").strip():
+            self._addressee_eval_pending = False
+            return
         if self._addressee_pipeline is None:
             self._suppress_current_turn_audio = False
             self._addressee_eval_pending = False
@@ -2272,6 +2293,13 @@ class LiveSessionEngine:
             matched = getattr(self, "_last_authorized_voice_id", None)
 
         if result.decision == ArbiterDecisionType.SILENCE:
+            if (
+                self._is_system_turn_active()
+                or getattr(self, "_text_turn_active", False)
+                or getattr(self, "_text_prompt_authorized", False)
+            ):
+                _LOG.debug("[AddresseeGate] Ignoring mic SILENCE during active system/text turn.")
+                return
             reason = result.explanation or "Suppressed"
             if (
                 self._is_authorized_turn
@@ -2326,6 +2354,9 @@ class LiveSessionEngine:
             self.clear_watchdog_timer()
             self._refresh_state()
         elif result.decision == ArbiterDecisionType.OFFER_CONFIRMATION and not getattr(result, "emit_audio", False):
+            if self._is_system_turn_active() or getattr(self, "_text_turn_active", False):
+                _LOG.debug("[AddresseeGate] Ignoring OFFER_CONFIRMATION during active system/text turn.")
+                return
             self._is_authorized_turn = False
             self._text_turn_active = False
             self._text_prompt_authorized = False
@@ -3762,10 +3793,13 @@ class LiveSessionEngine:
                             flush("assistant", assistant_chunks)
                             self._start_tool_calls(calls, session)
                         elif self._is_turn_authorized() and not is_voice_registered:
-                            _LOG.info(
-                                "[AddresseeGate] Blocked %d tool call(s): speaker is not a verified registered voice",
-                                len(calls),
-                            )
+                            if self._is_system_turn_active():
+                                _LOG.debug("[AddresseeGate] Dropping %d tool call(s) during no-tool system turn.", len(calls))
+                            else:
+                                _LOG.info(
+                                    "[AddresseeGate] Blocked %d tool call(s): speaker is not a verified registered voice",
+                                    len(calls),
+                                )
                             self._schedule_tool_cancellation(calls, reason="Speaker is not a verified registered voice")
                         else:
                             gate_status = "evaluating gate..." if is_eval_active else "awaiting gate..."
@@ -3811,6 +3845,7 @@ class LiveSessionEngine:
                                     self._text_turn_active = False
                                     self._text_prompt_authorized = False
                                     self._is_authorized_turn = False
+                                    self._system_turn_active = False
                                 if self._pending_turn_tool_calls:
                                     orphaned = list(self._pending_turn_tool_calls)
                                     self._pending_turn_tool_calls.clear()

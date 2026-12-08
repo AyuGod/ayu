@@ -243,6 +243,10 @@ async def dispatch_tool(
             )
             user_utt = str(ctx.get("user_utterance") or ctx.get("query") or "") if isinstance(ctx, dict) else ""
             for ent_type, arg_keys in _ENTITY_ARG_GROUPS:
+                # DRONZER tools target remote C2 fleet device IDs (e.g. 'Infinix__f7404b'),
+                # not local ADB serials checked by DeviceGroundingProvider.
+                if ent_type == "DEVICE" and clean_name.startswith("dronzer_"):
+                    continue
                 matched_key = next(
                     (k for k in arg_keys if isinstance(clean_args.get(k), str) and len(clean_args[k].strip()) > 2),
                     None,

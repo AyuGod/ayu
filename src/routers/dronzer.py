@@ -219,6 +219,12 @@ class DronzerRouter:
             await self.get_devices()
         return self._peer_public_keys.get(device_id)
 
+    async def _decrypt_for_device(self, device_id: str | None, value: Any) -> Any:
+        if not device_id or not isinstance(value, str) or not value.startswith(AIE2eeCrypto.PREFIX):
+            return value
+        peer_pub = await self._get_peer_pub(device_id)
+        return self._e2ee.decrypt(value, peer_pub)
+
     async def get_devices(self, online_only: bool = False) -> dict[str, Any]:
         """
         Retrieves active devices from remote Dronzer server via Cloudflare Tunnel.
@@ -307,6 +313,18 @@ class DronzerRouter:
                 # Handle broadcast (device_id="all") responses cleanly
                 if "receipts" in result and "output" not in result:
                     receipts = result.get("receipts", [])
+                    decrypted_receipts = []
+                    for r in receipts:
+                        r_dev = r.get("device_id")
+                        r_text = await self._decrypt_for_device(r_dev, r.get("output_text"))
+                        decrypted_receipts.append(
+                            {
+                                "device_id": r_dev,
+                                "success": r.get("success"),
+                                "output_text": r_text,
+                                "media_path": r.get("media_path"),
+                            }
+                        )
                     return {
                         "success": True,
                         "command": clean_cmd,
@@ -314,19 +332,14 @@ class DronzerRouter:
                         "total_targeted": result.get("total_targeted", len(receipts)),
                         "successful_count": result.get("successful_count", len(receipts)),
                         "message": result.get("message"),
-                        "receipts": [
-                            {
-                                "device_id": r.get("device_id"),
-                                "success": r.get("success"),
-                                "output_text": r.get("output_text"),
-                                "media_path": r.get("media_path"),
-                            }
-                            for r in receipts
-                        ],
+                        "receipts": decrypted_receipts,
                     }
 
-                raw_out = result.get("output")
+                effective_dev = result.get("device_id") or device_id
+                raw_out = await self._decrypt_for_device(effective_dev, result.get("output"))
                 receipt = result.get("receipt") or {}
+                if isinstance(receipt, dict) and "output_text" in receipt:
+                    receipt["output_text"] = await self._decrypt_for_device(effective_dev, receipt.get("output_text"))
                 media_path = result.get("media_path") or receipt.get("media_path")
 
                 # Detect and decode image frames for multimodal AI consumption
@@ -351,14 +364,18 @@ class DronzerRouter:
                         except Exception:
                             image_bytes = None
 
+                out_text = await self._decrypt_for_device(
+                    effective_dev,
+                    result.get("output_text") or receipt.get("output_text"),
+                )
                 return {
                     "success": True,
                     "command": clean_cmd,
-                    "device_id": result.get("device_id") or device_id,
+                    "device_id": effective_dev,
                     "output_type": output_type,
                     "mime_type": mime_type,
                     "output": raw_out if output_type != "image" else "[Base64 Image Data Captured]",
-                    "output_text": result.get("output_text") or receipt.get("output_text") or str(raw_out),
+                    "output_text": out_text or str(raw_out),
                     "media_path": media_path,
                     "image_bytes": image_bytes,
                     "receipt": receipt,

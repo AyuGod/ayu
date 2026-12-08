@@ -27,9 +27,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from brain.cognitive.sensory.phone_bridge import BridgeError, BridgeValidator, PhoneBridge
+from connections.phone.phone_bridge import BridgeError, BridgeValidator, PhoneBridge
 
-logger = logging.getLogger("AYU.Cognitive.Sensory.AdbPhoneDaemon")
+logger = logging.getLogger("AYU.Connections.Phone.Daemon")
 
 _IGNORED_NOTIF_PKGS: frozenset[str] = frozenset({
     "android",
@@ -39,6 +39,8 @@ _IGNORED_NOTIF_PKGS: frozenset[str] = frozenset({
     "com.google.android.gms",
     "com.android.settings",
     "com.android.shell",
+    "com.google.android.aicore",
+    "com.samsung.android.aiservice",
 })
 
 _RE_NOTIF_RECORD = re.compile(r"NotificationRecord\([^)]*?pkg=([^\s)]+)[^)]*?key=([^\s)]+)")
@@ -46,6 +48,12 @@ _RE_TITLE = re.compile(r"android\.title=(?:String\s*\()?([^\r\n)]+)")
 _RE_TEXT = re.compile(r"android\.text=(?:String\s*\()?([^\r\n)]+)")
 _RE_MDNS_ENDPOINT = re.compile(r"_adb-tls-connect\._tcp\s+([^\s:]+:\d+)")
 _RE_WLAN_IP = re.compile(r"\bsrc\s+(\d{1,3}(?:\.\d{1,3}){3})\b")
+_RE_CALL_CATEGORY = re.compile(r"\bcategory=call\b", re.IGNORECASE)
+_RE_CALL_STYLE = re.compile(r"Notification\$CallStyle", re.IGNORECASE)
+_RE_FULLSCREEN_INTENT = re.compile(r"fullScreenIntent=PendingIntent\{", re.IGNORECASE)
+_RE_CALL_TEXT = re.compile(
+    r"(?i)\b(?:incoming\s+(?:voice|video|audio)?\s*call|missed\s+(?:voice|video|audio)?\s*call|ongoing\s+(?:voice|video|audio)?\s*call|is\s+calling|calling\.{0,3}|ringing|video\s+call|audio\s+call|voice\s+call)\b"
+)
 
 
 def resolve_adb_binary() -> str | None:
@@ -60,15 +68,33 @@ def resolve_adb_binary() -> str | None:
     return found
 
 
-def parse_dumpsys_notifications(raw: str) -> dict[str, tuple[str, str, str]]:
+def is_incoming_call_notification(pkg: str, title: str, body: str, raw_block: str = "") -> bool:
     """
-    Parse `adb shell dumpsys notification --noredact` into `{key: (pkg, title, text)}`.
+    Detect incoming calls across all Android OEMs (Pixel, Samsung, Xiaomi, OnePlus,
+    Oppo, Vivo, AOSP) and all VoIP/messaging apps (WhatsApp, Telegram, Discord, etc.).
+    """
+    if raw_block and (
+        _RE_CALL_CATEGORY.search(raw_block)
+        or _RE_CALL_STYLE.search(raw_block)
+        or _RE_FULLSCREEN_INTENT.search(raw_block)
+    ):
+        return True
+    combined = f"{title} {body}".strip()
+    if combined and _RE_CALL_TEXT.search(combined):
+        return True
+    return False
+
+
+def parse_dumpsys_notifications_detailed(raw: str) -> dict[str, tuple[str, str, str, bool]]:
+    """
+    Parse `adb shell dumpsys notification --noredact` into
+    `{key: (pkg, title, text, is_incoming_call)}`.
     Skips system UI noise and empty notifications.
     """
     if not raw:
         return {}
 
-    results: dict[str, tuple[str, str, str]] = {}
+    results: dict[str, tuple[str, str, str, bool]] = {}
     matches = list(_RE_NOTIF_RECORD.finditer(raw))
     for i, m in enumerate(matches):
         pkg = m.group(1).strip()
@@ -87,8 +113,20 @@ def parse_dumpsys_notifications(raw: str) -> dict[str, tuple[str, str, str]]:
             continue
         if title.lower() in ("null", "none") and body.lower() in ("null", "none"):
             continue
-        results[key] = (pkg, title[:180], body[:600])
+        is_call = is_incoming_call_notification(pkg, title, body, block)
+        results[key] = (pkg, title[:180], body[:600], is_call)
     return results
+
+
+def parse_dumpsys_notifications(raw: str) -> dict[str, tuple[str, str, str]]:
+    """
+    Parse `adb shell dumpsys notification --noredact` into `{key: (pkg, title, text)}`.
+    Skips system UI noise and empty notifications.
+    """
+    return {
+        k: (pkg, title, body)
+        for k, (pkg, title, body, _is_call) in parse_dumpsys_notifications_detailed(raw).items()
+    }
 
 
 def is_bluetooth_device_connected(bt_name: str) -> bool:
@@ -367,14 +405,15 @@ class AdbPhoneDaemon:
         res = self._run_adb("-s", serial, "shell", "dumpsys", "notification", "--noredact", timeout=6.0)
         if res is None or res.returncode != 0:
             return
-        current = parse_dumpsys_notifications(res.stdout)
+        detailed = parse_dumpsys_notifications_detailed(res.stdout)
+        current = {k: (pkg, title, body) for k, (pkg, title, body, _c) in detailed.items()}
         prev = self._active_notifs
         now = time.time()
         cutoff = now - self._seen_ttl_s
         seen_dirty = False
 
         # New notifications -> POSTED (skip already-seen content hashes across reconnects/restarts)
-        for key, (pkg, title, body) in current.items():
+        for key, (pkg, title, body, is_call) in detailed.items():
             if key not in prev:
                 chash = self._notif_hash(pkg, title, body)
                 if self._seen_hashes.get(chash, 0.0) >= cutoff:
@@ -388,6 +427,7 @@ class AdbPhoneDaemon:
                     "thread_key": key,
                     "is_group": False,
                     "action_taken": "POSTED",
+                    "metadata": {"is_incoming_call": is_call},
                 })
 
         if seen_dirty:

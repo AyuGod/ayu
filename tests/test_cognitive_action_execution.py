@@ -1,4 +1,4 @@
-"""
+﻿"""
 A.Y.U. Cognitive Engine — Comprehensive Action Execution & Autonomy Verification Suite
 ═══════════════════════════════════════════════════════════════════════════════════════
 Verifies all action pathways, autonomy enforcement, security gating, and outgoing resolution:
@@ -36,7 +36,7 @@ from brain.cognitive.security.pseudonymizer import ContactGazetteer, Pseudonymiz
 from brain.cognitive.security.egress_guard import EgressGuard, EgressResult, OutputSanitizer
 from brain.cognitive.attention.situations import Situation
 from brain.cognitive.memory.commitment_engine import SplitStateCommitmentEngine, CommitmentType
-from brain.cognitive.sensory.phone_bridge import MobileNotificationEnvelope
+from connections.phone.phone_bridge import MobileNotificationEnvelope
 
 
 # ==============================================================================

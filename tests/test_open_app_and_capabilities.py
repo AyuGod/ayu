@@ -43,7 +43,7 @@ def test_execute_open_app_asks_pc_or_phone_when_adb_online() -> None:
     from tools.builtins.system_tools import execute_open_app
 
     async def _run() -> None:
-        with patch("tools.builtins.system_tools._is_phone_adb_online", return_value=True):
+        with patch("actions.system.open_app._is_phone_adb_online", return_value=True):
             res = await execute_open_app({"app_name": "WhatsApp"}, context={"user_utterance": "open WhatsApp"})
         assert res["success"] is False
         assert res["needs_clarification"] is True

@@ -1,4 +1,4 @@
-"""
+﻿"""
 src/brain/cognitive/doubts/grounding_resolver.py
 ═══════════════════════════════════════════════════════════════════════════════
 Dynamic, Multi-Domain Grounding Engine for A.Y.U.
@@ -367,7 +367,14 @@ class AppGroundingProvider:
         scored.sort(key=lambda x: x[2], reverse=True)
         _, best_exe, best_score = scored[0]
 
-        candidates = [(exe, score) for _, exe, score in scored[:3]]
+        seen_exes: set[str] = set()
+        candidates: list[tuple[str, float]] = []
+        for _, exe, score in scored:
+            if exe not in seen_exes:
+                seen_exes.add(exe)
+                candidates.append((exe, score))
+            if len(candidates) >= 3:
+                break
 
         if best_score >= 0.88:
             return GroundingResult(
@@ -379,26 +386,17 @@ class AppGroundingProvider:
                 candidates=candidates,
                 explanation=f"Auto-grounded app '{raw_target}' to '{best_exe}'.",
             )
-        elif 0.45 <= best_score < 0.88:
-            return GroundingResult(
-                decision=GroundingDecision.DOUBT,
-                original_target=raw_target,
-                resolved_target=best_exe,
-                confidence=best_score,
-                entity_type="APP",
-                candidates=candidates,
-                explanation=f"Ambiguous application match for '{raw_target}'.",
-            )
-        else:
-            return GroundingResult(
-                decision=GroundingDecision.NOT_FOUND,
-                original_target=raw_target,
-                resolved_target=raw_target,
-                confidence=best_score,
-                entity_type="APP",
-                candidates=candidates,
-                explanation=f"Could not find matching application for '{raw_target}'.",
-            )
+        # Do not hijack unmapped/multi-word apps (e.g. 'Arduino IDE') into a DOUBT prompt
+        # against a small static dict; let open_app's native discovery & app.map evolution handle them.
+        return GroundingResult(
+            decision=GroundingDecision.NOT_FOUND,
+            original_target=raw_target,
+            resolved_target=raw_target,
+            confidence=best_score,
+            entity_type="APP",
+            candidates=candidates,
+            explanation=f"No high-confidence static alias for '{raw_target}'; delegating to open_app discovery.",
+        )
 
 
 class DeviceGroundingProvider:
@@ -482,7 +480,7 @@ class DeviceGroundingProvider:
                 return []
 
         try:
-            from brain.cognitive.sensory import adb_phone_daemon
+            from connections.phone import daemon as adb_phone_daemon
 
             adb_bin = adb_phone_daemon.resolve_adb_binary()
         except Exception as exc:

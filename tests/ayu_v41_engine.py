@@ -1,4 +1,4 @@
-"""
+﻿"""
 A.Y.U. v4.1 — Hardened Chief of Staff Modular Integration Gateway
 ═════════════════════════════════════════════════════════════════
 Exposes the hardened, modular v4.1 cognitive subsystems from src/brain/cognitive:
@@ -67,7 +67,7 @@ from brain.cognitive.sensory.coverage import (
     MDM_BLOCKED,
     UNSUPPORTED,
 )
-from brain.cognitive.sensory.phone_bridge import (
+from connections.phone.phone_bridge import (
     PhoneBridge,
     BridgeValidator,
     BridgeError,

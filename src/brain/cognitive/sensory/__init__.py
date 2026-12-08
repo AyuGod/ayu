@@ -1,4 +1,4 @@
-"""
+﻿"""
 A.Y.U. Cognitive Engine — Sensory Layer Subpackage
 ══════════════════════════════════════════════════
 Sensory bus, VAD acoustic analysis, screen diff hashing, pseudonymization,
@@ -16,7 +16,7 @@ from brain.cognitive.sensory.coverage import (
     SensorCoverageMonitor,
 )
 from brain.cognitive.sensory.hawkes import ContactArrivalHistory, DiurnalHawkesAbsenceDetector
-from brain.cognitive.sensory.phone_bridge import (
+from connections.phone.phone_bridge import (
     MobileNotificationEnvelope,
     PhoneBridge,
 )

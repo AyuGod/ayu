@@ -1,4 +1,4 @@
-"""
+﻿"""
 A.Y.U. Cognitive Engine Package (v3.5 — Master Specification & PDR Baseline)
 ════════════════════════════════════════════════════════════════════════════
 Central proactive awareness, 7-subsystem human-level memory, and decision core.
@@ -91,8 +91,8 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     "SensorCoverageMonitor": ("brain.cognitive.sensory.coverage", "SensorCoverageMonitor"),
     "ChannelStatus": ("brain.cognitive.sensory.coverage", "ChannelStatus"),
     "ChannelCoverageRecord": ("brain.cognitive.sensory.coverage", "ChannelCoverageRecord"),
-    "PhoneBridge": ("brain.cognitive.sensory.phone_bridge", "PhoneBridge"),
-    "MobileNotificationEnvelope": ("brain.cognitive.sensory.phone_bridge", "MobileNotificationEnvelope"),
+    "PhoneBridge": ("connections.phone.phone_bridge", "PhoneBridge"),
+    "MobileNotificationEnvelope": ("connections.phone.phone_bridge", "MobileNotificationEnvelope"),
     "BanditDecision": ("brain.cognitive.learning.bandit", "BanditDecision"),
     "ContextualLinUCBBandit": ("brain.cognitive.learning.bandit", "ContextualLinUCBBandit"),
     "ThompsonActionBandit": ("brain.cognitive.learning.bandit", "ThompsonActionBandit"),

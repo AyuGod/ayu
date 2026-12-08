@@ -1,4 +1,4 @@
-"""
+﻿"""
 src/tools/registry/toolroute.py
 ═══════════════════════════════════════════════════════════════════════════════
 Unified Dynamic Tool Routing & Mirror Fallback Engine for AYU.
@@ -134,7 +134,7 @@ def _adapt_native_open_app_to_mcp_app(args: dict[str, Any]) -> dict[str, Any]:
 
 def _condition_open_app_fallback(res: dict[str, Any], args: dict[str, Any]) -> bool:
     """Only fallback to Windows MCP if PC target and native launch failed."""
-    if args.get("target") == "phone":
+    if args.get("target") == "phone" or res.get("target") == "phone":
         return False
     if res.get("needs_clarification") or res.get("requires_user_reply") or res.get("app_not_installed"):
         return False
@@ -401,7 +401,7 @@ def _has_online_local_adb(context: dict[str, Any] | None = None) -> tuple[bool, 
 
     try:
         import subprocess
-        from brain.cognitive.sensory.adb_phone_daemon import resolve_adb_binary
+        from connections.phone.daemon import resolve_adb_binary
 
         adb_bin = resolve_adb_binary()
         if not adb_bin:

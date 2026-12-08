@@ -20,9 +20,10 @@ import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from brain.cognitive.sensory.coverage import SensorCoverageMonitor
+if TYPE_CHECKING:
+    from brain.cognitive.sensory.coverage import SensorCoverageMonitor
 
 logger = logging.getLogger("AYU.Cognitive.Sensory.PhoneBridge")
 

@@ -154,6 +154,7 @@ _HF_SINGLE_FILE_MODELS: dict[str, tuple[str, str]] = {
 }
 
 _EMBEDDER_REPO_ID = "intfloat/multilingual-e5-small"
+_NLI_REPO_ID = "MoritzLaurer/multilingual-MiniLMv2-L6-mnli-xnli"
 
 
 def ensure_env_initialized(project_root: Path | None = None) -> dict[str, Any]:
@@ -247,7 +248,33 @@ def ensure_all_models(
     else:
         missing.append("multilingual-e5-small")
 
-    # 2. HuggingFace single-file ONNX models (Silero VAD + WeSpeaker CAM++)
+    # 2. Cognitive ONNX NLI Cross-Encoder (MoritzLaurer/multilingual-MiniLMv2-L6-mnli-xnli)
+    nli_dir = mdir / "multilingual-MiniLMv2-L6-mnli-xnli"
+    nli_ready = (
+        ((nli_dir / "onnx" / "model.onnx").is_file() and (nli_dir / "onnx" / "tokenizer.json").is_file())
+        or ((nli_dir / "model.onnx").is_file() and (nli_dir / "tokenizer.json").is_file())
+    )
+    if nli_ready:
+        present.append("multilingual-MiniLMv2-L6-mnli-xnli")
+    elif download:
+        try:
+            _log(f"[Models] Downloading {_NLI_REPO_ID} -> {nli_dir} ...")
+            from huggingface_hub import snapshot_download
+
+            nli_dir.mkdir(parents=True, exist_ok=True)
+            snapshot_download(
+                repo_id=_NLI_REPO_ID,
+                local_dir=str(nli_dir),
+                allow_patterns=["onnx/*"],
+            )
+            downloaded.append("multilingual-MiniLMv2-L6-mnli-xnli")
+        except Exception as exc:
+            missing.append("multilingual-MiniLMv2-L6-mnli-xnli")
+            errors["multilingual-MiniLMv2-L6-mnli-xnli"] = str(exc)
+    else:
+        missing.append("multilingual-MiniLMv2-L6-mnli-xnli")
+
+    # 3. HuggingFace single-file ONNX models (Silero VAD + WeSpeaker CAM++)
     for rel_path, (repo_id, remote_file) in _HF_SINGLE_FILE_MODELS.items():
         target = mdir / rel_path
         if target.is_file() and target.stat().st_size > 100_000:
@@ -263,7 +290,7 @@ def ensure_all_models(
         else:
             missing.append(rel_path)
 
-    # 3. MediaPipe Task Models (Face & Hand Landmarkers)
+    # 4. MediaPipe Task Models (Face & Hand Landmarkers)
     for rel_path, url in _MEDIAPIPE_URLS.items():
         target = mdir / rel_path
         if target.is_file() and target.stat().st_size > 100_000:

@@ -1,4 +1,4 @@
-"""
+﻿"""
 Action & integration tests for all 34 newly wired methods/functions across
 src/brain/awareness/proactive and src/brain/cognitive, plus bg_process_registry
 and cross-restart ContextualLinUCBBandit persistence.
@@ -24,7 +24,7 @@ from brain.cognitive.security.pseudonymizer import ContactGazetteer
 from brain.cognitive.sensory.bus import EventSpine, SensorEvent
 from brain.cognitive.sensory.coverage import CoverageMonitor
 from brain.cognitive.sensory.hawkes import DiurnalHawkesAbsenceDetector
-from brain.cognitive.sensory.phone_bridge import PhoneBridge, MobileNotificationEnvelope
+from connections.phone.phone_bridge import PhoneBridge, MobileNotificationEnvelope
 from brain.cognitive.sensory.vad_worker import StandaloneAcousticSensor, AcousticStateSnapshot
 
 
