@@ -6,6 +6,8 @@ Reverted and net-zero commits are automatically excluded.
 ## [2026-12-08]
 
 ### Added
+- **phone:** move to connections/phone, add priority/spam call policy, protect startup/proactive turns, and fix open_app hang (`18c5b70`)
+  - Files (6 added, 30 modified, 2 deleted): `assets/globe/.abilities/overlay_renderer.ts`, `assets/globe/compiled/.abilities/overlay_renderer.js`, `assets/globe/compiled/.abilities/overlay_renderer.js.map`, `assets/globe/compiled/web/main.js`, `assets/globe/compiled/web/main.js.map`, +33 more
 - **cognitive,speech,tools:** split doubts engine, harden ADB/app/WhatsApp routing, and fix crash/turn guards (`dc2c9ca`)
   - Files (11 added, 27 modified, 2 deleted): `pyproject.toml`, `src/actions/system/open_app.py`, `src/brain/cognitive/doubts/__init__.py`, `src/brain/cognitive/doubts/doubt_clarifier.py`, `src/brain/cognitive/doubts/grounding_resolver.py`, +35 more
 
