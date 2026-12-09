@@ -6,6 +6,8 @@ Reverted and net-zero commits are automatically excluded.
 ## [2026-12-09]
 
 ### Docs
+- add C-INTRINSICS and F-INTRINSICS badges and links to README and CONTRIBUTING (`61c16d5`)
+  - Files (2 modified): `CONTRIBUTING.md`, `README.md`
 - add C-INTRINSICS.md and F-INTRINSICS.md with F-INT-07..14 (`c7870bd`)
   - Files (2 added): `C-INTRINSICS.md`, `F-INTRINSICS.md`
 
