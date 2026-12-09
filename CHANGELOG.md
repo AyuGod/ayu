@@ -3,6 +3,14 @@
 All notable changes to **A.Y.U.** are automatically generated from git history.
 Reverted and net-zero commits are automatically excluded.
 
+## [2026-12-09]
+
+### Docs
+- add C-INTRINSICS.md and F-INTRINSICS.md with F-INT-07..14 (`c7870bd`)
+  - Files (2 added): `C-INTRINSICS.md`, `F-INTRINSICS.md`
+
+---
+
 ## [2026-12-08]
 
 ### Added
