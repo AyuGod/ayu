@@ -2,6 +2,11 @@
 
 Thank you for your interest in contributing to **A.Y.U**! Please read these guidelines carefully before submitting any changes.
 
+> **Looking for ideas or PR targets?**
+> - [**`F-INTRINSICS.md`**](F-INTRINSICS.md) — Upcoming human intrinsics, common-sense synthesis, intelligent harness features, and bounded spontaneous events (with PR specs & acceptance criteria).
+> - [**`C-INTRINSICS.md`**](C-INTRINSICS.md) — Currently implemented human intrinsics and their exact modules.
+> - *When your PR implements an item from `F-INTRINSICS.md`, manually move its entry into `C-INTRINSICS.md` in the same PR.*
+
 ## 1. License & Strict Contribution Terms
 This repository is governed by a **strict proprietary source-available license** ([LICENSE.md](LICENSE.md)).
 - You **may** fork this repository **solely** to prepare and submit Pull Requests (PRs) back to the official upstream repository.

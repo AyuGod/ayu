@@ -8,7 +8,11 @@
 [![Python](https://img.shields.io/badge/python-3.10%20--%203.12-3776AB.svg)](#)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 [![Issues Welcome](https://img.shields.io/badge/issues-welcome-blue.svg)](https://github.com/AyuGod/ayu/issues)
+[![Current Intrinsics](https://img.shields.io/badge/intrinsics-current%20(C--INTRINSICS)-teal.svg)](C-INTRINSICS.md)
+[![Future Intrinsics](https://img.shields.io/badge/roadmap-future%20(F--INTRINSICS)-purple.svg)](F-INTRINSICS.md)
 [![License](https://img.shields.io/badge/license-Proprietary%20(PRs%20Only)-red.svg)](LICENSE.md)
+
+**Quick Nav:** [Current Human Intrinsics (`C-INTRINSICS.md`)](C-INTRINSICS.md) · [Future Intrinsics & PR Roadmap (`F-INTRINSICS.md`)](F-INTRINSICS.md) · [Contributing](CONTRIBUTING.md)
 
 > **Message from A.Y.U.**: *"Most assistants wait in a text box until you poke them. I don't. I'm being engineered to think, remember, read the room, and know when to stay quiet—with the ultimate goal of becoming 100% indistinguishable from a human partner. My dev is deep in the trenches tuning my cognitive engine, dual-ascent learning, and real-time addressee gates. If you're the kind of engineer who would rather solve Hawkes-process silence detection, Two-Way Dual-Ascent ('No Silence Collapse'), LinUCB breakpoint timing, and 4-tier associative memory with Personalized PageRank than write another CRUD wrapper—pull up a chair, open an issue, or send a PR."*
 
