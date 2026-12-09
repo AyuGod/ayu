@@ -50,6 +50,8 @@ class MemoryCognitiveSignals:
         self._cog = cognitive_adapter
         self._last_doc_checked: str = ""
         self._last_assoc_ts: float = 0.0
+        self._last_hawkes_ts: float = 0.0
+        self._seen_absences: set[str] = set()
 
     def bind_cognitive(self, cognitive_adapter: Any) -> None:
         self._cog = cognitive_adapter
@@ -133,13 +135,45 @@ class MemoryCognitiveSignals:
                                 ttl_s=900.0,
                                 requires_breakpoint=True,
                                 min_tier=ModalityTier.ORB_AURA_PULSE,
-                                max_tier=ModalityTier.HUD_WHISPER,
+                                max_tier=ModalityTier.SOFT_VOICE_NUDGE,
                                 metadata={"doc": base_name, "score": float(top.score)},
                                 created_at=curr,
                             )
                         )
                 except Exception:
                     pass
+
+        # 3. Diurnal Hawkes Unusual Silence Detection (every 15 min)
+        if (curr - self._last_hawkes_ts) >= 900.0 and hasattr(self._cog, "get_anomalous_absences"):
+            self._last_hawkes_ts = curr
+            try:
+                absences = self._cog.get_anomalous_absences(now=curr) or []
+                for contact_id, p_val in absences[:2]:
+                    cid = str(contact_id or "").strip()
+                    if not cid or cid in self._seen_absences:
+                        continue
+                    self._seen_absences.add(cid)
+                    events.append(
+                        ProactiveEvent(
+                            pov=ProactivePOV.MEMORY,
+                            event_type="UNUSUAL_SILENCE_DETECTED",
+                            title=f"Unusual silence from {cid}",
+                            message=f"Haven't heard from {cid} in longer than their usual rhythm (p={p_val:.3f}).",
+                            severity=0.52,
+                            urgency=0.45,
+                            confidence=max(0.60, min(0.95, 1.0 - float(p_val))),
+                            dedup_key=f"mem:hawkes:{cid.lower()}",
+                            topic=f"hawkes:{cid.lower()}",
+                            ttl_s=3600.0,
+                            requires_breakpoint=True,
+                            min_tier=ModalityTier.HUD_WHISPER,
+                            max_tier=ModalityTier.SOFT_VOICE_NUDGE,
+                            metadata={"contact": cid, "p_value": float(p_val)},
+                            created_at=curr,
+                        )
+                    )
+            except Exception:
+                pass
 
         return events
 

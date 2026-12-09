@@ -87,6 +87,17 @@ class PreSpeechReasoner:
 
         # 2. Protective Silence -> User has DND on, is on a call, or needs emotional breathing room
         if affect.care_stance == CareStance.PROTECTIVE_SILENCE:
+            can_speak_later = any(e.max_tier >= ModalityTier.SOFT_VOICE_NUDGE for e in events)
+            if can_speak_later and sit.veto_class != "ABSOLUTE":
+                return ReasoningTrace(
+                    should_deliver=False,
+                    chosen_tier=ModalityTier.SOFT_VOICE_NUDGE,
+                    tone_directive="warm_brief",
+                    inner_thought=(
+                        "User has DND/call active; defer spoken item until the next quiet opening instead of dropping to HUD."
+                    ),
+                    reason_tags=tags + ["PROTECTIVE_SILENCE_DEFER"],
+                )
             downgraded = ModalityTier.ORB_AURA_PULSE if sit.veto_class == "ABSOLUTE" else ModalityTier.SILENT_RECORD
             return ReasoningTrace(
                 should_deliver=(downgraded != ModalityTier.SILENT_RECORD),
@@ -135,20 +146,16 @@ class PreSpeechReasoner:
                 reason_tags=tags + ["ENCOURAGING_MOMENT"],
             )
 
-        # 5. Deep Flow / Active Task guard for non-critical speech
+        # 5. Deep Flow defer & Voice-First guard (respects SocialPolicyEngine's voice_ok / min_voice_gap_s)
         high_urgent_sys = any(e.severity >= 0.86 and e.urgency >= 0.90 for e in events)
-        has_informative_voice = any(t == "INFORMATIVE_MESSAGE_VOICE" for t in types)
-        if (
-            sit.flow_state in (UserFlowState.DEEP_FLOW, UserFlowState.ACTIVE_TASK)
-            and tier >= ModalityTier.SOFT_VOICE_NUDGE
-            and not ((high_urgent_sys or has_informative_voice) and sit.flow_state == UserFlowState.ACTIVE_TASK)
-        ):
+        can_speak = any(e.max_tier >= ModalityTier.SOFT_VOICE_NUDGE for e in events)
+        if sit.flow_state == UserFlowState.DEEP_FLOW and can_speak and not high_urgent_sys:
             return ReasoningTrace(
-                should_deliver=True,
-                chosen_tier=ModalityTier.HUD_WHISPER,
-                tone_directive="quiet_card",
-                inner_thought="User is actively engaged; downgrade voice impulse to a passive HUD whisper.",
-                reason_tags=tags + ["FLOW_RESPECT_DOWNGRADE"],
+                should_deliver=False,
+                chosen_tier=ModalityTier.SOFT_VOICE_NUDGE,
+                tone_directive="warm_brief",
+                inner_thought="User is in deep flow; defer spoken item until the next natural breakpoint.",
+                reason_tags=tags + ["DEEP_FLOW_DEFER_FOR_VOICE"],
             )
 
         return ReasoningTrace(

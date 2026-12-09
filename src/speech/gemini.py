@@ -570,7 +570,7 @@ def dispatch_provider_completion_request(model: str, contents: Any, config: Any 
     output_text = norm_resp.content if hasattr(norm_resp, "content") else str(norm_resp)
     if not (output_text or "").strip():
         raise RuntimeError(f"Provider '{provider_id}' returned empty output")
-    return _Reply(output_text)
+    return _Reply(output_text or "")
 
 
 def generate_content_with_fallback(contents: Any, tier: str = FAST, config: Any = None,

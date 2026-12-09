@@ -43,13 +43,20 @@ class SocialPolicyEngine:
     def __init__(
         self,
         *,
-        min_voice_gap_s: float = 45.0,
-        base_cooldown_s: float = 300.0,
+        min_voice_gap_s: float | None = None,
+        base_cooldown_s: float | None = None,
         max_staging_items: int = 24,
     ) -> None:
         self._lock = threading.RLock()
-        self.min_voice_gap_s = min_voice_gap_s
-        self.base_cooldown_s = base_cooldown_s
+        try:
+            from core.thresholds import get_threshold
+
+            def_gap = float(get_threshold("proactive_social", "min_voice_gap_s", 45.0))
+            def_cd = float(get_threshold("proactive_social", "base_cooldown_s", 300.0))
+        except Exception:
+            def_gap, def_cd = 45.0, 300.0
+        self.min_voice_gap_s = def_gap if min_voice_gap_s is None else float(min_voice_gap_s)
+        self.base_cooldown_s = def_cd if base_cooldown_s is None else float(base_cooldown_s)
         self.max_staging_items = max_staging_items
 
         self.escalation = EscalationManager()
@@ -167,26 +174,30 @@ class SocialPolicyEngine:
         is_critical: bool = False,
         event_type: str = "",
     ) -> bool:
-        if sit.ai_speaking or sit.flow_state == UserFlowState.AWAY:
-            return False
-        if sit.veto_class == "ABSOLUTE":
-            return False
+        try:
+            from core.guardrails import evaluate_voice_guardrail
 
-        # True emergencies bypass min_voice_gap_s, HARD DND/focus, and stress holds
-        if is_critical:
-            return sit.flow_state != UserFlowState.SPEAKING_OR_LISTENING
+            allowed, _reason = evaluate_voice_guardrail(
+                sit,
+                is_critical=is_critical,
+                event_type=event_type,
+                allow_deep_flow=True,
+            )
+            if not allowed:
+                return False
+        except Exception:
+            if sit.ai_speaking or sit.flow_state == UserFlowState.AWAY or sit.veto_class == "ABSOLUTE":
+                return False
+            if is_critical:
+                return sit.flow_state != UserFlowState.SPEAKING_OR_LISTENING
+            if sit.veto_class != "NONE" or sit.focus_mode:
+                return False
+            if sit.flow_state in (UserFlowState.HARD_VETO, UserFlowState.SPEAKING_OR_LISTENING):
+                return False
+            if sit.frustration_score >= 0.55 and event_type != "CONTEXT_THRASH_EMPATHY":
+                return False
 
-        if sit.veto_class != "NONE" or sit.focus_mode:
-            return False
-        if sit.flow_state in (
-            UserFlowState.HARD_VETO,
-            UserFlowState.SPEAKING_OR_LISTENING,
-        ):
-            return False
-        # Give user space if visibly stressed/in a bad mood unless gently offering help
-        if sit.frustration_score >= 0.55 and event_type != "CONTEXT_THRASH_EMPATHY":
-            return False
-        if (now - self._last_voice_turn_ts) < self.min_voice_gap_s:
+        if not is_critical and (now - self._last_voice_turn_ts) < self.min_voice_gap_s:
             return False
         return True
 
@@ -221,25 +232,34 @@ class SocialPolicyEngine:
         }
         tier = mapping.get(ch.value, ModalityTier.HUD_WHISPER)
 
-        # Breakpoint-aware voice promotion: allow natural SOFT_VOICE_NUDGE at golden openings
+        try:
+            from core.thresholds import get_threshold
+
+            active_min_score = float(get_threshold("proactive_social", "active_task_voice_min_score", 0.45))
+        except Exception:
+            active_min_score = 0.45
+
+        # Voice-first breakpoint promotion: prefer SOFT_VOICE_NUDGE over unseen HUD_WHISPER
         if (
             voice_ok
             and tier == ModalityTier.HUD_WHISPER
-            and sit.flow_state in (
-                UserFlowState.TASK_BREAKPOINT,
-                UserFlowState.IDLE_PRESENT,
-                UserFlowState.RETURNED_FROM_AWAY,
-            )
-            and score >= 0.55
             and event.max_tier >= ModalityTier.SOFT_VOICE_NUDGE
+            and (
+                sit.flow_state in (
+                    UserFlowState.TASK_BREAKPOINT,
+                    UserFlowState.IDLE_PRESENT,
+                    UserFlowState.RETURNED_FROM_AWAY,
+                )
+                or (sit.flow_state == UserFlowState.ACTIVE_TASK and score >= active_min_score)
+            )
         ):
             tier = ModalityTier.SOFT_VOICE_NUDGE
 
         # Social etiquette guards:
-        # 1. Never interrupt DEEP_FLOW or ACTIVE_TASK with voice unless critical
+        # 1. Never interrupt DEEP_FLOW with voice unless critical
         if (
             tier >= ModalityTier.SOFT_VOICE_NUDGE
-            and sit.flow_state in (UserFlowState.DEEP_FLOW, UserFlowState.ACTIVE_TASK)
+            and sit.flow_state == UserFlowState.DEEP_FLOW
             and not critical
         ):
             tier = ModalityTier.HUD_WHISPER if event.severity >= 0.50 else ModalityTier.ORB_AURA_PULSE

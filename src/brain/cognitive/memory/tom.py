@@ -18,9 +18,11 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 import sqlite3
 import time
 from dataclasses import dataclass, field
+from typing import Any
 
 import numpy as np
 
@@ -306,3 +308,156 @@ class TheoryOfMindModel:
                 """,
                 (st.item_id, st.k_prob, st.stability_hours, st.updated_ts, st.seen_through),
             )
+
+
+def normalize_platform_family(raw: str) -> str:
+    """Normalize transport/package/platform names into canonical platform families via socialmedia.map."""
+    try:
+        from connections.social_map import normalize_platform_family as _map_norm
+
+        return _map_norm(raw)
+    except Exception:
+        p = (raw or "").lower().strip()
+        for tok, fam in (("whatsapp", "whatsapp"), ("instagram", "instagram"), ("insta", "instagram"), ("telegram", "telegram"), ("discord", "discord"), ("slack", "slack"), ("gmail", "email"), ("mail", "email")):
+            if tok in p:
+                return fam
+        return p
+
+
+_AUTH_CACHE: dict[str, bool] = {}
+_AUTH_PROTO_CACHE: tuple[Any, Any, Any] | None = None
+_RE_STRIP_APP_BROWSER = re.compile(
+    r"\b(?:web|www|app|mail|whatsapp|instagram|telegram|discord|slack|gmail|brave|"
+    r"google chrome|chrome|mozilla firefox|firefox|microsoft edge|edge|opera|safari|"
+    r"com|org|net|io)\b",
+    re.IGNORECASE,
+)
+
+
+def _strip_platform_and_browser(text: str) -> str:
+    try:
+        from connections.social_map import get_strip_tokens_regex
+
+        rx = get_strip_tokens_regex()
+    except Exception:
+        rx = _RE_STRIP_APP_BROWSER
+    cleaned = rx.sub(" ", text or "")
+    cleaned = re.sub(r"[\s\-–—|:()\[\]/\\]+", " ", cleaned).strip()
+    return cleaned
+
+
+def is_auth_wall_screen(text: str, platform: str = "") -> bool:
+    """
+    Dynamically detect whether a PC window title or Phone UI snippet represents a
+    login / sign-in / QR-pairing / auth-gate screen using semantic embeddings
+    (`OnnxTextEmbedder`), cached per unique text with a safe fallback if ONNX is absent.
+    """
+    raw = (text or "").strip()
+    if not raw:
+        return False
+    if ":login_screen" in raw.lower():
+        return True
+
+    stripped = _strip_platform_and_browser(raw)
+    if not stripped or stripped.isdigit():
+        return False  # Just app/browser name or unread badge like "(11) WhatsApp - Brave"
+
+    cache_key = stripped.lower()[:160]
+    if cache_key in _AUTH_CACHE:
+        return _AUTH_CACHE[cache_key]
+
+    result = False
+    try:
+        global _AUTH_PROTO_CACHE
+        if _AUTH_PROTO_CACHE is None:
+            from brain.cognitive.memory.embedder import create_embedder
+
+            emb = create_embedder()
+            if getattr(emb, "model_version", "").startswith("hashing-stub"):
+                _AUTH_PROTO_CACHE = (None, None, None)
+            else:
+                auth_vec = emb.embed(
+                    "login sign in password authentication QR code link device create account verify OTP",
+                    mode="passage",
+                )
+                active_vec = emb.embed(
+                    "messages chat inbox conversation feed home profile notifications",
+                    mode="passage",
+                )
+                _AUTH_PROTO_CACHE = (emb, auth_vec, active_vec)
+
+        emb, auth_vec, active_vec = _AUTH_PROTO_CACHE
+        if emb is not None and auth_vec is not None and active_vec is not None:
+            import numpy as np
+
+            q_vec = emb.embed(stripped, mode="query")
+            p_auth = float(np.dot(q_vec, auth_vec))
+            p_active = float(np.dot(q_vec, active_vec))
+            result = p_auth > p_active and p_auth >= 0.80
+        else:
+            low = stripped.lower()
+            result = any(tok in low for tok in ("log in", "login", "sign in", "link a device", "qr"))
+    except Exception:
+        low = stripped.lower()
+        result = any(tok in low for tok in ("log in", "login", "sign in", "link a device", "qr"))
+
+    if len(_AUTH_CACHE) >= 256:
+        _AUTH_CACHE.clear()
+    _AUTH_CACHE[cache_key] = result
+    return result
+
+
+def is_user_viewing_platform(
+    platform: str,
+    *,
+    pc_window_title: str = "",
+    pc_process_name: str = "",
+    phone_bridge: Any | None = None,
+    sender: str = "",
+    since_ts: float = 0.0,
+    now: float | None = None,
+) -> bool:
+    """
+    Cross-device Theory-of-Mind check: returns True if the user is already viewing
+    `platform` on PC (native app or browser tab title) or Phone (native app or browser tab),
+    or recently dismissed/replied to that sender on Phone.
+    Returns False if a login/QR-gate screen is detected dynamically (user isn't logged in yet).
+    """
+    try:
+        from core.settings import get_setting
+
+        if not bool(get_setting("proactive", "cross_device_tom_enabled", True)):
+            return False
+    except Exception:
+        pass
+    plat = normalize_platform_family(platform)
+    if not plat or plat in ("chat", "unknown", "phone", "android"):
+        return False
+
+    win_t = (pc_window_title or "").lower()
+    proc = (pc_process_name or "").lower()
+    if (plat in win_t or plat in proc) and not is_auth_wall_screen(pc_window_title, plat):
+        return True
+
+    if phone_bridge is not None:
+        if hasattr(phone_bridge, "get_phone_presence"):
+            try:
+                pres = phone_bridge.get_phone_presence(now=now)
+                if (
+                    isinstance(pres, dict)
+                    and pres.get("screen_on")
+                    and pres.get("platform") == plat
+                    and not pres.get("logged_out")
+                    and not is_auth_wall_screen(str(pres.get("page_hint") or ""), plat)
+                ):
+                    return True
+            except Exception:
+                pass
+        if sender and hasattr(phone_bridge, "was_recently_handled_on_phone"):
+            try:
+                if phone_bridge.was_recently_handled_on_phone(plat, sender, since_ts=since_ts, now=now):
+                    return True
+            except Exception:
+                pass
+
+    return False

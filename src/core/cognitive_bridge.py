@@ -8,9 +8,12 @@ Neither `src/brain/cognitive` nor `src/mgc` imports anything from `src/core` or 
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
+import re
+import sqlite3
 import threading
 import time
 import weakref
@@ -42,6 +45,7 @@ from core.config import (
     PROJECT_ROOT,
     SEMANTIC_EMBEDDER_DIR,
     SETTINGS_FILE,
+    WHATSAPP_MESSAGES_DB,
 )
 from core.situation import (
     get_proactive_adapter,
@@ -227,6 +231,9 @@ class AyuCognitiveBridge:
             pass
 
         self.phone_daemon: Any = None
+        self._recent_call_alerts: dict[str, float] = {}
+        self._lid_name_cache: dict[str, str] = {}
+        self._recent_ingress_mirrors: dict[tuple[str, str], dict[str, Any]] = {}
         self._wire_phone_bridge(in_memory=in_memory)
 
     def _wire_phone_bridge(self, *, in_memory: bool = False) -> None:
@@ -243,6 +250,11 @@ class AyuCognitiveBridge:
                 except Exception:
                     pass
         self.phone_bridge = pb
+        if getattr(self, "proactive", None) is not None and hasattr(self.proactive, "communication"):
+            try:
+                self.proactive.communication.bind_phone_bridge(pb)
+            except Exception:
+                pass
 
         def _on_phone_notif(env: Any) -> None:
             if not (env.text_body or env.sender_title):
@@ -292,10 +304,25 @@ class AyuCognitiveBridge:
                         else ModalityTier.SOFT_VOICE_NUDGE
                     )
                     caller = cls.display_name or raw_sender or "Someone"
+                    call_dedup_key = f"phone:call:{app_label.lower()}:{caller.lower()}"
+                    now_ts = time.time()
+                    try:
+                        from core.thresholds import get_threshold
+
+                        call_cd = float(get_threshold("phone_and_ingress", "call_dedup_window_s", 60.0))
+                    except Exception:
+                        call_cd = 60.0
+                    last_call_ts = self._recent_call_alerts.get(call_dedup_key, 0.0)
+                    if (now_ts - last_call_ts) < call_cd:
+                        return
+                    self._recent_call_alerts[call_dedup_key] = now_ts
+                    is_native_dialer = any(
+                        tok in env.app_pkg.lower() for tok in ("dialer", "incallui", "telecom")
+                    )
                     call_msg = (
-                        f"Boss, {caller} is calling you."
-                        if "dialer" in env.app_pkg.lower() or "incallui" in env.app_pkg.lower() or "telecom" in env.app_pkg.lower()
-                        else f"Boss, {caller} is calling you on {app_label}."
+                        f"{caller} is calling"
+                        if is_native_dialer
+                        else f"{caller} is calling via {app_label}"
                     )
                     ev = ProactiveEvent(
                         pov=ProactivePOV.SYSTEM,
@@ -305,7 +332,7 @@ class AyuCognitiveBridge:
                         severity=0.92 if cls.is_priority else 0.72,
                         urgency=0.95 if cls.is_priority else 0.70,
                         confidence=0.95,
-                        dedup_key=f"phone:call:{env.thread_key or caller}",
+                        dedup_key=call_dedup_key,
                         topic="phone_call",
                         ttl_s=45.0,
                         requires_breakpoint=False,
@@ -527,6 +554,61 @@ class AyuCognitiveBridge:
 
         return None
 
+    @staticmethod
+    def _normalize_platform_family(platform: str) -> str:
+        try:
+            from connections.social_map import normalize_platform_family
+
+            return normalize_platform_family(platform) or "chat"
+        except Exception:
+            p = (platform or "").lower().strip()
+            for tok, fam in (("whatsapp", "whatsapp"), ("instagram", "instagram"), ("insta", "instagram"), ("telegram", "telegram"), ("discord", "discord"), ("slack", "slack")):
+                if tok in p:
+                    return fam
+            return p or "chat"
+
+    @staticmethod
+    def _strip_phone_notif_prefix(text: str) -> str:
+        t = (text or "").strip()
+        m = re.match(r"^\[Phone\s+[^\]]+?\s+notification\]\s*(?:From\s+'[^']*':\s*)?(.*)$", t, re.IGNORECASE | re.DOTALL)
+        if m:
+            t = m.group(1).strip()
+        return re.sub(r"\s+", " ", t).strip().lower()
+
+    @staticmethod
+    def _is_numeric_id(val: str) -> bool:
+        s = (val or "").strip().split("@", 1)[0]
+        return s.isdigit() and len(s) >= 8
+
+    def _resolve_whatsapp_lid_name(self, raw_id: str) -> str | None:
+        key = (raw_id or "").strip().split("@", 1)[0]
+        if not key:
+            return None
+        with self._lock:
+            if key in self._lid_name_cache:
+                cached = self._lid_name_cache[key]
+                return cached or None
+        resolved = ""
+        try:
+            if WHATSAPP_MESSAGES_DB.is_file():
+                con = sqlite3.connect(f"file:{WHATSAPP_MESSAGES_DB}?mode=ro", uri=True, timeout=0.5)
+                try:
+                    row = con.execute(
+                        "SELECT name FROM chats WHERE (jid LIKE ? OR jid = ?) AND name IS NOT NULL AND name != '' LIMIT 1",
+                        (f"{key}@%", key),
+                    ).fetchone()
+                    if row and isinstance(row[0], str):
+                        cand = row[0].strip()
+                        if cand and not self._is_numeric_id(cand):
+                            resolved = cand
+                finally:
+                    con.close()
+        except Exception:
+            resolved = ""
+        with self._lock:
+            self._lid_name_cache[key] = resolved
+        return resolved or None
+
     def _on_mgc_envelope(self, envelope: dict[str, Any]) -> dict[str, Any]:
         """Forward every normalized MGC message envelope into CognitiveAdapter."""
         try:
@@ -537,20 +619,80 @@ class AyuCognitiveBridge:
                 envelope["meta"] = meta
 
             direction = str(envelope.get("direction") or meta.get("direction") or "incoming").lower().strip()
-            if direction != "outgoing" and "clarification_hint" not in meta:
-                platform = str(envelope.get("platform") or envelope.get("source") or "chat").lower().strip()
-                sender_raw = envelope.get("sender")
-                if isinstance(sender_raw, dict):
-                    raw_sender = str(sender_raw.get("name") or sender_raw.get("id") or "").strip()
-                    sender_id = str(sender_raw.get("id") or raw_sender).strip()
+            platform = str(envelope.get("platform") or envelope.get("source") or "chat").lower().strip()
+            sender_raw = envelope.get("sender")
+            if isinstance(sender_raw, dict):
+                raw_sender = str(sender_raw.get("name") or sender_raw.get("id") or "").strip()
+                sender_id = str(sender_raw.get("id") or raw_sender).strip()
+            else:
+                raw_sender = str(sender_raw or "").strip()
+                sender_id = raw_sender
+
+            is_phone_notif = bool(meta.get("is_phone_notification"))
+            if is_phone_notif and "raw_sender_title" in meta:
+                raw_sender = str(meta.get("raw_sender_title") or "").strip()
+                sender_id = str(envelope.get("thread") or envelope.get("channel_id") or raw_sender).strip()
+
+            family = self._normalize_platform_family(platform)
+
+            # Resolve raw numeric WhatsApp LID/JID to cached human name if known
+            if direction != "outgoing" and family == "whatsapp" and self._is_numeric_id(raw_sender):
+                resolved_name = self._resolve_whatsapp_lid_name(raw_sender)
+                if resolved_name:
+                    raw_sender = resolved_name
+                    if isinstance(sender_raw, dict):
+                        sender_raw["name"] = resolved_name
+                    else:
+                        envelope["sender"] = {"id": sender_id, "name": resolved_name}
                 else:
-                    raw_sender = str(sender_raw or "").strip()
-                    sender_id = raw_sender
+                    with self._lock:
+                        self._last_unmapped_wa_lid = (sender_id.split("@", 1)[0], time.time())
+            elif direction != "outgoing" and family == "whatsapp" and is_phone_notif and raw_sender and not self._is_numeric_id(raw_sender):
+                # If a single unmapped numeric WhatsApp LID arrived within 15s and Android bundled its text, still learn the name
+                last_lid = getattr(self, "_last_unmapped_wa_lid", None)
+                if last_lid and (time.time() - last_lid[1]) <= 15.0 and raw_sender.lower() not in ("whatsapp", "you"):
+                    with self._lock:
+                        self._lid_name_cache[last_lid[0]] = raw_sender
+                        self._last_unmapped_wa_lid = None
 
-                if meta.get("is_phone_notification") and "raw_sender_title" in meta:
-                    raw_sender = str(meta.get("raw_sender_title") or "").strip()
-                    sender_id = str(envelope.get("thread") or envelope.get("channel_id") or raw_sender).strip()
+            # Cross-source mirror deduplication (e.g. whatsappSource + AdbPhoneDaemon)
+            if direction != "outgoing":
+                norm_body = self._strip_phone_notif_prefix(str(envelope.get("text") or ""))
+                if norm_body:
+                    body_hash = hashlib.sha1(norm_body.encode("utf-8", errors="ignore")).hexdigest()[:12]
+                    mirror_key = (family, body_hash)
+                    now_ts = time.time()
+                    curr_num = self._is_numeric_id(sender_id) or self._is_numeric_id(raw_sender)
+                    with self._lock:
+                        # Prune expired mirror entries (> 45s)
+                        if len(self._recent_ingress_mirrors) > 128:
+                            self._recent_ingress_mirrors = {
+                                k: v for k, v in self._recent_ingress_mirrors.items() if (now_ts - v["ts"]) <= 45.0
+                            }
+                        prev = self._recent_ingress_mirrors.get(mirror_key)
+                        try:
+                            from core.thresholds import get_threshold
 
+                            mirror_win = float(get_threshold("phone_and_ingress", "cross_source_mirror_window_s", 30.0))
+                        except Exception:
+                            mirror_win = 30.0
+                        if prev is not None and (now_ts - prev["ts"]) <= mirror_win:
+                            is_mirror = (is_phone_notif != prev["is_phone"]) or (curr_num != prev["is_numeric"])
+                            if is_mirror:
+                                # Enrich LID -> human name cache when phone notification arrives second
+                                if not curr_num and raw_sender and prev["is_numeric"]:
+                                    lid_key = prev["sender_id"].split("@", 1)[0]
+                                    if lid_key:
+                                        self._lid_name_cache[lid_key] = raw_sender
+                                return {"status": "dedup_mirrored", "dropped": True}
+                        self._recent_ingress_mirrors[mirror_key] = {
+                            "ts": now_ts,
+                            "is_phone": is_phone_notif,
+                            "is_numeric": curr_num,
+                            "sender_id": sender_id,
+                        }
+
+            if direction != "outgoing" and "clarification_hint" not in meta:
                 hint = self._detect_ambiguous_sender(
                     platform=platform,
                     raw_sender=raw_sender,
@@ -701,6 +843,9 @@ class AyuCognitiveBridge:
         vad: float | None = None,
         focus_mode: bool | None = None,
         is_active_call: bool | None = None,
+        rms_energy: float | None = None,
+        speech_burst_rate: float | None = None,
+        user_mood_valence: float | None = None,
     ) -> None:
         self.sensor.set_voice_state(
             is_speaking=is_speaking,
@@ -709,11 +854,56 @@ class AyuCognitiveBridge:
             is_active_call=is_active_call,
         )
         try:
-            self.situation.update_voice_state(
-                ai_speaking=is_speaking,
-                focus_mode=focus_mode,
-                vad_prob=vad,
-            )
+            if getattr(self, "proactive_adapter", None) is not None:
+                self.proactive_adapter.sync_voice_state(
+                    ai_speaking=is_speaking,
+                    focus_mode=focus_mode,
+                    vad_prob=vad,
+                    user_mood_valence=user_mood_valence,
+                    rms_energy=rms_energy,
+                    speech_burst_rate=speech_burst_rate,
+                )
+            else:
+                self.situation.update_voice_state(
+                    ai_speaking=is_speaking,
+                    focus_mode=focus_mode,
+                    vad_prob=vad,
+                    user_mood_valence=user_mood_valence,
+                    rms_energy=rms_energy,
+                    speech_burst_rate=speech_burst_rate,
+                )
+        except Exception:
+            pass
+
+    def notify_user_text(self, text: str) -> None:
+        """Forward live user speech/chat text into ProactiveAdapter -> UserMoodEngine."""
+        clean = (text or "").strip()
+        if not clean:
+            return
+        try:
+            if getattr(self, "proactive_adapter", None) is not None:
+                self.proactive_adapter.notify_user_text(clean)
+            else:
+                self.situation.notify_user_text(clean)
+        except Exception:
+            pass
+
+    def observe_user_reaction(self, text: str) -> None:
+        """Analyze spoken reaction to a recent proactive alert via multilingual NLI."""
+        clean = (text or "").strip()
+        if not clean:
+            return
+        try:
+            if getattr(self, "proactive_adapter", None) is not None:
+                self.proactive_adapter.observe_user_reaction(clean)
+        except Exception:
+            pass
+
+    def record_proactive_barge_in(self) -> None:
+        """Forward voice barge-in during proactive speech to PreferenceAutoTuner."""
+        try:
+            if getattr(self, "proactive_adapter", None) is not None:
+                self.proactive_adapter.record_proactive_barge_in()
         except Exception:
             pass
 
@@ -1020,7 +1210,13 @@ class AyuCognitiveBridge:
         return self.cognitive.tick(now=now)
 
     def record_feedback(self, decision_id: str, feedback: str) -> dict[str, Any]:
-        return self.cognitive.record_feedback(decision_id, feedback)
+        res = self.cognitive.record_feedback(decision_id, feedback)
+        if getattr(self, "proactive_adapter", None) is not None:
+            try:
+                self.proactive_adapter.record_feedback(decision_id, feedback)
+            except Exception as exc:
+                logger.debug("[CognitiveBridge] Proactive feedback notice: %s", exc)
+        return res
 
     def get_status(self) -> dict[str, Any]:
         hw = self.sensor.read_hw_snapshot(time.time())

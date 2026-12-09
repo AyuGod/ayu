@@ -769,6 +769,46 @@ class CognitiveAdapter:
             return scrubbed
         return scrub_secrets(block)[0]
 
+    def get_anomalous_absences(self, now: float | None = None) -> list[tuple[str, float]]:
+        """Return contacts with statistically significant communication silence."""
+        with self._lock:
+            fn = getattr(self.engine, "get_anomalous_absences", None)
+            return fn(now=now) if callable(fn) else []
+
+    def observe_window_dwell(
+        self,
+        app_name: str,
+        window_title: str,
+        dwell_seconds: float,
+        now: float | None = None,
+    ) -> None:
+        """Feed live desktop window dwell into TheoryOfMindModel."""
+        if dwell_seconds <= 0.0:
+            return
+        with self._lock:
+            curr = time.time() if now is None else now
+            thread_key = f"{(app_name or '').strip().lower()}:{(window_title or '')[:40].strip().lower()}".strip(":")
+            if thread_key and hasattr(self.tom_model, "observe_thread_dwell"):
+                try:
+                    self.tom_model.observe_thread_dwell(
+                        thread_id=thread_key,
+                        dwell_seconds=float(dwell_seconds),
+                        had_interaction=(dwell_seconds >= 3.0),
+                        now=curr,
+                    )
+                except Exception:
+                    pass
+            if window_title and hasattr(self.tom_model, "observe_visual_exposure"):
+                try:
+                    self.tom_model.observe_visual_exposure(
+                        item_id=thread_key or app_name or "window",
+                        dwell_seconds=float(dwell_seconds),
+                        match_q=0.75,
+                        now=curr,
+                    )
+                except Exception:
+                    pass
+
     def record_feedback(self, decision_id: str, feedback_label: str, now: float | None = None) -> dict[str, Any]:
         """Routes user feedback (ACTED / DISMISS_FAST / SNOOZED / MUTED / MISSED / helpful / noisy) to AyuEngine."""
         with self._lock:

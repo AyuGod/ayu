@@ -91,7 +91,7 @@ def _get_pipeline():
     _root = Path(__file__).resolve().parents[3]
     if str(_root) not in sys.path:
         sys.path.insert(0, str(_root))
-    from src.core.config import PROJECT_ROOT as project_root
+    from core.config import PROJECT_ROOT as project_root
     if str(project_root) not in sys.path:
         sys.path.insert(0, str(project_root))
 

@@ -58,17 +58,26 @@ class CommunicationSocialSignals:
         self,
         *,
         informative_log_path: Path | None = None,
-        active_pc_idle_threshold_s: float = 15.0,
+        active_pc_idle_threshold_s: float | None = None,
         start_from_end: bool = True,
+        phone_bridge: Any | None = None,
     ) -> None:
         self._was_in_call: bool = False
         self._call_started_ts: float = 0.0
         self._last_call_app: str = "call"
         self._pending_wrapup: tuple[float, float, str] | None = None
+        self._phone_bridge: Any | None = phone_bridge
 
         self.informative_log_path = (
             Path(informative_log_path) if informative_log_path is not None else _default_informative_log_path()
         )
+        if active_pc_idle_threshold_s is None:
+            try:
+                from core.thresholds import get_threshold
+
+                active_pc_idle_threshold_s = float(get_threshold("proactive_social", "active_pc_idle_threshold_s", 15.0))
+            except Exception:
+                active_pc_idle_threshold_s = 15.0
         self.active_pc_idle_threshold_s = float(active_pc_idle_threshold_s)
         self._log_offset: int = 0
         if start_from_end and self.informative_log_path.is_file():
@@ -142,7 +151,8 @@ class CommunicationSocialSignals:
             summary = str(rec.get("summary") or rec.get("preview") or "").strip()
             if not summary:
                 continue
-            dedup = f"{rec.get('category', 'INFO')}:{summary[:80]}".lower()
+            chash = str(rec.get("content_hash") or "").strip()
+            dedup = f"{rec.get('category', 'INFO')}:{chash or summary[:80]}".lower()
             if dedup in self._seen_informative_keys:
                 continue
             self._seen_informative_keys.add(dedup)
@@ -151,6 +161,9 @@ class CommunicationSocialSignals:
             self._pending_informative.append(rec)
             if len(self._pending_informative) > 20:
                 self._pending_informative = self._pending_informative[-20:]
+
+    def bind_phone_bridge(self, phone_bridge: Any) -> None:
+        self._phone_bridge = phone_bridge
 
     def _is_user_active_on_pc(self, sit: SituationSnapshot) -> bool:
         """True when keyboard/mouse input was recently detected and user is not away/deep-flow/in-call/DND."""
@@ -179,8 +192,33 @@ class CommunicationSocialSignals:
                 companion_note = str(rec.get("companion_note") or "").strip()
                 spoken_sender = _format_spoken_sender(str(rec.get("sender") or ""))
                 urgency = float(rec.get("urgency") or 0.7)
-                is_crit = urgency >= 0.85
+                try:
+                    from core.thresholds import get_threshold
+
+                    bypass_tom_th = float(get_threshold("proactive_social", "urgent_bypass_tom_threshold", 0.90))
+                    crit_th = float(get_threshold("proactive_social", "critical_urgency_threshold", 0.85))
+                except Exception:
+                    bypass_tom_th, crit_th = 0.90, 0.85
+                if urgency < bypass_tom_th:
+                    try:
+                        from brain.cognitive.memory.tom import is_user_viewing_platform
+
+                        scr = getattr(sit, "screen", None)
+                        if is_user_viewing_platform(
+                            str(rec.get("platform") or ""),
+                            pc_window_title=str(getattr(scr, "window_title", "") or ""),
+                            pc_process_name=str(getattr(scr, "process_name", "") or ""),
+                            phone_bridge=self._phone_bridge,
+                            sender=spoken_sender,
+                            since_ts=float(rec.get("ts") or 0.0),
+                            now=curr,
+                        ):
+                            continue
+                    except Exception:
+                        pass
+                is_crit = urgency >= crit_th
                 msg_body = f"{summary} — {companion_note}" if companion_note else summary
+                chash = str(rec.get("content_hash") or "").strip()
                 events.append(
                     ProactiveEvent(
                         pov=ProactivePOV.COMMUNICATION,
@@ -190,7 +228,7 @@ class CommunicationSocialSignals:
                         severity=max(0.65, min(0.95, urgency)),
                         urgency=max(0.65, min(0.95, urgency)),
                         confidence=float(rec.get("confidence") or 0.85),
-                        dedup_key=f"comm:inf:{cat}:{summary[:40]}".lower(),
+                        dedup_key=f"comm:inf:{cat}:{chash or summary[:40]}".lower(),
                         topic=f"informative:{cat}".lower(),
                         ttl_s=900.0,
                         requires_breakpoint=False,
@@ -201,22 +239,31 @@ class CommunicationSocialSignals:
                     )
                 )
 
+        try:
+            from core.thresholds import get_threshold
+
+            wrapup_min_dur = float(get_threshold("proactive_social", "post_call_wrapup_min_duration_s", 60.0))
+            wrapup_delay = float(get_threshold("proactive_social", "post_call_wrapup_delay_s", 10.0))
+            wrapup_frust_abort = float(get_threshold("proactive_social", "post_call_wrapup_frustration_abort", 0.45))
+        except Exception:
+            wrapup_min_dur, wrapup_delay, wrapup_frust_abort = 60.0, 10.0, 0.45
+
         if sit.in_call and not self._was_in_call:
             self._call_started_ts = curr
             self._last_call_app = sit.screen.process_name or "meeting"
             self._pending_wrapup = None
         elif self._was_in_call and not sit.in_call:
             dur_s = max(0.0, curr - self._call_started_ts)
-            if dur_s >= 60.0:
-                # Hold wrap-up for 10s decompression so rough/stressed calls can be sensed before offering notes
+            if dur_s >= wrapup_min_dur:
+                # Hold wrap-up for decompression so rough/stressed calls can be sensed before offering notes
                 self._pending_wrapup = (curr, dur_s, self._last_call_app)
 
         if self._pending_wrapup is not None and not sit.in_call:
             ended_at, dur_s, call_app = self._pending_wrapup
             elapsed = max(0.0, curr - ended_at)
-            if sit.frustration_score >= 0.45 or elapsed > 55.0:
+            if sit.frustration_score >= wrapup_frust_abort or elapsed > 55.0:
                 self._pending_wrapup = None
-            elif elapsed >= 10.0:
+            elif elapsed >= wrapup_delay:
                 mins = max(1, int(round(dur_s / 60.0)))
                 events.append(
                     ProactiveEvent(

@@ -158,11 +158,14 @@ async def execute_screen_process(
 
         engine._pending_vision = (frame_data, "image/jpeg", focus_query, angle)
         if hasattr(engine, "transmit_pending_vision_frame"):
-            task = asyncio.create_task(engine.transmit_pending_vision_frame())
-            _track_background_task(task)
+            await engine.transmit_pending_vision_frame(send_text_prompt=False)
 
-        msg = f"Image ({angle}) captured and queued for live analysis."
-        return {"status": "queued", "message": msg, "success": True, "output": msg}
+        msg = (
+            f"Image ({angle}) captured and attached to live session. Focus: {focus_query}"
+            if focus_query
+            else f"Image ({angle}) captured and attached to live session."
+        )
+        return {"status": "sent", "message": msg, "success": True, "output": msg}
     except Exception as exc:
         engine._vision_busy = False
         err_msg = f"Failed to capture frame: {exc}"

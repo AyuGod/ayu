@@ -18,7 +18,7 @@ from __future__ import annotations
 import logging
 import threading
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 import numpy as np
 
@@ -561,7 +561,7 @@ class SpeakerVerifier:
 
     def enroll_voice(
         self,
-        samples: np.ndarray | bytes | list[np.ndarray | bytes],
+        samples: np.ndarray | bytes | Sequence[np.ndarray | bytes],
         sample_rate: int = _DEFAULT_SAMPLE_RATE,
         voice_id: str = "primary",
         # Legacy compat aliases
@@ -581,7 +581,9 @@ class SpeakerVerifier:
         """
         vid = user_name or voice_id  # Legacy compat
 
-        raw_list = samples if isinstance(samples, (list, tuple)) else [samples]
+        raw_list: Sequence[np.ndarray | bytes] = (
+            [samples] if isinstance(samples, (bytes, np.ndarray)) else samples
+        )
         extracted_embs: list[np.ndarray] = []
         sub_proto_embs: list[np.ndarray] = []
 

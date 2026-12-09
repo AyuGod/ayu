@@ -136,6 +136,11 @@ class ProactiveAdapter:
             pass
 
         async def _evaluate_proactive_hook(eng: Any) -> None:
+            if getattr(eng, "_proactive_wakeup", None) is None:
+                try:
+                    eng._proactive_wakeup = self.coordinator.bind_async_loop(asyncio.get_running_loop())
+                except Exception:
+                    pass
             self.sync_voice_state(
                 ai_speaking=bool(getattr(eng, "is_speaking", False)),
                 focus_mode=bool(getattr(eng, "focus_mode", False)),
@@ -318,28 +323,95 @@ class ProactiveAdapter:
             speech_burst_rate=speech_burst_rate,
             ai_turn_completed=ai_turn_completed,
         )
+        try:
+            from brain.cognitive.sensory.bus import SensorEvent, get_event_spine
+
+            feats: dict[str, float] = {}
+            if vad_prob is not None:
+                feats["vad_prob"] = float(vad_prob)
+            if user_mood_valence is not None:
+                feats["user_mood_valence"] = float(user_mood_valence)
+            if rms_energy is not None:
+                feats["rms_energy"] = float(rms_energy)
+            if speech_burst_rate is not None:
+                feats["speech_burst_rate"] = float(speech_burst_rate)
+            get_event_spine().publish(SensorEvent(
+                source="acoustic",
+                kind="vad_state",
+                features=feats,
+                metadata={
+                    "_from_adapter": True,
+                    "ai_speaking": ai_speaking,
+                    "focus_mode": focus_mode,
+                    "ai_turn_completed": ai_turn_completed,
+                },
+            ))
+        except Exception:
+            pass
 
     def notify_user_text(self, text: str) -> None:
         self.coordinator.situation.notify_user_text(text)
+        try:
+            from brain.cognitive.sensory.bus import SensorEvent, get_event_spine
+
+            get_event_spine().publish(SensorEvent(
+                source="user_action",
+                kind="user_text",
+                content=str(text or "")[:240],
+                metadata={"_from_adapter": True},
+            ))
+        except Exception:
+            pass
 
     def notify_input_agitation(self, intensity: float) -> None:
         self.coordinator.situation.notify_input_agitation(intensity)
+        try:
+            from brain.cognitive.sensory.bus import SensorEvent, get_event_spine
+
+            get_event_spine().publish(SensorEvent(
+                source="user_action",
+                kind="input_agitation",
+                features={"intensity": float(intensity)},
+                metadata={"_from_adapter": True},
+            ))
+        except Exception:
+            pass
 
     def ingest_delivery(self, payload: dict[str, Any]) -> bool:
         return self.coordinator.ingest_cognitive_delivery(payload)
 
     def record_feedback(self, dedup_key: str, interaction: str, r_soft: float = 0.5) -> None:
         self.coordinator.policy.record_user_feedback(dedup_key, interaction, r_soft)
+        if hasattr(self.coordinator, "tuner"):
+            self.coordinator.tuner.record_feedback(dedup_key, interaction, r_soft)
         inter = (interaction or "").lower().strip()
         if inter in ("accepted", "praised", "engaged", "helpful"):
             self.coordinator.emotion.register_emotional_impulse(valence_delta=0.08, stress_delta=-0.05, warmth_delta=0.05)
         elif inter in ("dismissed", "annoyed", "rejected"):
             self.coordinator.emotion.register_emotional_impulse(valence_delta=-0.08, stress_delta=0.06, warmth_delta=-0.03)
 
+    def record_proactive_barge_in(self) -> str | None:
+        """Record a non-UI voice barge-in during proactive speech (gated by settings.json)."""
+        if hasattr(self.coordinator, "tuner"):
+            return self.coordinator.tuner.record_barge_in()
+        return None
+
+    def observe_user_reaction(self, text: str) -> str | None:
+        """Analyze post-alert spoken reaction via multilingual NLI (zero keywords)."""
+        if hasattr(self.coordinator, "tuner"):
+            return self.coordinator.tuner.observe_user_reaction(text)
+        return None
+
     def evaluate_situation(self) -> SituationSnapshot:
         return self.coordinator.situation.evaluate()
 
     def tick(self, *, now: float | None = None, allow_network: bool | None = None) -> list[CompanionTurn]:
+        cog = getattr(self.coordinator.memory, "_cog", None)
+        if cog is not None and hasattr(cog, "tick"):
+            try:
+                cog.tick(now=now)
+            except Exception as exc:
+                logger.debug("[ProactiveAdapter] Cognitive tick notice: %s", exc)
         return self.coordinator.step(now=now, allow_network=allow_network)
 
     def start(self) -> ProactiveAdapter:

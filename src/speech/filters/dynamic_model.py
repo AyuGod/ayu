@@ -146,7 +146,7 @@ def extract_ngrams(words: Sequence[str]) -> Counter:
     Extracts weighted word unigrams, word bigrams, and boundary-padded
     character 3/4-grams so subwords never leak across word boundaries.
     """
-    feats: Counter = Counter()
+    feats: Any = Counter()
     for w in words:
         feats[f"w:{w}"] += 2.0
         if len(w) >= 2:

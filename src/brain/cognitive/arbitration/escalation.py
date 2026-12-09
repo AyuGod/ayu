@@ -54,8 +54,15 @@ class EscalationManager:
         NotificationChannel.CRITICAL_ALERT,
     ]
 
-    def __init__(self, default_ack_timeout_sec: float = 180.0):
-        self.default_ack_timeout = default_ack_timeout_sec
+    def __init__(self, default_ack_timeout_sec: float | None = None):
+        if default_ack_timeout_sec is None:
+            try:
+                from core.thresholds import get_threshold
+
+                default_ack_timeout_sec = float(get_threshold("cognitive_attention", "escalation_ack_timeout_s", 180.0))
+            except Exception:
+                default_ack_timeout_sec = 180.0
+        self.default_ack_timeout = float(default_ack_timeout_sec)
         self._active_records: dict[str, EscalationRecord] = {}
 
     def select_initial_channel(
@@ -69,7 +76,13 @@ class EscalationManager:
         """
         Determines the lightest appropriate initial channel based on priority and vetoes.
         """
-        if is_critical or stakes >= 0.85:
+        try:
+            from core.thresholds import get_threshold
+
+            crit_stakes = float(get_threshold("cognitive_attention", "escalation_critical_stakes", 0.85))
+        except Exception:
+            crit_stakes = 0.85
+        if is_critical or stakes >= crit_stakes:
             # Critical emergency: respect voice/receptivity gate unless explicitly is_critical
             if is_critical or (voice_permitted and receptivity >= 0.50):
                 return NotificationChannel.CRITICAL_ALERT

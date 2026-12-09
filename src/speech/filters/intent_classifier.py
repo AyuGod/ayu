@@ -43,66 +43,11 @@ from .semantic_intent import SemanticAddresseeEngine
 logger = logging.getLogger("AYU.Speech.Filters.IntentClassifier")
 
 
-# ── Built-in Seed Defaults (Fallback when .map is absent) ─────────────────────
-
-_SEED_IMPERATIVES: set[str] = {
-    "find", "locate", "search", "check", "open", "launch", "run", "start",
-    "stop", "kill", "close", "show", "tell", "read", "write", "edit",
-    "modify", "create", "delete", "remove", "update", "switch", "enable",
-    "disable", "turn", "set", "clear", "reset", "calculate", "summarize",
-    "explain", "help", "dhundo", "dhoondho", "dekho", "kholo", "chalao",
-    "band", "batao", "bata",
-    "try", "test", "look", "use", "retry", "redo", "apply", "type",
-    "put", "add", "filter", "sort", "koshish", "badlo",
-    "hey", "hello", "hi", "listen", "wait", "speak", "talk", "hear",
-    "देखो", "बताओ", "खोलो", "चलाओ", "ढूँढो", "ढूंढो", "बंद", "समझाओ", "चेक",
-}
-
-_SEED_INTERROGATIVES: list[str] = [
-    "can you", "could you", "would you", "will you", "where is", "where are",
-    "what is", "what are", "who is", "who was", "how do", "how to", "why did",
-    "is there", "are there", "what happened", "kahan hai", "kya hai", "kaise",
-    "kidhar hai", "kaun hai",
-    "why are you", "why are", "why aren't", "why is", "why don't", "why",
-    "are you", "do you", "did you", "can you hear", "what is happening",
-    "what the", "what's happening", "how are you",
-    "how you have been", "how have you been", "how have you", "how are you doing",
-    "how's it going", "how is it going", "what can you do", "what can you",
-    "what do you know", "what do you think", "what do you", "what are you",
-    "tell me about", "tell me", "show me", "can you see", "do you see",
-    "do you know", "who are you", "what should i", "what should we",
-    "kya kar sakte ho", "kaisa chal raha hai", "kya chal raha hai", "kya haal hai",
-    "kaise ho", "kaisa", "kuch batao", "batao", "samjhao",
-    "क्या तुम्हें", "क्या आपको", "क्या आप", "क्या तुम", "दिख रहा है", "दिख रहा",
-    "दिख रही", "दिखता है", "स्क्रीन", "कुछ बताओ", "अपने बारे में", "कहाँ है",
-    "किधर है", "कौन है", "कौन सी", "कर सकते हो", "कर सकती हो", "क्या",
-]
-
-_SEED_PEER_VOCATIVES: list[str] = [
-    "bhai", "bro", "yaar", "mummy", "mom", "papa", "dad", "dude", "buddy",
-    "bhabhi", "dost", "sun", "arre", "arey", "oye",
-    "भाई", "यार", "मम्मी", "पापा", "भाभी", "दोस्त", "अरे", "ओये", "चाचू", "अबे", "बेटा",
-]
-
-_SEED_PEER_IDIOMS: list[str] = [
-    "tune dekha", "tune kiya", "tune bola", "did you see", "did you go",
-    "did you eat", "did you hear", "call pe hu", "on a call", "kal milte",
-    "chai peene", "khana khaya", "pizza", "water", "paani", "movie dekha",
-    "tu bata", "tum batao",
-    "खाना खाया", "चाय पीने", "फ़ोन कर", "फोन कर", "बात कर", "कल मिलते",
-    "पानी ले आ", "पानी ले आना", "पत्ते खेल",
-]
-
-_THIRD_PERSON_NARRATIVE_CUES: tuple[str, ...] = (
-    "उसने", "उसको", "उन्होंने", "वो बोला", "वो बोली", "किसको बोल",
-    "मेरे भाई को", "bhai ko", "papa ko", "mummy ko", "dost ko",
-    "phone kar dena", "call him", "call her", "tell him", "tell her",
-    "he said", "she said", "they said",
-)
+# ── Zero-Keyword Lexicon Map Loader (User-Learned Overrides Only) ─────────────
 
 
 def _load_or_create_map(map_path: Path | None = None) -> dict[str, Any]:
-    """Loads intent_classifier.map or initializes with seed defaults."""
+    """Loads intent_classifier.map or initializes an empty user-override map."""
     if map_path is not None:
         target = Path(map_path)
     elif _CANONICAL_MAP_PATH.is_file():
@@ -119,14 +64,14 @@ def _load_or_create_map(map_path: Path | None = None) -> dict[str, Any]:
             if isinstance(data, dict):
                 return data
         except Exception as e:
-            logger.warning("Could not read %s (%s), initializing from seed defaults", target, e)
+            logger.warning("Could not read %s (%s), initializing empty lexicon map", target, e)
 
-    seed_data = {
-        "version": "1.0",
-        "assistant_imperatives": sorted(list(_SEED_IMPERATIVES)),
-        "assistant_interrogatives": list(_SEED_INTERROGATIVES),
-        "peer_social_vocatives": list(_SEED_PEER_VOCATIVES),
-        "peer_social_idioms": list(_SEED_PEER_IDIOMS),
+    seed_data: dict[str, Any] = {
+        "version": "2.0",
+        "assistant_imperatives": [],
+        "assistant_interrogatives": [],
+        "peer_social_vocatives": [],
+        "peer_social_idioms": [],
         "learned_keywords": {},
     }
     try:
@@ -164,63 +109,46 @@ def _extract_features(
     learned_keywords: dict[str, Any] | None = None,
 ) -> dict[str, float]:
     """
-    Extracts raw signal features from transcript text using the active lexicon matrices.
+    Extracts structural/context signals and optional user-learned overrides
+    (no hardcoded static keyword lists).
     """
-    imp_set = imperatives if imperatives is not None else _SEED_IMPERATIVES
-    interr_tuple = interrogatives if interrogatives is not None else tuple(_SEED_INTERROGATIVES)
-    voc_tuple = peer_vocatives if peer_vocatives is not None else tuple(_SEED_PEER_VOCATIVES)
-    idiom_tuple = peer_idioms if peer_idioms is not None else tuple(_SEED_PEER_IDIOMS)
+    imp_set = imperatives if imperatives is not None else set()
+    interr_tuple = interrogatives if interrogatives is not None else ()
+    voc_tuple = peer_vocatives if peer_vocatives is not None else ()
+    idiom_tuple = peer_idioms if peer_idioms is not None else ()
     learned = learned_keywords or {}
 
     features: dict[str, float] = {}
     word_count = len(words)
-    word_set = set(words)
 
-    # 1. Imperative verb position (exact token lookup)
+    # 1. User-learned imperative token lookup (if any)
     first_word = words[0] if words else ""
     if first_word in imp_set:
         features["imperative_first"] = 1.0
     elif any(w in imp_set for w in words[:3]):
         features["imperative_near"] = 1.0
 
-    # 2. Interrogative pattern (exact phrase token boundary match — never subword)
+    # 2. Structural interrogative ('?') or user-learned interrogative phrases
+    if "?" in text_lower or "？" in text_lower:
+        features["interrogative"] = 1.0
     for interr in interr_tuple:
         if contains_phrase_tokens(words, interr):
             features["interrogative"] = 1.0
-            interr_tokens = set(tokenize_words(interr))
-            if interr_tokens & {
-                "you", "tum", "aap", "tera", "apne", "tell", "show",
-                "can", "what", "do", "how", "kaisa", "kya", "sakte",
-                "batao", "chal", "तुम्हें", "आपको", "तुम", "आप", "अपने",
-                "दिख", "दिखाओ", "बताओ", "सकते",
-            }:
-                features["direct_assistant_query"] = 1.0
+            features["direct_assistant_query"] = 1.0
             break
 
-    # 3. Code/system reference
+    # 3. Structural path/file/code extension target (non-keyword pattern)
     has_system_target = bool(
-        re.search(r"(\.[a-zA-Z0-9]{1,5}\b|[A-Za-z]:[\\\/]|drive|folder|directory|file|code|repo|terminal|test|system|status|commit|git|branch|cpu|ram|memory|battery|network|api|server|device|devices|logs|request|unauthorized|स्क्रीन|स्क्रीनशॉट|कैमरा|फाइल|कोड|सिस्टम|सर्च|रेलवे|पोस्ट|सवाल|प्रश्न)", text_lower)
+        re.search(r"(\.[a-zA-Z0-9]{1,5}\b|[A-Za-z]:[\\/]|[a-zA-Z0-9_]+/[a-zA-Z0-9_]+)", text_lower)
     )
     if has_system_target:
         features["system_target"] = 1.0
 
-    # 4. Follow-up fragment
-    if has_active_task_lease and word_count <= 8:
-        followup_cues = (
-            "what happened", "open it", "check again", "why", "second one", "show me",
-            "where is it", "try again", "find again", "look again", "do it",
-        )
-        has_lead = bool(
-            features.get("imperative_first")
-            or features.get("imperative_near")
-            or features.get("interrogative")
-            or (words and words[0] in imp_set)
-            or (words and words[0] in ("what", "where", "how", "why", "open", "show", "it", "try", "check", "find", "use", "test", "that", "this", "yes", "no", "again", "sure"))
-        )
-        if any(contains_phrase_tokens(words, fc) for fc in followup_cues) or has_lead:
-            features["followup"] = 1.0
+    # 4. Follow-up fragment when an active task lease is open
+    if has_active_task_lease and 0 < word_count <= 8:
+        features["followup"] = 1.0
 
-    # 5. Peer vocative vs Colloquial address prefix (exact whole-word boundary only!)
+    # 5. User-supplied vocative/idiom overrides (if explicitly added to .map)
     for voc in voc_tuple:
         if contains_phrase_tokens(words, voc):
             has_actionable_lead = bool(
@@ -237,18 +165,10 @@ def _extract_features(
                 features["peer_vocative"] = 1.0
             break
 
-    # 6. Peer idiom (exact phrase token boundary match — never subword)
     for idiom in idiom_tuple:
         if contains_phrase_tokens(words, idiom):
             features["peer_idiom"] = 1.0
             break
-
-    # 6b. Third-person narrative / talking-about-someone cue (unless system target present)
-    if not features.get("system_target"):
-        for tp_cue in _THIRD_PERSON_NARRATIVE_CUES:
-            if contains_phrase_tokens(words, tp_cue):
-                features["third_person_narrative"] = 1.0
-                break
 
     # 7. Learned keywords contribution (exact token/phrase match — NEVER raw substring!)
     for kw, meta in learned.items():
@@ -345,15 +265,32 @@ class ContentIntentClassifier:
 
     def __init__(
         self,
-        high_confidence_threshold: float = 0.75,
+        high_confidence_threshold: float | None = None,
         weights: dict[str, float] | None = None,
         map_path: Path | None = None,
         semantic_mode: bool = True,
         semantic_head_path: Path | None = None,
         semantic_memory_path: Path | None = None,
     ):
-        self.high_threshold = high_confidence_threshold
+        if high_confidence_threshold is None:
+            try:
+                from core.thresholds import get_threshold
+
+                high_confidence_threshold = float(get_threshold("speech_filters", "intent_high_threshold", 0.75))
+            except Exception:
+                high_confidence_threshold = 0.75
+        self.high_threshold = float(high_confidence_threshold)
         self.weights = dict(self.DEFAULT_WEIGHTS)
+        try:
+            from core.weights import load_weights
+
+            w_cfg = load_weights().get("speech_intent_weights")
+            if isinstance(w_cfg, dict):
+                for k, v in w_cfg.items():
+                    if k in self.weights:
+                        self.weights[k] = float(v["value"]) if isinstance(v, dict) else float(v)
+        except Exception:
+            pass
         if weights:
             self.weights.update(weights)
 
@@ -560,6 +497,34 @@ class ContentIntentClassifier:
                 f"DiscourseOverlap={dyn.discourse_overlap}, FollowUpLease={has_active_task_lease}"
             )
 
+        # Borderline zero-keyword NLI tie-breaker (multilingual-MiniLMv2-L6-mnli-xnli)
+        _zero_kw_nli = True
+        try:
+            from core.settings import get_setting
+
+            _zero_kw_nli = bool(get_setting("speech_filters", "semantic_zero_keyword_mode", True))
+        except Exception:
+            pass
+        if _zero_kw_nli and 0.35 <= final_score <= 0.68:
+            try:
+                from brain.cognitive.memory.nli_classifier import classify_addressee_nli
+
+                ctx_str = " | ".join(
+                    str(t.get("text") or t.get("content") or "")[:120]
+                    for t in (recent_turns or [])[-2:]
+                )
+                nli_res = classify_addressee_nli(clean_text, recent_context=ctx_str)
+                if nli_res is not None:
+                    nli_lbl, nli_conf = nli_res
+                    if nli_lbl == "AI_DIRECTED" and nli_conf >= 0.55:
+                        final_score = max(final_score, min(0.88, 0.50 + 0.45 * nli_conf))
+                    elif nli_lbl == "HUMAN_PEER" and nli_conf >= 0.55:
+                        final_score = min(final_score, max(0.15, 1.0 - nli_conf))
+                        third_person_directed = True
+                    explanation = f"{explanation}, NLI={nli_lbl}({nli_conf:.2f})"
+            except Exception:
+                pass
+
         # Categorize
         if is_followup:
             intent_type = "FOLLOWUP"
@@ -659,6 +624,14 @@ class AdaptiveIntentClassifier(ContentIntentClassifier):
                     "version": "v2",
                 }, f, indent=2)
             logger.info("Saved learned intent weights (%d training samples)", training_samples)
+            try:
+                from core.weights import schedule_weights_update
+
+                schedule_weights_update(
+                    {"speech_intent_weights": {k: float(v) for k, v in self.weights.items()}},
+                )
+            except Exception:
+                pass
         except Exception as e:
             logger.warning("Could not save learned weights: %s", e)
 

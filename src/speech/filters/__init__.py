@@ -21,7 +21,7 @@ import logging
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
@@ -349,7 +349,7 @@ class SpeechAddresseePipeline:
 
     def enroll_user_voice(
         self,
-        samples: np.ndarray | bytes | list[np.ndarray | bytes],
+        samples: np.ndarray | bytes | Sequence[np.ndarray | bytes],
         sample_rate: int = 16000,
         voice_id: str = "primary",
         user_name: str | None = None,

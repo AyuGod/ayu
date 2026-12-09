@@ -92,9 +92,9 @@ class DashboardChatManager:
     ) -> str:
         """Vaccinates user's clarification answer into learning.db permanently."""
         try:
-            from helpers.ai.learning import LearningEngine
-            le = LearningEngine.get_instance()
-            res = le.resolve_doubt(
+            from brain.cognitive.doubts import DoubtEngine
+            de = DoubtEngine.get_instance()
+            res = de.resolve_doubt(
                 raw_alias=raw_alias,
                 confirmed_target=confirmed_target,
                 entity_type=entity_type,

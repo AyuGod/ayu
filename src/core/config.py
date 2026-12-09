@@ -68,6 +68,10 @@ CONFIG_DIR = DOT_CONFIG_DIR / "config"
 ACTIONS_CONFIG_DIR = CONFIG_DIR
 
 # Standard subdirectories inside .config/config
+AI_CONFIG_DIR = CONFIG_DIR / "ai"
+THRESHOLDS_FILE = AI_CONFIG_DIR / "thresholds.json"
+AI_SETTINGS_FILE = AI_CONFIG_DIR / "settings.json"
+WEIGHTS_FILE = AI_CONFIG_DIR / "weights.json"
 USER_CONFIG_DIR = CONFIG_DIR / "user"
 INSTA_CONFIG_DIR = CONFIG_DIR / "insta"
 INSTA_CACHE_DIR = INSTA_CONFIG_DIR / ".cache"
@@ -188,6 +192,7 @@ CORE_SITUATION_FILE = CORE_DIR / "situation.py"
 # Connections & Instagram Subsystem Paths
 # ---------------------------------------------------------------------------
 CONNECTIONS_DIR = SRC_DIR / "connections"
+SOCIAL_MEDIA_MAP_FILE = CONNECTIONS_DIR / "socialmedia.map"
 INSTAGRAM_DIR = CONNECTIONS_DIR / "instagram"
 INSTAGRAM_MCP_SCRIPT = CONNECTIONS_DIR / "instagram_mcp.py"
 INSTA_SESSION_PATH = INSTA_CACHE_DIR / "ig_session.json"
@@ -491,9 +496,22 @@ def save_json_config(
         else get_config_path(path_or_subpath)
 
     try:
+        import tempfile
+
         p.parent.mkdir(parents=True, exist_ok=True)
-        with open(p, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=indent, ensure_ascii=False)
+        fd, tmp_name = tempfile.mkstemp(prefix=f".{p.name}.", suffix=".tmp", dir=str(p.parent))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=indent, ensure_ascii=False)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_name, p)
+        except Exception:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+            raise
         return True
     except Exception:
         return False

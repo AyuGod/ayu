@@ -129,6 +129,7 @@ def test_situation_flow_veto_and_privacy_masking():
 
 
 def test_social_policy_staging_coalescing_and_anti_nag(tmp_path):
+    import time
     from types import SimpleNamespace
     from brain.awareness.proactive.contracts import (
         ModalityTier,
@@ -489,6 +490,7 @@ def test_seqlock_breakpoint_passive_backoff_ui_emit_and_mcp_cwd(tmp_path):
 
 
 def test_ram_warning_waits_for_breakpoint_and_95_speaks_immediately(tmp_path):
+    import time
     from types import SimpleNamespace
     from brain.awareness.proactive import ModalityTier, ProactiveAdapter, UserFlowState
     from brain.awareness.proactive.hooks.cognitive_hooks import HwSnapshot
@@ -539,3 +541,469 @@ def test_ram_warning_waits_for_breakpoint_and_95_speaks_immediately(tmp_path):
     assert turns_crit[0].tier >= ModalityTier.SOFT_VOICE_NUDGE
     assert len(spoken) == 2
     pro.close()
+
+
+def test_hawkes_silence_tom_dwell_live_mood_and_voice_first() -> None:
+    """Verify Hawkes unusual silence, live ToM window dwell, user_text+RMS mood, and voice-first deferral."""
+    import time
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+    from brain.awareness.proactive.adapter import ProactiveAdapter
+    from brain.awareness.proactive.contracts import ModalityTier, ProactiveEvent, ProactivePOV, SituationSnapshot, UserFlowState
+    from brain.awareness.proactive.memory.cognitive_signals import MemoryCognitiveSignals
+    from brain.cognitive.arbitration.timing import HwSnapshot
+    from brain.cognitive.sensory.bus import SensorEvent, get_event_spine
+
+    # 1. Hawkes unusual silence -> MemoryCognitiveSignals emits UNUSUAL_SILENCE_DETECTED
+    fake_cog = SimpleNamespace(
+        get_due_commitments=lambda **kw: [],
+        get_anomalous_absences=lambda now=None: [("alice", 0.004)],
+        observe_window_dwell=MagicMock(),
+    )
+    mem_sig = MemoryCognitiveSignals(cognitive_adapter=fake_cog)
+    sit_bp = SimpleNamespace(
+        flow_state=UserFlowState.TASK_BREAKPOINT,
+        screen=SimpleNamespace(active_document="", is_sensitive=False),
+    )
+    hawkes_events = mem_sig.poll(sit_bp, now=1_700_020_000.0)
+    assert any(e.event_type == "UNUSUAL_SILENCE_DETECTED" and "alice" in e.title.lower() for e in hawkes_events)
+
+    # 2. EventSpine window_switch forwards previous_dwell_s into CognitiveAdapter.observe_window_dwell
+    pro = ProactiveAdapter.auto(cognitive=fake_cog, allow_network=False, persist_telemetry=False, subscribe_spine=True)
+    get_event_spine().publish(
+        SensorEvent(
+            source="os",
+            kind="window_switch",
+            content="Chrome",
+            features={"dwell_s": 18.5},
+            metadata={
+                "process_name": "chrome.exe",
+                "category": "BROWSER",
+                "previous_app": "whatsapp.exe",
+                "previous_title": "Alice",
+                "previous_dwell_s": 18.5,
+            },
+        )
+    )
+    fake_cog.observe_window_dwell.assert_called_once()
+
+    # 3. Live user text ("wtf") + vocal RMS energy raises UserMoodEngine.frustration_score
+    pro.notify_user_text("wtf this keeps failing")
+    pro.sync_voice_state(rms_energy=0.18, vad_prob=0.9)
+    snap = pro.coordinator.situation.evaluate(
+        now=time.time(),
+        hw_override=HwSnapshot(valid=True, ts=time.time(), idle_s=1.0),
+        window_override={"process_name": "code.exe", "category": "DEVELOPMENT", "title": "error.log"},
+        study_override={"active": False},
+    )
+    assert snap.frustration_score > 0.25
+
+    # 4. Voice-first: in ACTIVE_TASK with low priority (<0.45), non-critical item waits for TASK_BREAKPOINT and speaks
+    spoken: list[Any] = []
+    pro.mount(speak=spoken.append)
+    t1 = 1_700_030_000.0
+    pro.coordinator.policy._last_voice_turn_ts = t1 - 120.0
+    pro.emit(
+        pov=ProactivePOV.MEMORY,
+        event_type="ASSOCIATIVE_TASK_RECALL",
+        title="Note from earlier",
+        message="Check the deployment checklist.",
+        severity=0.42,
+        urgency=0.35,
+        requires_breakpoint=True,
+        now=t1,
+    )
+    turns_active = pro.coordinator.step(
+        now=t1 + 1,
+        hw_override=HwSnapshot(valid=True, ts=t1 + 1, idle_s=0.1),
+        window_override={"process_name": "code.exe", "category": "DEVELOPMENT", "title": "app.py"},
+        study_override={"active": False},
+    )
+    assert len(turns_active) == 0
+    assert pro.coordinator.policy.get_staging_count() >= 1
+
+    # At TASK_BREAKPOINT, it releases and speaks (SOFT_VOICE_NUDGE)
+    turns_ok = pro.coordinator.step(
+        now=t1 + 5,
+        hw_override=HwSnapshot(valid=True, ts=t1 + 5, idle_s=4.0),
+        window_override={"process_name": "explorer.exe", "category": "SYSTEM", "title": "Desktop"},
+        study_override={"active": False},
+    )
+    assert len(turns_ok) >= 1
+    assert any(t.tier >= ModalityTier.SOFT_VOICE_NUDGE for t in turns_ok)
+    assert len(spoken) >= 1
+    pro.close()
+
+
+def test_cross_source_mirror_dedup_and_content_hash(tmp_path) -> None:
+    """Verify cross-source WhatsApp+Phone dedup, LID name caching, and content_hash dedup in SocialSignals."""
+    import json
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+    from brain.awareness.proactive.communication.social_signals import CommunicationSocialSignals
+    from brain.awareness.proactive.contracts import UserFlowState
+    from core.cognitive_bridge import AyuCognitiveBridge
+
+    # 1. Cross-source mirror dedup & LID name caching on AyuCognitiveBridge._on_mgc_envelope
+    bridge = AyuCognitiveBridge.__new__(AyuCognitiveBridge)
+    bridge._lock = __import__("threading").RLock()
+    bridge._lid_name_cache = {}
+    bridge._recent_ingress_mirrors = {}
+    bridge._detect_ambiguous_sender = lambda **kw: None
+    bridge.cognitive = SimpleNamespace(on_message=MagicMock(return_value={"status": "ok"}))
+
+    r1 = bridge._on_mgc_envelope({
+        "platform": "whatsapp",
+        "sender": {"id": "199548643356806", "name": "199548643356806"},
+        "text": "Can we talk it's very urgent?",
+        "direction": "incoming",
+    })
+    assert r1["status"] == "ok"
+    assert bridge.cognitive.on_message.call_count == 1
+
+    # Mirrored phone notification arrives within 30s -> dropped AND caches LID -> kiran💗
+    r2 = bridge._on_mgc_envelope({
+        "platform": "phone_whatsapp",
+        "sender": {"id": "kiran💗", "name": "kiran💗"},
+        "text": "[Phone Whatsapp notification] From 'kiran💗': Can we talk it's very urgent?",
+        "direction": "incoming",
+        "meta": {"is_phone_notification": True, "raw_sender_title": "kiran💗"},
+    })
+    assert r2.get("dropped") is True
+    assert bridge.cognitive.on_message.call_count == 1
+    assert bridge._lid_name_cache.get("199548643356806") == "kiran💗"
+
+    # Next message from 199548643356806 resolves to kiran💗 automatically
+    env3 = {
+        "platform": "whatsapp",
+        "sender": {"id": "199548643356806", "name": "199548643356806"},
+        "text": "Call me when free",
+        "direction": "incoming",
+    }
+    bridge._on_mgc_envelope(env3)
+    assert env3["sender"]["name"] == "kiran💗"
+    assert bridge.cognitive.on_message.call_count == 2
+
+    # 2. Two different named senders both saying "ok" on WhatsApp are NOT dropped
+    bridge._on_mgc_envelope({"platform": "whatsapp", "sender": {"id": "alice", "name": "Alice"}, "text": "ok", "direction": "incoming"})
+    bridge._on_mgc_envelope({"platform": "whatsapp", "sender": {"id": "bob", "name": "Bob"}, "text": "ok", "direction": "incoming"})
+    assert bridge.cognitive.on_message.call_count == 4
+
+    # 3. CommunicationSocialSignals deduplicates by content_hash even with different LLM summaries
+    log_file = tmp_path / "informative_detector.jsonl"
+    sig = CommunicationSocialSignals(informative_log_path=log_file)
+    now_ts = __import__("time").time()
+    rows = [
+        {"ts": now_ts, "is_informative": True, "category": "URGENT", "urgency": 0.9, "sender": "kiran💗", "summary": "Kiran needs to talk urgently.", "content_hash": "abc123def456"},
+        {"ts": now_ts + 1, "is_informative": True, "category": "URGENT", "urgency": 0.9, "sender": "someone", "summary": "Someone wants an urgent call.", "content_hash": "abc123def456"},
+    ]
+    log_file.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+    sit = SimpleNamespace(
+        flow_state=UserFlowState.TASK_BREAKPOINT,
+        veto_class="NONE",
+        in_call=False,
+        screen_share=False,
+        dnd=False,
+        password_focus=False,
+        ai_speaking=False,
+        idle_s=2.0,
+    )
+    evs = sig.poll(sit, now=now_ts + 2)
+    inf_evs = [e for e in evs if e.event_type == "INFORMATIVE_MESSAGE_VOICE"]
+    assert len(inf_evs) == 1
+    assert inf_evs[0].dedup_key == "comm:inf:urgent:abc123def456"
+
+
+def test_cross_device_tom_noise_filter_and_origin_tags(tmp_path) -> None:
+    """Verify Android noise filtering, PC/Phone ToM suppression, cross-app delivery, and [PC]/[Phone] tags."""
+    import json
+    import time
+    from types import SimpleNamespace
+    from brain.awareness.proactive.communication.social_signals import CommunicationSocialSignals
+    from brain.awareness.proactive.contracts import ModalityTier, ProactiveEvent, ProactivePOV, SocialDecision, UserFlowState
+    from brain.awareness.proactive.delivery.companion_phrasing import CompanionPhrasing
+    from connections.phone.daemon import parse_dumpsys_notifications_detailed
+    from connections.phone.phone_bridge import PhoneBridge
+
+    # 1. Android noise filter skips Chrome Incognito & WhatsApp backup, keeps real chat
+    raw_dumpsys = (
+        "NotificationRecord(0x1: pkg=com.android.chrome user=0 id=1 tag=null key=0|com.android.chrome|1|null|1):\n"
+        "  android.title=String (Close all incognito tabs)\n"
+        "  android.text=String (Incognito tabs)\n"
+        "NotificationRecord(0x2: pkg=com.whatsapp user=0 id=2 tag=null key=0|com.whatsapp|2|null|2):\n"
+        "  android.title=String (Backup in progress)\n"
+        "  android.text=String (Uploading messages)\n"
+        "NotificationRecord(0x3: pkg=com.whatsapp user=0 id=3 tag=null key=0|com.whatsapp|3|null|3):\n"
+        "  android.title=String (Kiran)\n"
+        "  android.text=String (Can you call me?)\n"
+    )
+    parsed = parse_dumpsys_notifications_detailed(raw_dumpsys)
+    assert len(parsed) == 1
+    assert next(iter(parsed.values()))[1] == "Kiran"
+
+    def _sit(win_title: str, proc: str = "brave.exe"):
+        return SimpleNamespace(
+            flow_state=UserFlowState.ACTIVE_TASK,
+            veto_class="NONE",
+            in_call=False,
+            screen_share=False,
+            dnd=False,
+            password_focus=False,
+            ai_speaking=False,
+            idle_s=1.0,
+            intervenability=0.7,
+            screen=SimpleNamespace(window_title=win_title, process_name=proc),
+        )
+
+    now_ts = time.time()
+    log_file = tmp_path / "informative_detector.jsonl"
+    pb = PhoneBridge()
+    sig = CommunicationSocialSignals(informative_log_path=log_file, phone_bridge=pb)
+
+    def _append_msg(platform: str, sender: str, urgency: float, chash: str) -> None:
+        with open(log_file, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({
+                "ts": now_ts,
+                "is_informative": True,
+                "category": "REQUEST",
+                "urgency": urgency,
+                "sender": sender,
+                "platform": platform,
+                "summary": f"{sender} sent a message",
+                "content_hash": chash,
+            }) + "\n")
+
+    # 2. WhatsApp open on PC -> suppresses routine WhatsApp alert
+    _append_msg("whatsapp", "Kiran", 0.72, "h_pc_open")
+    assert len([e for e in sig.poll(_sit("(11) WhatsApp - Brave"), now=now_ts + 1) if e.event_type == "INFORMATIVE_MESSAGE_VOICE"]) == 0
+
+    # 3. WhatsApp open on Phone -> suppresses routine WhatsApp alert even if PC is on VS Code
+    pb.update_phone_presence(screen_on=True, foreground_pkg="com.whatsapp", now=now_ts + 2)
+    _append_msg("whatsapp", "Kiran", 0.72, "h_phone_open")
+    assert len([e for e in sig.poll(_sit("main.py - Visual Studio Code", "Code.exe"), now=now_ts + 3) if e.event_type == "INFORMATIVE_MESSAGE_VOICE"]) == 0
+
+    # 3b. WhatsApp open in Phone Browser (Chrome + logged in) -> suppresses routine WhatsApp alert
+    pb.update_phone_presence(screen_on=True, foreground_pkg="com.android.chrome", page_hint="web.whatsapp.com", now=now_ts + 3)
+    _append_msg("whatsapp", "Kiran", 0.72, "h_phone_browser_open")
+    assert len([e for e in sig.poll(_sit("main.py - Visual Studio Code", "Code.exe"), now=now_ts + 3.5) if e.event_type == "INFORMATIVE_MESSAGE_VOICE"]) == 0
+
+    # 3c. WhatsApp open on PC or Phone Browser, but NOT logged in (QR/login screen) -> DOES speak!
+    pb.update_phone_presence(screen_on=True, foreground_pkg="com.android.chrome", page_hint="whatsapp:login_screen", now=now_ts + 3.6)
+    _append_msg("whatsapp", "Kiran", 0.72, "h_not_logged_in")
+    assert len([e for e in sig.poll(_sit("WhatsApp - Log in - Brave"), now=now_ts + 3.8) if e.event_type == "INFORMATIVE_MESSAGE_VOICE"]) == 1
+
+    # 4. Cross-app: WhatsApp message while user is on Instagram (on Phone & PC) -> DOES speak!
+    pb.update_phone_presence(screen_on=True, foreground_pkg="com.instagram.android", now=now_ts + 4)
+    _append_msg("whatsapp", "Kiran", 0.72, "h_cross_app")
+    evs_cross = [e for e in sig.poll(_sit("Instagram - Brave"), now=now_ts + 5) if e.event_type == "INFORMATIVE_MESSAGE_VOICE"]
+    assert len(evs_cross) == 1
+
+    # 5. MOBILE_DISMISSED on Phone -> suppresses pending WhatsApp alert
+    pb.update_phone_presence(screen_on=False, foreground_pkg="", now=now_ts + 6)
+    pb.ingest_envelope({
+        "app_pkg": "com.whatsapp",
+        "sender_title": "Kiran",
+        "text_body": "Call me",
+        "action_taken": "MOBILE_DISMISSED",
+    }, now=now_ts + 7)
+    _append_msg("whatsapp", "Kiran", 0.72, "h_dismissed")
+    assert len([e for e in sig.poll(_sit("main.py - Visual Studio Code", "Code.exe"), now=now_ts + 8) if e.event_type == "INFORMATIVE_MESSAGE_VOICE"]) == 0
+
+    # 6. CompanionPhrasing tags [PC] vs [Phone] and includes anti-conflation instruction
+    dec = SocialDecision(
+        action="DELIVER",
+        tier=ModalityTier.SOFT_VOICE_NUDGE,
+        events=[
+            ProactiveEvent(pov=ProactivePOV.SYSTEM, event_type="HOST_RESOURCE_CRITICAL", title="PC RAM 94%", message="PC RAM high."),
+            ProactiveEvent(pov=ProactivePOV.COMMUNICATION, event_type="SOCIAL_MESSAGE_DELIVERY", title="Phone msg", message="Ping", metadata={"is_phone_notification": True}),
+        ],
+        coalesced=True,
+        reason="coalesced",
+        score=0.75,
+    )
+    turn = CompanionPhrasing.render(dec, _sit("Desktop", "explorer.exe"), user_name="Boss")
+    assert "[PC]" in turn.spoken_prompt
+    assert "[Phone]" in turn.spoken_prompt
+    assert "strictly separate" in turn.spoken_prompt
+
+
+def test_social_media_map_registry() -> None:
+    """Verify unified socialmedia.map resolves platforms, Android packages, and browsers across consumers."""
+    from brain.cognitive.memory.tom import is_user_viewing_platform, normalize_platform_family
+    from connections.phone.phone_bridge import PhoneBridge
+    from connections.social_map import get_browser_packages, resolve_android_channel
+
+    assert normalize_platform_family("web.whatsapp.com") == "whatsapp"
+    assert normalize_platform_family("org.thoughtcrime.securesms") == "signal"
+    assert normalize_platform_family("com.microsoft.teams") == "teams"
+    assert normalize_platform_family("linkedin.com") == "linkedin"
+    assert resolve_android_channel("com.whatsapp.w4b") == "whatsapp_mobile"
+    assert "com.android.chrome" in get_browser_packages()
+
+    pb = PhoneBridge()
+    assert pb.resolve_channel_id("org.thoughtcrime.securesms") == "signal_mobile"
+    pb.update_phone_presence(screen_on=True, foreground_pkg="org.thoughtcrime.securesms")
+    assert is_user_viewing_platform("signal", phone_bridge=pb) is True
+    assert is_user_viewing_platform("whatsapp", phone_bridge=pb) is False
+
+
+def test_central_thresholds_config_and_hot_reload(tmp_path) -> None:
+    """Verify thresholds.json auto-creation, partial-override merging, and mtime hot-reload."""
+    import json
+    from core.thresholds import DEFAULT_THRESHOLDS, get_threshold, load_thresholds
+
+    cfg_path = tmp_path / "ai" / "thresholds.json"
+    # Auto-creates defaults if missing
+    loaded = load_thresholds(path=cfg_path, ensure_file=True)
+    assert cfg_path.is_file()
+    assert loaded["proactive_social"]["urgent_bypass_tom_threshold"] == 0.90
+
+    # Partial override merges cleanly and keeps other defaults intact
+    cfg_path.write_text(json.dumps({"proactive_social": {"urgent_bypass_tom_threshold": 0.78}}), encoding="utf-8")
+    assert get_threshold("proactive_social", "urgent_bypass_tom_threshold", path=cfg_path) == 0.78
+    assert get_threshold("proactive_system", "ram_warn_pct", path=cfg_path) == DEFAULT_THRESHOLDS["proactive_system"]["ram_warn_pct"]
+
+    # Out-of-bounds values are clamped by core.guardrails.clamp_threshold
+    from types import SimpleNamespace
+    from core.guardrails import evaluate_voice_guardrail, is_irreversible_action
+
+    cfg_path.write_text(json.dumps({"proactive_system": {"ram_warn_pct": 999.0}}), encoding="utf-8")
+    assert get_threshold("proactive_system", "ram_warn_pct", path=cfg_path) == 96.0
+    ok_abs, reason_abs = evaluate_voice_guardrail(SimpleNamespace(veto_class="ABSOLUTE", screen_share=True))
+    assert not ok_abs and reason_abs == "ABSOLUTE_PRIVACY_LOCK"
+    assert isinstance(is_irreversible_action("delete_file"), bool)
+
+
+def test_central_settings_and_preference_auto_tuner(tmp_path, monkeypatch) -> None:
+    """Verify settings.json defaults, AFK-safe ignore guard, NLI reaction gating, and threshold auto-tuning."""
+    from types import SimpleNamespace
+    from core.settings import get_setting, load_settings, update_settings
+    from core.thresholds import get_threshold, load_thresholds
+    from brain.awareness.proactive.preference_tuner import PreferenceAutoTuner
+
+    set_path = tmp_path / "ai" / "settings.json"
+    thr_path = tmp_path / "ai" / "thresholds.json"
+    state_path = tmp_path / "state" / "preference_tuner_state.json"
+
+    settings_data = load_settings(path=set_path, ensure_file=True)
+    assert set_path.is_file()
+    assert settings_data["preference_tuner"]["count_barge_in_as_dismiss"] is False
+    assert settings_data["preference_tuner"]["skip_silent_ignore_when_afk"] is True
+    load_thresholds(path=thr_path, ensure_file=True)
+
+    # Route settings/thresholds lookups to tmp_path
+    import brain.awareness.proactive.preference_tuner as pt_mod
+
+    monkeypatch.setattr(pt_mod, "_get_setting", lambda s, k, d: get_setting(s, k, d, path=set_path))
+    monkeypatch.setattr(
+        pt_mod,
+        "_get_threshold",
+        lambda s, k, d, path=None: get_threshold(s, k, d, path=thr_path),
+    )
+
+    tuner = PreferenceAutoTuner(state_file=state_path, thresholds_path=thr_path)
+
+    # 1. Barge-in is disabled by default (count_barge_in_as_dismiss=False)
+    tuner.register_delivery("k1", "INFORMATIVE_MESSAGE_VOICE", platform="whatsapp", summary="Msg from Kiran", now=100.0)
+    assert tuner.record_barge_in(now=103.0) is None
+
+    # 2. AFK guard: user AWAY or idle_s >= 45 -> AFK_NO_PENALTY (zero drift)
+    tuner.register_delivery("k_afk", "HOST_RESOURCE_CRITICAL", summary="RAM high", now=200.0)
+    res_afk = tuner.poll_implicit_outcomes(
+        SimpleNamespace(flow_state="AWAY", idle_s=120.0, screen=SimpleNamespace(process_name="code.exe", window_title=""), mobile_replied=False),
+        now=300.0,
+    )
+    assert ("k_afk", "AFK_NO_PENALTY") in res_afk
+    assert get_threshold("proactive_system", "ram_warn_pct", path=thr_path) == 92.0
+
+    # 3. Active user ignores 3 times -> nudges ram_warn_pct up by +1.0
+    for idx in range(3):
+        t0 = 400.0 + idx * 200.0
+        tuner.register_delivery(f"k_ign_{idx}", "HOST_RESOURCE_CRITICAL", summary="RAM high", now=t0)
+        res_act = tuner.poll_implicit_outcomes(
+            SimpleNamespace(flow_state="LIGHT_WORK", idle_s=5.0, screen=SimpleNamespace(process_name="code.exe", window_title=""), mobile_replied=False),
+            now=t0 + 95.0,
+        )
+        assert (f"k_ign_{idx}", "SILENT_IGNORE") in res_act
+    assert get_threshold("proactive_system", "ram_warn_pct", path=thr_path) == 93.0
+
+    # 4. Cross-device APP_OPENED -> ACTED
+    tuner.register_delivery("k_app", "INFORMATIVE_MESSAGE_VOICE", platform="whatsapp", summary="Kiran texted", active_app="code.exe", now=1200.0)
+    res_open = tuner.poll_implicit_outcomes(
+        SimpleNamespace(flow_state="LIGHT_WORK", idle_s=2.0, screen=SimpleNamespace(process_name="WhatsApp.exe", window_title="WhatsApp"), mobile_replied=False),
+        now=1210.0,
+    )
+    assert ("k_app", "ACTED") in res_open
+
+    # 5. NLI spoken reaction (DISMISS_NEGATIVE) with 2 streak -> nudges informative_high_threshold
+    import brain.cognitive.memory.nli_classifier as nli_mod
+
+    monkeypatch.setattr(nli_mod, "classify_proactive_reaction_nli", lambda *a, **kw: ("DISMISS_NEGATIVE", 0.82))
+    before_thr = get_threshold("cognitive_attention", "informative_high_threshold", path=thr_path)
+    tuner.register_delivery("k_v1", "INFORMATIVE_MESSAGE_VOICE", summary="Alert 1", now=1400.0)
+    assert tuner.observe_user_reaction("mat batao abhi", now=1405.0) == "DISMISS_NEGATIVE"
+    tuner.register_delivery("k_v2", "INFORMATIVE_MESSAGE_VOICE", summary="Alert 2", now=1500.0)
+    assert tuner.observe_user_reaction("chup raho yaar", now=1505.0) == "DISMISS_NEGATIVE"
+    after_thr = get_threshold("cognitive_attention", "informative_high_threshold", path=thr_path)
+    assert after_thr > before_thr
+
+    # 6. Enabling count_barge_in_as_dismiss in settings.json activates barge-in tracking
+    update_settings({"preference_tuner": {"count_barge_in_as_dismiss": True}}, path=set_path)
+    tuner.register_delivery("k_barge", "INFORMATIVE_MESSAGE_VOICE", summary="Alert 3", now=1700.0)
+    assert tuner.record_barge_in(now=1703.0) == "k_barge"
+
+
+def test_real_time_weights_registry_and_debounce(tmp_path) -> None:
+    """Verify weights.json structured ledger, guardrail clamping, instant RAM updates, and debounced flush."""
+    from core.weights import flush_pending_weights, get_weight, get_weight_entry, load_weights, schedule_weights_update
+
+    w_path = tmp_path / "ai" / "weights.json"
+    loaded = load_weights(path=w_path, ensure_file=True)
+    assert w_path.is_file()
+    assert loaded["_meta"]["schema"] == "ayu.weights.v2"
+    assert loaded["proactive_event_score"]["severity_weight"]["value"] == 0.45
+    assert loaded["proactive_event_score"]["severity_weight"]["bounds"] == [0.1, 0.8]
+
+    # Instant RAM update + guardrail clamping (max 1.50 for affinity)
+    schedule_weights_update(
+        {"proactive_category_affinity": {"INFORMATIVE_MESSAGE_VOICE": 9.99}},
+        path=w_path,
+        flush_delay_s=5.0,
+    )
+    assert get_weight("proactive_category_affinity", "INFORMATIVE_MESSAGE_VOICE", path=w_path) == 1.50
+
+    # Immediate flush writes JSONC ledger with delta, updates count, and inline comments intact
+    flush_pending_weights()
+    raw_txt = w_path.read_text(encoding="utf-8")
+    assert "// Real-time affinity multiplier" in raw_txt
+    entry = get_weight_entry("proactive_category_affinity", "INFORMATIVE_MESSAGE_VOICE", path=w_path)
+    assert entry is not None and entry["value"] == 1.50 and entry["delta"] == 0.50 and entry["updates"] >= 1
+
+
+def test_zero_keyword_intent_and_nli_tiebreaker(tmp_path, monkeypatch) -> None:
+    """Verify ContentIntentClassifier works without static _SEED_* lists and uses NLI tie-breaker."""
+    import speech.filters.intent_classifier as ic_mod
+    from speech.filters.intent_classifier import ContentIntentClassifier
+
+    assert not hasattr(ic_mod, "_SEED_IMPERATIVES")
+    assert not hasattr(ic_mod, "_SEED_PEER_VOCATIVES")
+
+    clf = ContentIntentClassifier(map_path=tmp_path / "empty_intent.map", semantic_mode=False)
+    # Borderline score boosted by NLI AI_DIRECTED
+    import brain.cognitive.memory.nli_classifier as nli_mod
+
+    monkeypatch.setattr(nli_mod, "classify_addressee_nli", lambda *a, **kw: ("AI_DIRECTED", 0.85))
+    res_ai = clf.classify_intent("open terminal and check logs")
+    assert res_ai.is_device_directed is True
+    assert res_ai.score >= 0.55
+
+    # Pure peer chatter is rejected immediately by DynamicAddresseeModel
+    res_hm = clf.classify_intent("kal milte chai peene")
+    assert res_hm.is_device_directed is False
+    assert res_hm.intent_type == "PEER_CHATTER"
+
+    # Borderline score (e.g. active task lease) is resolved by NLI HUMAN_PEER
+    monkeypatch.setattr(nli_mod, "classify_addressee_nli", lambda *a, **kw: ("HUMAN_PEER", 0.85))
+    res_tp = clf.classify_intent("tell him later", has_active_task_lease=True)
+    assert res_tp.is_device_directed is False
+    assert res_tp.third_person_directed is True

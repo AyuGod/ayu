@@ -91,8 +91,27 @@ class CompanionPhrasing:
             title = f"{len(events)} companion updates"
             body = " | ".join(f"{ev.title}: {ev.message}" for ev in events)
 
+        def _origin_tag(ev: ProactiveEvent) -> str:
+            meta = ev.metadata if isinstance(ev.metadata, dict) else {}
+            if meta.get("is_phone_notification") or "phone" in str(meta.get("source") or "").lower() or ev.event_type == "INCOMING_CALL":
+                return "[Phone]"
+            if ev.pov.value == "system":
+                return "[PC]"
+            if ev.pov.value == "communication":
+                return "[Chat]"
+            if ev.pov.value == "memory":
+                return "[Memory]"
+            if ev.pov.value == "environmental":
+                return "[World]"
+            return f"[{ev.pov.value.title()}]"
+
         opener = _contextual_opener(sit.flow_state, sit, len(events), affect)
-        bullets = "; ".join(f"{ev.title} — {ev.message}" for ev in events)
+        bullets = "; ".join(f"{_origin_tag(ev)} {ev.title} — {ev.message}" for ev in events)
+        coalesce_guard = (
+            " Keep [PC] and [Phone] events strictly separate — never mix their causes or suggest phone fixes for PC issues."
+            if len(events) > 1
+            else ""
+        )
         tone = reasoning.tone_directive if reasoning is not None else "warm_brief"
         commit_ids = [
             str(e.metadata["commitment_id"])
@@ -106,8 +125,23 @@ class CompanionPhrasing:
             else ""
         )
 
+        has_incoming_call = any(e.event_type == "INCOMING_CALL" for e in events)
         has_informative_voice = any(e.event_type == "INFORMATIVE_MESSAGE_VOICE" for e in events)
-        if has_informative_voice:
+        if has_incoming_call:
+            call_ev = next(e for e in events if e.event_type == "INCOMING_CALL")
+            meta = call_ev.metadata if isinstance(call_ev.metadata, dict) else {}
+            caller = str(meta.get("caller") or "someone")
+            app_label = str(meta.get("app_label") or "phone")
+            cat = str(meta.get("call_category") or "normal")
+            is_pri = bool(meta.get("is_priority_call", False))
+            spoken_prompt = (
+                f"[Dynamic Incoming Call Alert for {user_name} (caller={caller}, channel={app_label}, "
+                f"priority={is_pri}, category={cat}, tone={tone})]: "
+                f"Inform {user_name} naturally and dynamically in 1 short conversational sentence "
+                "(varying your wording like a real human companion in their natural language/vibe, "
+                "never using a rigid template). Mention who is calling and where if relevant."
+            )
+        elif has_informative_voice:
             inf_items = []
             for e in events:
                 if e.event_type == "INFORMATIVE_MESSAGE_VOICE" and isinstance(e.metadata, dict):
@@ -128,7 +162,7 @@ class CompanionPhrasing:
         elif eff_tier >= ModalityTier.URGENT_VOICE_INTERRUPT:
             spoken_prompt = (
                 f"[Calm Direct Companion Notice for {user_name} (tone={tone}){commit_hint}]: {bullets}. "
-                "Alert the user calmly, crisply, and clearly in 1 sentence without robotic tags."
+                f"Alert the user calmly, crisply, and clearly in 1 sentence without robotic tags.{coalesce_guard}"
             )
         else:
             stance_hint = affect.care_stance.value if affect is not None else "WARM_PRESENCE"
@@ -143,8 +177,16 @@ class CompanionPhrasing:
             spoken_prompt = (
                 f"[Natural Human Companion Check-in for {user_name} ({opener} | tone={tone}, stance={stance_hint}{tone_cue}){commit_hint}]: "
                 f"{bullets}. Share warmly in 1-2 natural conversational sentences like a thoughtful human friend; "
-                "never sound robotic or repeat system headers."
+                f"never sound robotic or repeat system headers.{coalesce_guard}"
             )
+
+        try:
+            from core.guardrails import sanitize_egress_text
+
+            body = sanitize_egress_text(body)
+            spoken_prompt = sanitize_egress_text(spoken_prompt)
+        except Exception:
+            pass
 
         meta: dict[str, Any] = {
             "coalesced": decision.coalesced,

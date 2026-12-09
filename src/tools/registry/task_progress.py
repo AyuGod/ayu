@@ -92,9 +92,16 @@ def emit_task_event(
         _LAST_SPOKEN_PROGRESS[key] = now
 
     sess_eng = ctx.get("session_engine")
+    if phase == "progress" and debounce_s > 0 and sess_eng is not None:
+        last_turn_ack = float(getattr(sess_eng, "_last_turn_progress_ack_at", 0.0) or 0.0)
+        if last_turn_ack > 0.0 and (time.monotonic() - last_turn_ack) < debounce_s:
+            return
+
     if sess_eng is not None and hasattr(sess_eng, "queue_speech_turn"):
         try:
             sess_eng.queue_speech_turn(clean_msg, priority=priority)
+            if phase == "progress" and hasattr(sess_eng, "_last_turn_progress_ack_at"):
+                sess_eng._last_turn_progress_ack_at = time.monotonic()
         except TypeError:
             sess_eng.queue_speech_turn(clean_msg)
         except Exception:

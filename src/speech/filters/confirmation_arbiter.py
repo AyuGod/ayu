@@ -50,11 +50,18 @@ class ConfirmationArbiter:
 
     def __init__(
         self,
-        high_threshold: float = 0.75,
-        low_threshold: float = 0.45,
+        high_threshold: float | None = None,
+        low_threshold: float | None = None,
     ):
-        self.high_threshold = float(high_threshold)
-        self.low_threshold = float(low_threshold)
+        try:
+            from core.thresholds import get_threshold
+
+            def_high = float(get_threshold("speech_filters", "arbiter_high_threshold", 0.75))
+            def_low = float(get_threshold("speech_filters", "arbiter_low_threshold", 0.45))
+        except Exception:
+            def_high, def_low = 0.75, 0.45
+        self.high_threshold = def_high if high_threshold is None else float(high_threshold)
+        self.low_threshold = def_low if low_threshold is None else float(low_threshold)
 
     def arbitrate(
         self,
@@ -77,10 +84,16 @@ class ConfirmationArbiter:
           strangers from receiving an unearned +0.15 biometric similarity bonus.
         """
         meta = metadata or {}
+        try:
+            from core.thresholds import get_threshold
+
+            def_sim = float(get_threshold("speech_filters", "default_speaker_similarity_threshold", 0.28))
+        except Exception:
+            def_sim = 0.28
         th_ref = float(
             dynamic_threshold
             if dynamic_threshold is not None
-            else meta.get("dynamic_threshold", 0.28)
+            else meta.get("dynamic_threshold", def_sim)
         )
 
         # ── Priority 1: Enrolled Voice Ownership & Anti-Stranger Guard ───────

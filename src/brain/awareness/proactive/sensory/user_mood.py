@@ -287,14 +287,22 @@ class UserMoodEngine:
         # Synergy: active error + rapid app switching indicates an acute stuck loop
         error_boost = 0.35 if (error_dwell > 0.0 and switches_60s >= 6) else 0.0
 
-        # Weighted contributions
+        # Weighted contributions (backed by .config/config/ai/weights.json)
+        def _fw(key: str, default: float) -> float:
+            try:
+                from core.weights import get_weight
+
+                return get_weight("frustration_signals", key, default)
+            except Exception:
+                return default
+
         contrib: dict[str, float] = {
-            "error_loop": round(min(0.55, 0.35 * error_dwell + error_boost), 3),
-            "ping_pong": round(max(0.25 * ping_pong, 0.55 * raw_thrash), 3),
-            "vocal_stress": round(0.30 * vocal, 3),
-            "input_agitation": round(0.25 * agitation, 3),
-            "negative_text": round(0.45 * neg_text, 3),
-            "fatigue_strain": round(0.20 * fatigue_strain, 3),
+            "error_loop": round(min(0.55, _fw("error_loop", 0.35) * error_dwell + error_boost), 3),
+            "ping_pong": round(max(_fw("ping_pong", 0.25) * ping_pong, 0.55 * raw_thrash), 3),
+            "vocal_stress": round(_fw("vocal_stress", 0.30) * vocal, 3),
+            "input_agitation": round(_fw("input_agitation", 0.25) * agitation, 3),
+            "negative_text": round(_fw("negative_text", 0.45) * neg_text, 3),
+            "fatigue_strain": round(_fw("fatigue_strain", 0.20) * fatigue_strain, 3),
         }
 
         raw_frustration = sum(contrib.values()) - 0.25 * pos_text

@@ -43,13 +43,20 @@ class DiurnalHawkesAbsenceDetector:
         beta_0: float = 1.00,
         alpha_hawkes: float = 0.35,
         beta_hawkes: float = 0.80,      # Decay rate per hour
-        q_fdr: float = 0.05,
+        q_fdr: float | None = None,
     ):
         self.alpha_0 = alpha_0
         self.beta_0 = beta_0
         self.alpha_H = alpha_hawkes
         self.beta_H = beta_hawkes
-        self.q_fdr = q_fdr
+        if q_fdr is None:
+            try:
+                from core.thresholds import get_threshold
+
+                q_fdr = float(get_threshold("cognitive_attention", "hawkes_fdr_q", 0.05))
+            except Exception:
+                q_fdr = 0.05
+        self.q_fdr = float(q_fdr)
 
         self._contacts: dict[str, ContactArrivalHistory] = {}
 
@@ -136,9 +143,15 @@ class DiurnalHawkesAbsenceDetector:
         curr_time = now if now is not None else time.time()
         contact_pvals: list[tuple[str, float]] = []
 
+        try:
+            from core.thresholds import get_threshold
+
+            min_abs_h = float(get_threshold("cognitive_attention", "hawkes_min_absence_hours", 0.5))
+        except Exception:
+            min_abs_h = 0.5
         for c_id, hist in self._contacts.items():
             dt_hours = max(0.0, (curr_time - hist.last_event_ts) / 3600.0)
-            if dt_hours < 0.5:
+            if dt_hours < min_abs_h:
                 continue  # Recent contact, no absence
 
             lam = self.compute_intensity(c_id, is_weekend=is_weekend, hour=hour, now=curr_time)

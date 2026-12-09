@@ -26,13 +26,21 @@ class SystemRuntimeSignals:
     def __init__(
         self,
         *,
-        ram_warn_pct: float = 92.0,
-        ram_crit_pct: float = 95.0,
-        battery_warn_pct: int = 12,
+        ram_warn_pct: float | None = None,
+        ram_crit_pct: float | None = None,
+        battery_warn_pct: int | None = None,
     ) -> None:
-        self.ram_warn_pct = ram_warn_pct
-        self.ram_crit_pct = ram_crit_pct
-        self.battery_warn_pct = battery_warn_pct
+        try:
+            from core.thresholds import get_threshold
+
+            def_rw = float(get_threshold("proactive_system", "ram_warn_pct", 92.0))
+            def_rc = float(get_threshold("proactive_system", "ram_crit_pct", 95.0))
+            def_bw = int(get_threshold("proactive_system", "battery_warn_pct", 15))
+        except Exception:
+            def_rw, def_rc, def_bw = 92.0, 95.0, 15
+        self.ram_warn_pct = def_rw if ram_warn_pct is None else float(ram_warn_pct)
+        self.ram_crit_pct = def_rc if ram_crit_pct is None else float(ram_crit_pct)
+        self.battery_warn_pct = def_bw if battery_warn_pct is None else int(battery_warn_pct)
         self._last_ram_alert: float = 0.0
         self._last_ram_crit_alert: float = 0.0
         self._last_bat_alert: float = 0.0
@@ -88,17 +96,27 @@ class SystemRuntimeSignals:
         self._manual_queue.clear()
 
         try:
+            from core.thresholds import get_threshold
+
+            ram_warn_cd = float(get_threshold("proactive_system", "ram_warn_cooldown_s", 300.0))
+            ram_crit_cd = float(get_threshold("proactive_system", "ram_crit_cooldown_s", 120.0))
+            bat_crit_pct = int(get_threshold("proactive_system", "battery_crit_pct", 7))
+            bat_cd = float(get_threshold("proactive_system", "battery_cooldown_s", 900.0))
+        except Exception:
+            ram_warn_cd, ram_crit_cd, bat_crit_pct, bat_cd = 300.0, 120.0, 7, 900.0
+
+        try:
             vmem = psutil.virtual_memory()
             ram_pct = float(vmem.percent)
-            if ram_pct >= self.ram_crit_pct and (curr - self._last_ram_crit_alert) > 120.0:
+            if ram_pct >= self.ram_crit_pct and (curr - self._last_ram_crit_alert) > ram_crit_cd:
                 self._last_ram_crit_alert = curr
                 self._last_ram_alert = curr
                 events.append(
                     ProactiveEvent(
                         pov=ProactivePOV.SYSTEM,
                         event_type="HOST_RESOURCE_CRITICAL",
-                        title=f"Critical memory pressure at {ram_pct:.0f}%",
-                        message=f"System RAM is critically high at {ram_pct:.1f}% — close heavy apps or tabs soon to avoid a freeze.",
+                        title=f"PC critical memory pressure at {ram_pct:.0f}%",
+                        message=f"PC RAM is critically high at {ram_pct:.1f}% — close heavy PC apps or browser tabs soon to avoid a freeze.",
                         severity=0.86,
                         urgency=0.92,
                         confidence=0.98,
@@ -111,14 +129,14 @@ class SystemRuntimeSignals:
                         created_at=curr,
                     )
                 )
-            elif ram_pct >= self.ram_warn_pct and (curr - self._last_ram_alert) > 300.0:
+            elif ram_pct >= self.ram_warn_pct and (curr - self._last_ram_alert) > ram_warn_cd:
                 self._last_ram_alert = curr
                 events.append(
                     ProactiveEvent(
                         pov=ProactivePOV.SYSTEM,
                         event_type="HOST_RESOURCE_CRITICAL",
-                        title=f"Memory pressure at {ram_pct:.0f}%",
-                        message=f"System RAM is at {ram_pct:.1f}% usage; closing unused tabs or heavy jobs may help.",
+                        title=f"PC memory pressure at {ram_pct:.0f}%",
+                        message=f"PC RAM is at {ram_pct:.1f}% usage; closing unused PC tabs or heavy jobs may help.",
                         severity=0.78,
                         urgency=0.72,
                         confidence=0.96,
@@ -139,23 +157,23 @@ class SystemRuntimeSignals:
                 bat is not None
                 and not bat.power_plugged
                 and int(bat.percent) <= self.battery_warn_pct
-                and (curr - self._last_bat_alert) > 900.0
+                and (curr - self._last_bat_alert) > bat_cd
             ):
                 self._last_bat_alert = curr
                 events.append(
                     ProactiveEvent(
                         pov=ProactivePOV.SYSTEM,
                         event_type="LOW_BATTERY_WARNING",
-                        title=f"Battery at {bat.percent}%",
-                        message=f"Battery is down to {bat.percent}% on battery power — plug in soon so work isn't interrupted.",
-                        severity=0.88 if bat.percent <= 7 else 0.72,
+                        title=f"PC battery at {bat.percent}%",
+                        message=f"PC battery is down to {bat.percent}% on battery power — plug in soon so work isn't interrupted.",
+                        severity=0.88 if bat.percent <= bat_crit_pct else 0.72,
                         urgency=0.85,
                         confidence=0.98,
                         dedup_key="sys:low_battery",
                         ttl_s=300.0,
-                        requires_breakpoint=bat.percent > 7,
+                        requires_breakpoint=bat.percent > bat_crit_pct,
                         min_tier=ModalityTier.HUD_WHISPER,
-                        max_tier=ModalityTier.URGENT_VOICE_INTERRUPT if bat.percent <= 7 else ModalityTier.SOFT_VOICE_NUDGE,
+                        max_tier=ModalityTier.URGENT_VOICE_INTERRUPT if bat.percent <= bat_crit_pct else ModalityTier.SOFT_VOICE_NUDGE,
                         created_at=curr,
                     )
                 )

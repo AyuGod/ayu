@@ -358,6 +358,17 @@ class PCMonitorDaemon:
                         })
                     except Exception:
                         pass
+                    try:
+                        self.spine.publish(SensorEvent(
+                            source="visual",
+                            kind="visual_breakpoint",
+                            timestamp=now,
+                            content=curr_app,
+                            features={"delta": float(delta), "idle_s": round(idle_s, 2)},
+                            metadata={"active_app": curr_app},
+                        ))
+                    except Exception:
+                        pass
             elif kind in ("screen_diff_init", "screen_diff_unavailable"):
                 # Do not penalize user receptivity on initial frame or headless environments
                 self._last_vis_score = 1.0
@@ -477,13 +488,17 @@ class PCMonitorDaemon:
             pass
 
         # Publish to EventSpine
+        win_meta = dict(fg)
+        win_meta["previous_app"] = prev_app
+        win_meta["previous_title"] = prev_title[:80] if prev_title else ""
+        win_meta["previous_dwell_s"] = round(dwell_s, 1)
         self.spine.publish(SensorEvent(
             source="os",
             kind="window_switch",
             timestamp=now,
             content=clean_title,
             features={"dwell_s": dwell_s},
-            metadata=fg,
+            metadata=win_meta,
         ))
 
         # Check if application is unmapped and notify EventSpine

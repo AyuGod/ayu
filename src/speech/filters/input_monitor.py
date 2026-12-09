@@ -43,8 +43,8 @@ class InputActivityMonitor:
     def __init__(
         self,
         on_input_detected: Callable[[], None] | None = None,
-        poll_interval: float = 2.0,
-        idle_threshold: float = 30.0,
+        poll_interval: float | None = None,
+        idle_threshold: float | None = None,
     ):
         """
         Args:
@@ -53,9 +53,16 @@ class InputActivityMonitor:
             poll_interval: Seconds between activity checks (default 2s).
             idle_threshold: Seconds of inactivity before marking workstation idle.
         """
+        try:
+            from core.thresholds import get_threshold
+
+            def_poll = float(get_threshold("speech_filters", "input_poll_interval_s", 2.0))
+            def_idle = float(get_threshold("speech_filters", "input_idle_threshold_s", 30.0))
+        except Exception:
+            def_poll, def_idle = 2.0, 30.0
         self._callback = on_input_detected
-        self._poll_interval = max(0.5, float(poll_interval))
-        self._idle_threshold = float(idle_threshold)
+        self._poll_interval = max(0.5, def_poll if poll_interval is None else float(poll_interval))
+        self._idle_threshold = def_idle if idle_threshold is None else float(idle_threshold)
         self._thread: threading.Thread | None = None
         self._stop_event = threading.Event()
         self._running = False

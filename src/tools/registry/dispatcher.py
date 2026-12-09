@@ -58,6 +58,17 @@ async def execute_mcp_tool(
     """Routes execution to external MCP bridges (Windows-MCP, WhatsApp-MCP, etc.)."""
     clean_name = name.strip()
     try:
+        from core.settings import get_setting
+
+        if not bool(get_setting("tools", "mcp_tools_enabled", True)):
+            return {
+                "success": False,
+                "error": "MCP tools disabled in settings.json (tools.mcp_tools_enabled=false)",
+                "output": f"MCP tool '{clean_name}' is disabled in settings.json.",
+            }
+    except Exception:
+        pass
+    try:
         from tools.mcp.mcp_manager import get_mcp_manager
         mgr = get_mcp_manager()
         mcp_res = await mgr.execute_tool(clean_name, args)
@@ -195,34 +206,53 @@ async def dispatch_tool(
                 "output": json.dumps(results_batch, ensure_ascii=False, default=str),
             }
 
+    # 0.5 Settings.json Tool Switch Guard
+    try:
+        from core.guardrails import is_tool_enabled_in_settings
+
+        tool_ok, disabled_reason = is_tool_enabled_in_settings(clean_name)
+        if not tool_ok:
+            return {
+                "success": False,
+                "error": f"Tool '{clean_name}' disabled in settings.json ({disabled_reason})",
+                "output": f"Tool '{clean_name}' is disabled in settings.json ({disabled_reason}).",
+            }
+    except Exception:
+        pass
+
     # 1. Pre-Flight Semantic Interception
     try:
-        from helpers.ai.interceptor import pre_flight_intercept
-        clean_name, clean_args = pre_flight_intercept(clean_name, clean_args, context=ctx)
+        from core.settings import get_setting
+
+        if bool(get_setting("tools", "preflight_interceptor_enabled", True)):
+            from helpers.ai.interceptor import pre_flight_intercept
+            clean_name, clean_args = pre_flight_intercept(clean_name, clean_args, context=ctx)
     except Exception as intercept_err:
         logger.warning("[Dispatcher:PreFlight] Interceptor notice: %s", intercept_err)
 
-    # 1.1 Cognitive Security & Provenance ActionGate (Stage P-28 / P-29) — always precedes clarification
+    # 1.1 Cognitive Security & Provenance ActionGate (Stage P-28 / P-29) via core.guardrails
     _cog_bridge = None
     try:
         from core.cognitive_bridge import get_cognitive_bridge
+        from core.guardrails import authorize_tool_safe
+
         _cog_bridge = get_cognitive_bridge()
-        auth_dec = _cog_bridge.authorize_tool(clean_name, clean_args, context=ctx)
-        if not auth_dec.allowed:
+        auth_res = authorize_tool_safe(clean_name, clean_args, context=ctx)
+        if not auth_res["allowed"]:
             logger.warning(
                 "[Dispatcher:CognitiveGate] Blocked '%s' (verdict=%s, reason=%s)",
                 clean_name,
-                auth_dec.verdict,
-                auth_dec.reason,
+                auth_res["verdict"],
+                auth_res["reason"],
             )
             return {
                 "success": False,
                 "blocked_by_cognitive_gate": True,
-                "verdict": auth_dec.verdict,
-                "requires_confirmation": auth_dec.requires_confirmation,
-                "why_card": auth_dec.why_card,
-                "error": f"Blocked by Cognitive Security Gate ({auth_dec.verdict}): {auth_dec.reason}",
-                "output": f"Action '{clean_name}' blocked pending confirmation ({auth_dec.verdict}): {auth_dec.reason}",
+                "verdict": auth_res["verdict"],
+                "requires_confirmation": auth_res["requires_confirmation"],
+                "why_card": auth_res["why_card"],
+                "error": f"Blocked by Cognitive Security Gate ({auth_res['verdict']}): {auth_res['reason']}",
+                "output": f"Action '{clean_name}' blocked pending confirmation ({auth_res['verdict']}): {auth_res['reason']}",
             }
     except Exception as gate_err:
         logger.debug("[Dispatcher:CognitiveGate] Pre-flight gate note: %s", gate_err)
@@ -230,7 +260,14 @@ async def dispatch_tool(
     # 1.2 Pre-Flight Universal Experiential Grounding & DoubtClarifier (<15ms, no network LLM)
     already_clarified = bool(clean_args.pop("_clarified", False))
     clarify_depth = int(ctx.get("_clarify_depth", 0) or 0) if isinstance(ctx, dict) else 0
-    if clean_name != "clarify" and not already_clarified and clarify_depth < 1:
+    _doubt_enabled = True
+    try:
+        from core.settings import get_setting
+
+        _doubt_enabled = bool(get_setting("tools", "doubt_grounding_enabled", True))
+    except Exception:
+        pass
+    if _doubt_enabled and clean_name != "clarify" and not already_clarified and clarify_depth < 1:
         try:
             from brain.cognitive.doubts import DoubtEngine, GroundingDecision, detect_locale
 
@@ -332,7 +369,14 @@ async def dispatch_tool(
     # 2.5 Dynamic Strict Mirror Fallback Engine
     is_success = raw_res.get("success", True)
     needs_user_input = bool(raw_res.get("needs_clarification") or raw_res.get("requires_user_reply"))
-    if not is_success and not needs_user_input:
+    _fallback_enabled = True
+    try:
+        from core.settings import get_setting
+
+        _fallback_enabled = bool(get_setting("tools", "fallback_routing_enabled", True))
+    except Exception:
+        pass
+    if _fallback_enabled and not is_success and not needs_user_input:
         fallback_route = get_fallback_route(clean_name)
         if fallback_route and fallback_route.should_fallback(raw_res, clean_args):
             mcp_tool_name = fallback_route.mcp_mirror

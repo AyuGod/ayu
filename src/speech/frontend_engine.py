@@ -207,7 +207,7 @@ try:
     from speech import gemini as _gemini
 except ImportError:
     try:
-        import gemini as _gemini
+        import gemini as _gemini  # type: ignore[import-not-found]
     except ImportError:
         _gemini = None
 
@@ -1204,6 +1204,12 @@ class LiveSessionEngine:
         self._pending_turn_audio_slices: list[bytes] = []
         self._pending_turn_tool_calls: list[Any] = []
         self._executed_turn_tools: dict[tuple[str, str], types.FunctionResponse] = {}
+        self._executed_turn_tool_counts: dict[tuple[str, str], int] = {}
+        self._model_thinking_active: bool = False
+        self._model_thinking_since: float = 0.0
+        self._turn_thinking_started_at: float = 0.0
+        self._turn_progress_ack_count: int = 0
+        self._last_turn_progress_ack_at: float = 0.0
         self._cancelled_turn_tool_calls: set[tuple[str, str]] = set()
         self._cancelled_turn_tool_ids: set[str] = set()
         try:
@@ -1368,16 +1374,32 @@ class LiveSessionEngine:
     def _muted(self) -> bool:
         return bool(getattr(self.ui, "muted", False))
 
+    def _set_model_thinking(self, active: bool) -> None:
+        now = time.monotonic()
+        if active:
+            self._model_thinking_active = True
+            self._model_thinking_since = now
+            if getattr(self, "_turn_thinking_started_at", 0.0) <= 0.0:
+                self._turn_thinking_started_at = now
+        else:
+            self._model_thinking_active = False
+            self._model_thinking_since = 0.0
+        self._refresh_state()
+
     def _refresh_state(self) -> None:
         if not hasattr(self, "_awake"):
             return
+        now = time.monotonic()
+        model_thinking = bool(getattr(self, "_model_thinking_active", False)) and (
+            now - getattr(self, "_model_thinking_since", 0.0) < 30.0
+        )
         if not self._awake:
             state = "SLEEPING"
         elif self._muted:
             state = "MUTED"
         elif self.is_speaking:
             state = "SPEAKING"
-        elif self._tool_tasks:
+        elif self._tool_tasks or model_thinking:
             state = "THINKING"
         elif self._user_speaking:
             state = "LISTENING"
@@ -1493,6 +1515,7 @@ class LiveSessionEngine:
         record: bool,
         respect_sleep: bool = True,
         allow_tools: bool = False,
+        preserve_turn: bool = False,
     ) -> None:
         text = text.strip()
         if not text:
@@ -1507,10 +1530,13 @@ class LiveSessionEngine:
         # Pre-authorize the response to an explicit system/UI text turn so the
         # microphone VAD/voiceprint AddresseeGate never suppresses startup
         # greetings or typed prompts. Keep _authorized_voice_id untouched.
-        self._active_turn_serial = getattr(self, "_active_turn_serial", 0) + 1
-        self._turn_audio_needs_reset = True
-        self._turn_complete_received = False
-        self._pending_output_tx_finished = False
+        if not preserve_turn:
+            self._active_turn_serial = getattr(self, "_active_turn_serial", 0) + 1
+            self._turn_audio_needs_reset = True
+            self._turn_complete_received = False
+            self._pending_output_tx_finished = False
+            self._pending_turn_audio_slices.clear()
+            self._pending_assistant_chunks.clear()
         self._suppress_current_turn_audio = False
         self._interrupted = False
         self._is_authorized_turn = True
@@ -1522,8 +1548,6 @@ class LiveSessionEngine:
             self._system_turn_until = time.monotonic() + 15.0
         if not allow_tools and "[SYSTEM ANNOUNCEMENT" not in text:
             text = f"[SYSTEM ANNOUNCEMENT — DO NOT CALL ANY TOOLS; SPEAK DIRECTLY]\n{text}"
-        self._pending_turn_audio_slices.clear()
-        self._pending_assistant_chunks.clear()
 
         # Correct API signature: no client_content= wrapper.
         await self._send(
@@ -1584,6 +1608,7 @@ class LiveSessionEngine:
         record: bool = False,
         respect_sleep: bool = True,
         allow_tools: bool = False,
+        preserve_turn: bool = False,
     ) -> None:
         """Send a proactive or system-initiated spoken turn into the live Gemini session."""
         await self._send_text(
@@ -1591,6 +1616,7 @@ class LiveSessionEngine:
             record=record,
             respect_sleep=respect_sleep,
             allow_tools=allow_tools,
+            preserve_turn=preserve_turn,
         )
 
     def queue_speech_turn(self, message: str, *, priority: str = "normal") -> None:
@@ -1641,12 +1667,17 @@ class LiveSessionEngine:
                 break
 
             _, msg = self._speech_notification_queue.popleft()
+            preserve = bool(
+                getattr(self, "_tool_tasks", None)
+                or getattr(self, "_model_thinking_active", False)
+            )
             try:
                 await self.send_text_turn(
                     f"[SYSTEM_UPDATE] {msg}\nBriefly inform the user in natural speech.",
                     record=False,
                     respect_sleep=True,
                     allow_tools=False,
+                    preserve_turn=preserve,
                 )
                 await asyncio.sleep(0.4)
             except Exception:
@@ -1714,6 +1745,33 @@ class LiveSessionEngine:
     async def monitor_stream_stall_watchdog(self) -> None:
         while True:
             await asyncio.sleep(1.0)
+
+            now = time.monotonic()
+            thinking_started = getattr(self, "_turn_thinking_started_at", 0.0)
+            if (
+                thinking_started > 0.0
+                and (getattr(self, "_tool_tasks", None) or getattr(self, "_model_thinking_active", False))
+                and not self.is_speaking
+                and getattr(self, "_is_authorized_turn", False)
+                and not getattr(self, "_suppress_current_turn_audio", False)
+            ):
+                ack_count = getattr(self, "_turn_progress_ack_count", 0)
+                last_ack = getattr(self, "_last_turn_progress_ack_at", 0.0)
+                if ack_count == 0 and now - thinking_started >= 6.0:
+                    self._turn_progress_ack_count = 1
+                    self._last_turn_progress_ack_at = now
+                    self.queue_speech_turn(
+                        "[TASK_PROGRESS] You have been working on the user's request for several seconds. "
+                        "Briefly tell the user in one short natural sentence that you are looking into it.",
+                        priority="normal",
+                    )
+                elif ack_count == 1 and now - last_ack >= 15.0:
+                    self._turn_progress_ack_count = 2
+                    self._last_turn_progress_ack_at = now
+                    self.queue_speech_turn(
+                        "[TASK_PROGRESS] Still working on the request. Give the user a brief one-sentence reassurance.",
+                        priority="normal",
+                    )
 
             if not self._stall_watchdog_active:
                 continue
@@ -1986,7 +2044,7 @@ class LiveSessionEngine:
 
         self._schedule(capture, name=f"capture-{source}")
 
-    async def transmit_pending_vision_frame(self) -> bool:
+    async def transmit_pending_vision_frame(self, *, send_text_prompt: bool = True) -> bool:
         async with self._vision_lock:
             pending = self._pending_vision
             if pending is None or self.session is None:
@@ -2007,7 +2065,7 @@ class LiveSessionEngine:
                     ),
                 )
 
-                if focus.strip():
+                if send_text_prompt and focus.strip():
                     source_label = (
                         "WEBCAM" if angle == "camera" else "SCREEN CAPTURE"
                     )
@@ -2164,7 +2222,31 @@ class LiveSessionEngine:
         if self._is_system_turn_active() and not (user_text or "").strip():
             self._addressee_eval_pending = False
             return
-        if self._addressee_pipeline is None:
+        if (user_text or "").strip():
+            cb = getattr(self, "_cognitive_bridge", None)
+            if cb is not None and hasattr(cb, "notify_user_text"):
+                try:
+                    cb.notify_user_text(user_text)
+                except Exception:
+                    pass
+            if cb is not None and hasattr(cb, "observe_user_reaction"):
+                try:
+                    threading.Thread(
+                        target=cb.observe_user_reaction,
+                        args=(user_text,),
+                        daemon=True,
+                        name="AYU-NLIReaction",
+                    ).start()
+                except Exception:
+                    pass
+        _addressee_on = True
+        try:
+            from core.settings import get_setting
+
+            _addressee_on = bool(get_setting("speech_filters", "addressee_gate_enabled", True))
+        except Exception:
+            pass
+        if self._addressee_pipeline is None or not _addressee_on:
             self._suppress_current_turn_audio = False
             self._addressee_eval_pending = False
             return
@@ -2352,7 +2434,7 @@ class LiveSessionEngine:
             # Early cancellation: cancel active playback and interrupt incoming generation
             self._interrupt_playback_local(drop_until_turn_end=True)
             self.clear_watchdog_timer()
-            self._refresh_state()
+            self._set_model_thinking(False)
         elif result.decision == ArbiterDecisionType.OFFER_CONFIRMATION and not getattr(result, "emit_audio", False):
             if self._is_system_turn_active() or getattr(self, "_text_turn_active", False):
                 _LOG.debug("[AddresseeGate] Ignoring OFFER_CONFIRMATION during active system/text turn.")
@@ -2398,7 +2480,7 @@ class LiveSessionEngine:
                     task.cancel()
             self._tool_tasks.clear()
             self._interrupt_playback_local(drop_until_turn_end=True)
-            self._refresh_state()
+            self._set_model_thinking(False)
         else:  # RESPOND or OFFER_CONFIRMATION with audio allowed
             self._is_authorized_turn = True
             self._authorized_voice_id = matched
@@ -2956,11 +3038,39 @@ class LiveSessionEngine:
 
             # Idempotency: Deduplicate identical tool calls already executed in the current turn
             if hasattr(self, "_executed_turn_tools") and sig in self._executed_turn_tools:
+                counts = getattr(self, "_executed_turn_tool_counts", None)
+                if counts is None:
+                    counts = {}
+                    self._executed_turn_tool_counts = counts
+                dup_count = counts.get(sig, 0) + 1
+                counts[sig] = dup_count
+                if dup_count >= 2:
+                    self._ui("write_log", f"ERR: Tool '{call_name}' suppressed: repeated call in turn")
+                    responses_to_send.append(
+                        types.FunctionResponse(
+                            id=call_id,
+                            name=call_name,
+                            response={
+                                "result": {
+                                    "success": False,
+                                    "loop_blocked": True,
+                                    "status": "repeated_call_suppressed",
+                                    "output": (
+                                        "This tool call was already executed in this turn with identical arguments. "
+                                        "Do NOT call it again. Use the prior result, try a different tool, or answer the user."
+                                    ),
+                                }
+                            },
+                        )
+                    )
+                    continue
                 cached_resp = self._executed_turn_tools[sig]
+                cached_payload = dict(getattr(cached_resp, "response", {}) or {})
+                cached_payload["_note"] = "Already executed in this turn with identical arguments; do not repeat."
                 dup_resp = types.FunctionResponse(
                     id=call_id,
                     name=call_name,
-                    response=dict(getattr(cached_resp, "response", {}) or {}),
+                    response=cached_payload,
                 )
                 responses_to_send.append(dup_resp)
                 continue
@@ -3006,11 +3116,33 @@ class LiveSessionEngine:
         if connection is not self.session:
             return
 
+        # If the turn has been thinking/chaining tools silently for >= 4.5s,
+        # hint the model to give a brief natural spoken update while continuing.
+        now_resp = time.monotonic()
+        thinking_started = getattr(self, "_turn_thinking_started_at", 0.0)
+        if (
+            thinking_started > 0.0
+            and now_resp - thinking_started >= 4.5
+            and getattr(self, "_turn_progress_ack_count", 0) == 0
+            and not self.is_speaking
+        ):
+            last_resp = responses_to_send[-1]
+            resp_dict = getattr(last_resp, "response", None)
+            if isinstance(resp_dict, dict):
+                resp_dict["_progress_hint"] = (
+                    "You have been working silently for several seconds. "
+                    "Briefly tell the user in one short natural sentence that you are looking into it while continuing."
+                )
+                self._turn_progress_ack_count = 1
+                self._last_turn_progress_ack_at = now_resp
+
         await self._send(
             connection,
             "send_tool_response",
             function_responses=responses_to_send,
         )
+        if hasattr(self, "_set_model_thinking"):
+            self._set_model_thinking(True)
         self.arm_watchdog_timer()
 
     def _start_tool_calls(
@@ -3268,6 +3400,16 @@ class LiveSessionEngine:
                             continue
 
                         energy = calculate_signal_rms_energy(samples)
+                        if not self.is_speaking and energy > 0.01:
+                            now_mono = time.monotonic()
+                            if (now_mono - getattr(self, "_last_rms_sync_ts", 0.0)) >= 0.8:
+                                self._last_rms_sync_ts = now_mono
+                                cb = getattr(self, "_cognitive_bridge", None)
+                                if cb is not None:
+                                    try:
+                                        cb.sync_voice_state(rms_energy=float(energy))
+                                    except Exception:
+                                        pass
                         speaking_or_tail = self.is_speaking or self.is_echo_tail_active()
                         echo_user_speech = True
 
@@ -3350,6 +3492,13 @@ class LiveSessionEngine:
                                 barge_in_streak = 0
 
                             if barge_in_streak >= required_streak:
+                                if self._is_system_turn_active():
+                                    cb_barge = getattr(self, "_cognitive_bridge", None)
+                                    if cb_barge is not None and hasattr(cb_barge, "record_proactive_barge_in"):
+                                        try:
+                                            cb_barge.record_proactive_barge_in()
+                                        except Exception:
+                                            pass
                                 self._interrupt_playback_local(
                                     drop_until_turn_end=True
                                 )
@@ -3387,6 +3536,13 @@ class LiveSessionEngine:
                                         self._pending_output_tx_finished = False
                                         if hasattr(self, "_executed_turn_tools"):
                                             self._executed_turn_tools.clear()
+                                        if hasattr(self, "_executed_turn_tool_counts"):
+                                            self._executed_turn_tool_counts.clear()
+                                        self._model_thinking_active = False
+                                        self._model_thinking_since = 0.0
+                                        self._turn_thinking_started_at = 0.0
+                                        self._turn_progress_ack_count = 0
+                                        self._last_turn_progress_ack_at = 0.0
                                         if hasattr(self, "_cancelled_turn_tool_calls"):
                                             self._cancelled_turn_tool_calls.clear()
                                         if hasattr(self, "_cancelled_turn_tool_ids"):
@@ -3420,7 +3576,10 @@ class LiveSessionEngine:
                                 local_speech_active = False
                                 if self._user_speaking:
                                     self._user_speaking = False
-                                    self._ui("set_state", "SPEAKING" if self.is_speaking else "THINKING")
+                                    if self.is_speaking:
+                                        self._ui("set_state", "SPEAKING")
+                                    else:
+                                        self._set_model_thinking(True)
                                 if self._server_turn_acked:
                                     self._local_turn_pending_ack = False
                                     self.arm_watchdog_timer()
@@ -3491,6 +3650,17 @@ class LiveSessionEngine:
             text = join_transcript_chunks(chunks)
             chunks.clear()
             if text:
+                raw_user_text = text
+                if role == "user":
+                    try:
+                        from speech.transcript_normalizer import correct_transcript_from_context
+
+                        recent_ctx = list(self._conversation)[-4:]
+                        corrected = correct_transcript_from_context(text, recent_ctx)
+                        if corrected and corrected != text:
+                            text = corrected
+                    except Exception:
+                        _LOG.debug("Sync context transcript correction skipped.", exc_info=True)
                 if role == "assistant" and getattr(self, "_suppress_current_turn_audio", False):
                     _LOG.debug("[AddresseeGate] Suppressed assistant text output: '%s'", text[:50])
                     return
@@ -3524,7 +3694,11 @@ class LiveSessionEngine:
                     if self._addressee_pipeline and hasattr(self._addressee_pipeline, "soft_cues"):
                         self._addressee_pipeline.soft_cues.record_system_action()
                 label = "Assistant" if role == "assistant" else "User"
-                self._ui("write_log", f"{label}: {text}")
+                if role == "user" and text != raw_user_text:
+                    self._ui("write_log", f"User: {raw_user_text}")
+                    self._ui("write_log", f"User (clean): {text}")
+                else:
+                    self._ui("write_log", f"{label}: {text}")
 
         def absorb_pending_assistant_chunks() -> None:
             if (
@@ -3607,10 +3781,13 @@ class LiveSessionEngine:
                     audio_parts: list[bytes] = []
                     if content is not None:
                         model_turn = getattr(content, "model_turn", None)
+                        saw_thought = False
 
                         for part in (
                             getattr(model_turn, "parts", None) or []
                         ):
+                            if getattr(part, "thought", False):
+                                saw_thought = True
                             inline = getattr(part, "inline_data", None)
                             if inline is not None:
                                 mime = str(
@@ -3623,6 +3800,9 @@ class LiveSessionEngine:
                             function_call = getattr(part, "function_call", None)
                             if function_call is not None:
                                 calls.append(function_call)
+
+                        if saw_thought and not calls and not audio_parts:
+                            self._set_model_thinking(True)
 
                         incoming = getattr(content, "input_transcription", None)
                         if incoming is not None:
@@ -3715,6 +3895,7 @@ class LiveSessionEngine:
                             if self._turn_done_event is not None:
                                 self._turn_done_event.clear()
 
+                            self._set_model_thinking(False)
                             self.update_speaking_state(True)
 
                             for audio in audio_parts:
@@ -3853,10 +4034,16 @@ class LiveSessionEngine:
 
                                 if self._turn_done_event is not None:
                                     self._turn_done_event.set()
+                                self._turn_thinking_started_at = 0.0
+                                self._turn_progress_ack_count = 0
+                                self._set_model_thinking(False)
 
                         if self._interaction_complete(content):
                             self._server_turn_acked = False
                             self._local_turn_pending_ack = False
+                            self._turn_thinking_started_at = 0.0
+                            self._turn_progress_ack_count = 0
+                            self._set_model_thinking(False)
                             self.clear_watchdog_timer()
 
                     if getattr(response, "go_away", None) is not None:
@@ -4024,6 +4211,7 @@ class LiveSessionEngine:
                         turn_done
                         and self.audio_in_queue.empty()
                         and now >= self._play_cursor
+                        and self._turn_done_event is not None
                     ):
                         self._turn_done_event.clear()
                     continue

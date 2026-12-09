@@ -66,10 +66,20 @@ class SensoryPresenceSignals:
             )
 
         # 2. Multi-signal frustration / stress empathy check-in
+        try:
+            from core.thresholds import get_threshold
+
+            frust_th = float(get_threshold("proactive_mood", "frustration_empathy_threshold", 0.62))
+            frust_cd = float(get_threshold("proactive_mood", "frustration_empathy_cooldown_s", 1200.0))
+            vic_peak_min = float(get_threshold("proactive_mood", "victory_peak_frustration_min", 0.55))
+            vic_rec_max = float(get_threshold("proactive_mood", "victory_recovery_max", 0.25))
+        except Exception:
+            frust_th, frust_cd, vic_peak_min, vic_rec_max = 0.62, 1200.0, 0.55, 0.25
+
         if (
-            sit.frustration_score >= 0.62
+            sit.frustration_score >= frust_th
             and sit.flow_state in (UserFlowState.TASK_BREAKPOINT, UserFlowState.IDLE_PRESENT)
-            and (curr - self._last_frustration_emit) > 1200.0
+            and (curr - self._last_frustration_emit) > frust_cd
         ):
             self._last_frustration_emit = curr
             app = sit.screen.process_name or "tasks"
@@ -124,8 +134,8 @@ class SensoryPresenceSignals:
 
         # 3. Recovery / quiet victory notice when frustration resolves smoothly at a breakpoint
         if (
-            self._peak_frustration_seen >= 0.55
-            and sit.frustration_score < 0.25
+            self._peak_frustration_seen >= vic_peak_min
+            and sit.frustration_score < vic_rec_max
             and sit.flow_state in (UserFlowState.TASK_BREAKPOINT, UserFlowState.IDLE_PRESENT)
             and (curr - self._last_victory_emit) > 1800.0
         ):

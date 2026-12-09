@@ -29,6 +29,25 @@ _NLI_LOAD_ATTEMPTED = False
 _H_CRIT = (
     "This is a life-safety emergency, security breach, or critical crisis requiring immediate action."
 )
+_REACTION_HYPOTHESES: dict[str, str] = {
+    "DISMISS_NEGATIVE": (
+        "The user is annoyed by this notification and wants the assistant to stop, be quiet, or not notify them."
+    ),
+    "ENGAGED_POSITIVE": (
+        "The user appreciates this alert, acknowledges it, or wants to act on or discuss it."
+    ),
+    "UNRELATED_NEUTRAL": (
+        "The user is talking about something unrelated or not reacting to the notification."
+    ),
+}
+_ADDRESSEE_HYPOTHESES: dict[str, str] = {
+    "AI_DIRECTED": (
+        "The speaker is directly addressing an AI voice assistant with a command, request, or question."
+    ),
+    "HUMAN_PEER": (
+        "The speaker is chatting casually with another human nearby or talking about a third person."
+    ),
+}
 _H_URG = (
     "This is time-sensitive or urgent and needs attention soon."
 )
@@ -238,5 +257,67 @@ def classify_urgency_nli(text: str) -> tuple[bool, bool] | None:
         return None
 
 
-__all__ = ["OnnxNliClassifier", "classify_urgency_nli", "get_nli_classifier"]
+def classify_proactive_reaction_nli(
+    utterance: str,
+    alert_context: str = "",
+    *,
+    min_confidence: float = 0.48,
+    min_margin: float = 0.12,
+) -> tuple[str, float]:
+    """
+    Zero-keyword multilingual NLI classification of a user's spoken reaction
+    following a proactive alert.
+    Returns `(label, confidence)` where label is one of:
+      `DISMISS_NEGATIVE` | `ENGAGED_POSITIVE` | `UNRELATED_NEUTRAL`.
+    """
+    text = (utterance or "").strip()
+    if not text:
+        return "UNRELATED_NEUTRAL", 0.0
+    nli = get_nli_classifier()
+    if nli is None:
+        return "UNRELATED_NEUTRAL", 0.0
+    premise = f"Assistant alert: {alert_context.strip()}\nUser said: {text}" if (alert_context or "").strip() else text
+    try:
+        best_lbl, best_p, margin = nli.classify_best(premise, _REACTION_HYPOTHESES)
+        if best_lbl in ("DISMISS_NEGATIVE", "ENGAGED_POSITIVE") and best_p >= min_confidence and margin >= min_margin:
+            return best_lbl, float(best_p)
+        return "UNRELATED_NEUTRAL", float(best_p)
+    except Exception:
+        return "UNRELATED_NEUTRAL", 0.0
+
+
+def classify_addressee_nli(
+    utterance: str,
+    recent_context: str = "",
+    *,
+    min_confidence: float = 0.52,
+    min_margin: float = 0.08,
+) -> tuple[str, float] | None:
+    """
+    Zero-keyword multilingual NLI disambiguation for borderline speech addressee turns.
+    Returns `("AI_DIRECTED" | "HUMAN_PEER", confidence)` or `None` if ambiguous/unavailable.
+    """
+    text = (utterance or "").strip()
+    if not text:
+        return None
+    nli = get_nli_classifier()
+    if nli is None:
+        return None
+    premise = f"Recent context: {recent_context.strip()}\nUtterance: {text}" if (recent_context or "").strip() else text
+    try:
+        best_lbl, best_p, margin = nli.classify_best(premise, _ADDRESSEE_HYPOTHESES)
+        if best_p >= min_confidence and margin >= min_margin:
+            return best_lbl, float(best_p)
+        return None
+    except Exception:
+        return None
+
+
+__all__ = [
+    "OnnxNliClassifier",
+    "classify_addressee_nli",
+    "classify_proactive_reaction_nli",
+    "classify_urgency_nli",
+    "get_nli_classifier",
+]
 

@@ -1,0 +1,140 @@
+{
+  "version": "1.0",
+  "description": "A.Y.U. Unified Social Media, Messaging & Browser Taxonomy Map",
+  "browsers": {
+    "android_packages": [
+      "com.android.chrome",
+      "org.mozilla.firefox",
+      "com.brave.browser",
+      "com.sec.android.app.sbrowser",
+      "com.opera.browser",
+      "com.microsoft.emmx"
+    ],
+    "strip_tokens": [
+      "web",
+      "www",
+      "app",
+      "mail",
+      "brave",
+      "google chrome",
+      "chrome",
+      "mozilla firefox",
+      "firefox",
+      "microsoft edge",
+      "edge",
+      "opera",
+      "safari",
+      "com",
+      "org",
+      "net",
+      "io"
+    ]
+  },
+  "non_chat_noise_patterns": [
+    "close all incognito",
+    "incognito tabs?",
+    "a site is playing media",
+    "playing media",
+    "backup in progress",
+    "checking for new messages",
+    "finished backup",
+    "restoring media",
+    "download complete",
+    "downloading\\b",
+    "\\b\\d+\\s+(?:new\\s+)?messages?\\s+from\\s+\\d+\\s+chats?\\b"
+  ],
+  "platforms": {
+    "whatsapp": {
+      "aliases": ["whatsapp", "whatsapp_mobile", "phone_whatsapp", "wa"],
+      "android_packages": ["com.whatsapp", "com.whatsapp.w4b"],
+      "domains": ["web.whatsapp.com", "whatsapp.com", "wa.me"],
+      "pc_processes": ["whatsapp.exe"],
+      "mobile_channel_id": "whatsapp_mobile"
+    },
+    "instagram": {
+      "aliases": ["instagram", "insta", "ig", "instagram_mobile", "phone_instagram"],
+      "android_packages": ["com.instagram.android"],
+      "domains": ["instagram.com", "www.instagram.com"],
+      "pc_processes": ["instagram.exe"],
+      "mobile_channel_id": "instagram_mobile"
+    },
+    "telegram": {
+      "aliases": ["telegram", "tg", "telegram_mobile", "phone_telegram"],
+      "android_packages": ["org.telegram.messenger", "org.thunderdog.challegram"],
+      "domains": ["web.telegram.org", "t.me", "telegram.org"],
+      "pc_processes": ["telegram.exe"],
+      "mobile_channel_id": "telegram_mobile"
+    },
+    "discord": {
+      "aliases": ["discord", "discord_mobile", "phone_discord"],
+      "android_packages": ["com.discord"],
+      "domains": ["discord.com", "discordapp.com"],
+      "pc_processes": ["discord.exe"],
+      "mobile_channel_id": "discord_mobile"
+    },
+    "slack": {
+      "aliases": ["slack", "slack_mobile", "phone_slack"],
+      "android_packages": ["com.Slack"],
+      "domains": ["app.slack.com", "slack.com"],
+      "pc_processes": ["slack.exe"],
+      "mobile_channel_id": "slack_mobile"
+    },
+    "email": {
+      "aliases": ["email", "gmail", "mail", "outlook", "gmail_mobile"],
+      "android_packages": ["com.google.android.gm", "com.microsoft.office.outlook"],
+      "domains": ["mail.google.com", "outlook.live.com", "outlook.office.com"],
+      "pc_processes": ["olk.exe", "outlook.exe", "thunderbird.exe"],
+      "mobile_channel_id": "gmail_mobile"
+    },
+    "snapchat": {
+      "aliases": ["snapchat", "snap", "snapchat_mobile"],
+      "android_packages": ["com.snapchat.android"],
+      "domains": ["web.snapchat.com", "snapchat.com"],
+      "pc_processes": [],
+      "mobile_channel_id": "snapchat_mobile"
+    },
+    "signal": {
+      "aliases": ["signal", "signal_mobile"],
+      "android_packages": ["org.thoughtcrime.securesms"],
+      "domains": ["signal.org"],
+      "pc_processes": ["signal.exe"],
+      "mobile_channel_id": "signal_mobile"
+    },
+    "teams": {
+      "aliases": ["teams", "msteams", "microsoft teams", "teams_mobile"],
+      "android_packages": ["com.microsoft.teams"],
+      "domains": ["teams.microsoft.com", "teams.live.com"],
+      "pc_processes": ["ms-teams.exe", "teams.exe"],
+      "mobile_channel_id": "teams_mobile"
+    },
+    "messenger": {
+      "aliases": ["messenger", "fb_messenger", "messenger_mobile"],
+      "android_packages": ["com.facebook.orca", "com.facebook.mlite"],
+      "domains": ["messenger.com"],
+      "pc_processes": ["messenger.exe"],
+      "mobile_channel_id": "messenger_mobile"
+    },
+    "linkedin": {
+      "aliases": ["linkedin", "linkedin_mobile"],
+      "android_packages": ["com.linkedin.android"],
+      "domains": ["linkedin.com"],
+      "pc_processes": [],
+      "mobile_channel_id": "linkedin_mobile"
+    },
+    "x": {
+      "aliases": ["twitter", "x.com", "twitter_mobile"],
+      "android_packages": ["com.twitter.android"],
+      "domains": ["x.com", "twitter.com"],
+      "pc_processes": [],
+      "mobile_channel_id": "x_mobile"
+    },
+    "reddit": {
+      "aliases": ["reddit", "reddit_mobile"],
+      "android_packages": ["com.reddit.frontpage"],
+      "domains": ["reddit.com"],
+      "pc_processes": [],
+      "mobile_channel_id": "reddit_mobile"
+    }
+  }
+}
+

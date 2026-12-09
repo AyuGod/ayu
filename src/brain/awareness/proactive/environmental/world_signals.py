@@ -27,9 +27,21 @@ from brain.awareness.proactive.hooks.user_and_focus_hooks import safe_get_user_l
 class EnvironmentalWorldSignals:
     """Monitors local weather changes, nearby earthquakes/storms, and approaching satellites."""
 
-    def __init__(self, *, check_interval_s: float = 900.0, hazard_radius_km: float = 400.0) -> None:
-        self.check_interval_s = check_interval_s
-        self.hazard_radius_km = hazard_radius_km
+    def __init__(
+        self,
+        *,
+        check_interval_s: float | None = None,
+        hazard_radius_km: float | None = None,
+    ) -> None:
+        try:
+            from core.thresholds import get_threshold
+
+            def_ci = float(get_threshold("proactive_environmental", "check_interval_s", 900.0))
+            def_hr = float(get_threshold("proactive_environmental", "hazard_radius_km", 400.0))
+        except Exception:
+            def_ci, def_hr = 900.0, 400.0
+        self.check_interval_s = def_ci if check_interval_s is None else float(check_interval_s)
+        self.hazard_radius_km = def_hr if hazard_radius_km is None else float(hazard_radius_km)
         self._last_checked_ts: float = 0.0
         self._seen_hazard_ids: set[str] = set()
 
@@ -83,6 +95,12 @@ class EnvironmentalWorldSignals:
 
             # 2. Nearby USGS Earthquakes / NASA EONET Wildfires / Cyclones
             hz = fetch_nearby_hazards(float(lat), float(lon), radius_km=self.hazard_radius_km)
+            try:
+                from core.thresholds import get_threshold
+
+                eq_crit_mag = float(get_threshold("proactive_environmental", "earthquake_critical_mag", 5.5))
+            except Exception:
+                eq_crit_mag = 5.5
             for item in (hz.get("nearby") or [])[:2]:
                 hid = str(item.get("id") or item.get("title") or "")
                 if hid and hid not in self._seen_hazard_ids:
@@ -95,12 +113,12 @@ class EnvironmentalWorldSignals:
                             event_type="NEARBY_HAZARD_ALERT",
                             title=f"Nearby {item.get('category', 'hazard').title()}: {item.get('title')}",
                             message=f"{item.get('title')} reported ~{dist} km away (UTC {item.get('time_utc', '')}).",
-                            severity=0.88 if mag >= 5.5 else 0.65,
-                            urgency=0.82 if mag >= 5.5 else 0.58,
+                            severity=0.88 if mag >= eq_crit_mag else 0.65,
+                            urgency=0.82 if mag >= eq_crit_mag else 0.58,
                             confidence=0.90,
                             dedup_key=f"env:hazard:{hid}",
                             ttl_s=3600.0,
-                            requires_breakpoint=(mag < 5.5),
+                            requires_breakpoint=(mag < eq_crit_mag),
                             min_tier=ModalityTier.HUD_WHISPER,
                             max_tier=ModalityTier.URGENT_VOICE_INTERRUPT if mag >= 5.8 else ModalityTier.SOFT_VOICE_NUDGE,
                             metadata=item,

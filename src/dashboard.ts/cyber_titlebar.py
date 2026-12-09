@@ -46,7 +46,7 @@ class CyberTitleBar(QWidget):
         dot_color: str = "#38bdf8",
     ) -> None:
         super().__init__(parent)
-        self.window = parent
+        self._host_window = parent
         self.accent_color = accent_color
         self._drag_pos: QPoint | None = None
         # Keep a hidden QLabel for API compatibility if callers read title_label
@@ -119,7 +119,7 @@ class CyberTitleBar(QWidget):
         self.min_btn = QPushButton("—", self)
         self.min_btn.setObjectName("MinBtn")
         self.min_btn.setToolTip("Minimize")
-        self.min_btn.clicked.connect(self.window.showMinimized)
+        self.min_btn.clicked.connect(self._host_window.showMinimized)
         layout.addWidget(self.min_btn)
 
         self.max_btn = QPushButton("□", self)
@@ -131,7 +131,7 @@ class CyberTitleBar(QWidget):
         self.close_btn = QPushButton("✕", self)
         self.close_btn.setObjectName("CloseBtn")
         self.close_btn.setToolTip("Close")
-        self.close_btn.clicked.connect(self.window.close)
+        self.close_btn.clicked.connect(self._host_window.close)
         layout.addWidget(self.close_btn)
 
     def set_title(self, text: str) -> None:
@@ -141,26 +141,26 @@ class CyberTitleBar(QWidget):
         pass
 
     def _toggle_max_restore(self) -> None:
-        if self.window.isMaximized():
-            self.window.showNormal()
+        if self._host_window.isMaximized():
+            self._host_window.showNormal()
             self.max_btn.setText("□")
         else:
-            self.window.showMaximized()
+            self._host_window.showMaximized()
             self.max_btn.setText("❐")
 
     def mousePressEvent(self, event) -> None:  # type: ignore[no-untyped-def]
         if event.button() == Qt.MouseButton.LeftButton:
-            self._drag_pos = event.globalPosition().toPoint() - self.window.frameGeometry().topLeft()
+            self._drag_pos = event.globalPosition().toPoint() - self._host_window.frameGeometry().topLeft()
             event.accept()
 
     def mouseMoveEvent(self, event) -> None:  # type: ignore[no-untyped-def]
         if event.buttons() == Qt.MouseButton.LeftButton and self._drag_pos is not None:
-            if self.window.isMaximized():
-                normal_geom = self.window.normalGeometry()
-                self.window.showNormal()
+            if self._host_window.isMaximized():
+                normal_geom = self._host_window.normalGeometry()
+                self._host_window.showNormal()
                 self.max_btn.setText("□")
                 self._drag_pos = QPoint(int(normal_geom.width() * 0.5), 15)
-            self.window.move(event.globalPosition().toPoint() - self._drag_pos)
+            self._host_window.move(event.globalPosition().toPoint() - self._drag_pos)
             event.accept()
 
     def mouseReleaseEvent(self, event) -> None:  # type: ignore[no-untyped-def]
@@ -180,7 +180,7 @@ class FramelessContainer(QWidget):
 
     def __init__(self, title_bar: CyberTitleBar, content_widget: QWidget, parent: QMainWindow) -> None:
         super().__init__(parent)
-        self.window = parent
+        self._host_window = parent
         self.title_bar = title_bar
         self.content_widget = content_widget
         self._resize_drag = False
@@ -231,7 +231,7 @@ class FramelessContainer(QWidget):
         super().mouseReleaseEvent(event)
 
     def _detect_edge(self, pos: QPoint) -> int:
-        if self.window.isMaximized():
+        if self._host_window.isMaximized():
             return 0
         w = self.width()
         h = self.height()
@@ -260,9 +260,9 @@ class FramelessContainer(QWidget):
             self.setCursor(Qt.CursorShape.ArrowCursor)
 
     def _perform_resize(self, global_pos: QPoint) -> None:
-        geom = self.window.geometry()
-        min_w = self.window.minimumWidth()
-        min_h = self.window.minimumHeight()
+        geom = self._host_window.geometry()
+        min_w = self._host_window.minimumWidth()
+        min_h = self._host_window.minimumHeight()
 
         new_x = geom.x()
         new_y = geom.y()
@@ -285,4 +285,4 @@ class FramelessContainer(QWidget):
         elif self._resize_edge & 8:
             new_h = max(min_h, global_pos.y() - geom.y())
 
-        self.window.setGeometry(new_x, new_y, new_w, new_h)
+        self._host_window.setGeometry(new_x, new_y, new_w, new_h)

@@ -30,6 +30,7 @@ from brain.awareness.proactive.environmental import EnvironmentalWorldSignals
 from brain.awareness.proactive.hooks.cognitive_hooks import SensorEvent, get_event_spine
 from brain.awareness.proactive.hooks.user_and_focus_hooks import safe_get_user_name
 from brain.awareness.proactive.memory import MemoryCognitiveSignals
+from brain.awareness.proactive.preference_tuner import PreferenceAutoTuner
 from brain.awareness.proactive.reasoning import PreSpeechReasoner
 from brain.awareness.proactive.sensory import SensoryPresenceSignals
 from brain.awareness.proactive.situation import SituationEngine
@@ -78,6 +79,9 @@ class ProactiveCoordinator:
         self.emotion_file = self.state_file.parent / PROACTIVE_EMOTION_FILE.name
         self.reasoning_log = self.events_log.parent / PROACTIVE_REASONING_LOG.name
         self.routine_store = routine_store or get_daily_routine_store()
+        self.tuner = PreferenceAutoTuner(
+            state_file=self.state_file.parent / "preference_tuner_state.json",
+        )
 
         # 6 POV Signal Producers
         self.sensory = SensoryPresenceSignals()
@@ -169,17 +173,43 @@ class ProactiveCoordinator:
                     str(meta.get("process_name") or sev.content or ""),
                     str(meta.get("category") or "GENERAL"),
                 )
+                cog = getattr(self.memory, "_cog", None)
+                dwell_s = float(meta.get("previous_dwell_s") or (sev.features or {}).get("dwell_s") or 0.0)
+                prev_app = str(meta.get("previous_app") or "")
+                prev_title = str(meta.get("previous_title") or "")
+                if cog is not None and dwell_s > 0.0 and hasattr(cog, "observe_window_dwell"):
+                    try:
+                        cog.observe_window_dwell(prev_app, prev_title, dwell_s, now=sev.timestamp)
+                    except Exception:
+                        pass
                 self._signal_wakeup()
             elif sev.kind == "visual_breakpoint":
-                delta = int((sev.features or {}).get("delta", 0))
-                self.situation.notify_visual_diff(delta, is_breakpoint=True)
+                if not (sev.metadata or {}).get("_from_adapter"):
+                    delta = int((sev.features or {}).get("delta", 0))
+                    self.situation.notify_visual_diff(delta, is_breakpoint=True)
                 self._signal_wakeup()
             elif sev.kind == "input_agitation":
-                intensity = float((sev.features or {}).get("intensity", 0.5))
-                self.situation.notify_input_agitation(intensity)
+                if not (sev.metadata or {}).get("_from_adapter"):
+                    intensity = float((sev.features or {}).get("intensity", 0.5))
+                    self.situation.notify_input_agitation(intensity)
                 self._signal_wakeup()
             elif sev.kind == "user_text":
-                self.situation.notify_user_text(str(sev.content or ""))
+                if not (sev.metadata or {}).get("_from_adapter"):
+                    self.situation.notify_user_text(str(sev.content or ""))
+            elif sev.kind == "vad_state":
+                meta = sev.metadata or {}
+                feats = sev.features or {}
+                if not meta.get("_from_adapter"):
+                    self.situation.update_voice_state(
+                        ai_speaking=meta.get("ai_speaking"),
+                        focus_mode=meta.get("focus_mode"),
+                        vad_prob=feats.get("vad_prob", meta.get("vad_prob")),
+                        user_mood_valence=feats.get("user_mood_valence", meta.get("user_mood_valence")),
+                        rms_energy=feats.get("rms_energy", meta.get("rms_energy")),
+                        speech_burst_rate=feats.get("speech_burst_rate", meta.get("speech_burst_rate")),
+                        ai_turn_completed=bool(meta.get("ai_turn_completed", False)),
+                    )
+                self._signal_wakeup()
             elif sev.kind == "idle_transition":
                 meta = sev.metadata or {}
                 if meta.get("is_receptive_micropause"):
@@ -295,14 +325,27 @@ class ProactiveCoordinator:
             study_override=study_override,
             now=curr,
         )
+        self.tuner.poll_implicit_outcomes(sit, now=curr)
 
-        # Collect signals from all 6 POV producers
+        # Collect signals from all 6 POV producers (gated by settings.json)
+        def _pro_on(key: str) -> bool:
+            try:
+                from core.settings import get_setting
+
+                return bool(get_setting("proactive", key, True))
+            except Exception:
+                return True
+
         candidates: list[ProactiveEvent] = []
-        candidates.extend(self.sensory.poll(sit, now=curr))
-        candidates.extend(self.communication.poll(sit, now=curr))
+        if _pro_on("mood_empathy_enabled") or _pro_on("deep_work_break_nudge_enabled"):
+            candidates.extend(self.sensory.poll(sit, now=curr))
+        if _pro_on("social_alerts_enabled"):
+            candidates.extend(self.communication.poll(sit, now=curr))
         candidates.extend(self.memory.poll(sit, now=curr))
-        candidates.extend(self.system.poll(sit, now=curr))
-        candidates.extend(self.environmental.poll(sit, now=curr, allow_network=net))
+        if _pro_on("system_resource_alerts_enabled"):
+            candidates.extend(self.system.poll(sit, now=curr))
+        if _pro_on("environmental_alerts_enabled"):
+            candidates.extend(self.environmental.poll(sit, now=curr, allow_network=net))
         candidates.extend(self.temporal.poll(sit, now=curr))
 
         for ev in candidates:
@@ -337,6 +380,19 @@ class ProactiveCoordinator:
                 reasoning=trace,
             )
             turns.append(turn)
+            primary_ev = dec.events[0] if dec.events else None
+            if primary_ev is not None:
+                plat = str((primary_ev.metadata or {}).get("platform") or (primary_ev.metadata or {}).get("app") or "")
+                scr = getattr(sit, "screen", None)
+                active_app = f"{getattr(scr, 'process_name', '')} {getattr(scr, 'window_title', '')}".strip()
+                self.tuner.register_delivery(
+                    primary_ev.dedup_key,
+                    primary_ev.event_type,
+                    platform=plat,
+                    summary=turn.spoken_prompt or turn.display_body,
+                    active_app=active_app,
+                    now=curr,
+                )
             self._auto_snooze_dispatched_commitments(dec.events, curr)
             self._log_turn(turn, sit)
             for cb in listeners:

@@ -424,7 +424,7 @@ class EmbeddedServer:
     def start(self) -> bool:
         try:
             self.server = ThreadingHTTPServer(("127.0.0.1", self.port), DashHttpRequestHandler)
-            self.server.worker = self.worker
+            setattr(self.server, "worker", self.worker)
             self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
             self.thread.start()
             logger.info(f"Embedded Dash HTTP server listening on http://127.0.0.1:{self.port}")
@@ -605,8 +605,9 @@ class DashWindow:
             js_api=DashJsApi(self),
         )
         attach_overseer(self.window, None, self.server)
-        self.window.events.loaded += self._on_loaded
-        self.window.events.closed += self._on_closed
+        if self.window is not None:
+            self.window.events.loaded += self._on_loaded
+            self.window.events.closed += self._on_closed
         webview.start(gui="edgechromium", debug=True)
         return 0
 

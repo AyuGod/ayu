@@ -315,12 +315,12 @@ class VoiceEnrollmentWindow(QWidget):
 
         self.voices_table = QTableWidget(0, 4)
         self.voices_table.setHorizontalHeaderLabels(["Voice ID", "Samples", "Threshold", "Dim"])
-        self.voices_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
-        self.voices_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeToContents)
-        self.voices_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeToContents)
-        self.voices_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeToContents)
-        self.voices_table.setSelectionBehavior(QTableWidget.SelectRows)
-        self.voices_table.setSelectionMode(QTableWidget.SingleSelection)
+        self.voices_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        self.voices_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        self.voices_table.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
+        self.voices_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        self.voices_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.voices_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         sidebar_layout.addWidget(self.voices_table)
 
         btn_row = QHBoxLayout()
@@ -608,9 +608,9 @@ class VoiceEnrollmentWindow(QWidget):
             self,
             "Confirm Removal",
             f"Are you sure you want to delete voice '{vid}'? This cannot be undone.",
-            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
-        if confirm == QMessageBox.Yes:
+        if confirm == QMessageBox.StandardButton.Yes:
             self.verifier.remove_voice(vid)
             self._refresh_voice_list()
             QMessageBox.information(self, "Voice Removed", f"Voiceprint '{vid}' deleted.")
@@ -620,9 +620,9 @@ class VoiceEnrollmentWindow(QWidget):
             self,
             "Reset All Voiceprints",
             "Are you sure you want to wipe ALL enrolled voiceprints? System will return to open pass-through mode.",
-            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
-        if confirm == QMessageBox.Yes:
+        if confirm == QMessageBox.StandardButton.Yes:
             self.pipeline.reset_enrollment()
             self._refresh_voice_list()
             QMessageBox.information(self, "Reset Complete", "All enrolled voiceprints cleared.")

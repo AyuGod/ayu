@@ -68,6 +68,60 @@ def resolve_adb_binary() -> str | None:
     return found
 
 
+_BROWSER_NOISE_PKGS: frozenset[str] = frozenset({
+    "com.android.chrome",
+    "org.mozilla.firefox",
+    "com.brave.browser",
+    "com.sec.android.app.sbrowser",
+    "com.opera.browser",
+    "com.microsoft.emmx",
+})
+
+_RE_NON_CHAT_NOISE = re.compile(
+    r"(?:close all incognito|incognito tabs?|backup in progress|checking for new messages|"
+    r"finished backup|restoring media|download complete|downloading\b)",
+    re.IGNORECASE,
+)
+
+_RE_CURRENT_FOCUS = re.compile(r"mCurrentFocus=Window\{[^\s]+\s+\w+\s+([a-zA-Z0-9_.]+)/")
+_RE_WAKEFULNESS = re.compile(r"mWakefulness=(Awake|Asleep|Dozing|Dreaming)", re.IGNORECASE)
+_RE_PHONE_PLATFORMS = re.compile(
+    r"\b(web\.whatsapp\.com|whatsapp|instagram\.com|instagram|web\.telegram\.org|telegram|"
+    r"discord\.com|discord|slack\.com|slack|mail\.google\.com|gmail)\b",
+    re.IGNORECASE,
+)
+_RE_UI_TEXT_ATTR = re.compile(r'(?:text|content-desc)="([^"]{2,60})"')
+
+
+def _get_browser_pkgs() -> frozenset[str]:
+    try:
+        from connections.social_map import get_browser_packages
+
+        return get_browser_packages()
+    except Exception:
+        return _BROWSER_NOISE_PKGS
+
+
+def _is_non_chat_noise(pkg: str, title: str, body: str, is_call: bool) -> bool:
+    """Filter persistent browser/backup/status notifications that are not human messages."""
+    if is_call:
+        return False
+    combined = f"{title} {body}".strip()
+    if not combined:
+        return True
+    try:
+        from connections.social_map import get_non_chat_noise_regex
+
+        noise_rx = get_non_chat_noise_regex()
+    except Exception:
+        noise_rx = _RE_NON_CHAT_NOISE
+    if pkg in _get_browser_pkgs() and noise_rx.search(combined):
+        return True
+    if noise_rx.search(combined):
+        return True
+    return False
+
+
 def is_incoming_call_notification(pkg: str, title: str, body: str, raw_block: str = "") -> bool:
     """
     Detect incoming calls across all Android OEMs (Pixel, Samsung, Xiaomi, OnePlus,
@@ -114,6 +168,8 @@ def parse_dumpsys_notifications_detailed(raw: str) -> dict[str, tuple[str, str, 
         if title.lower() in ("null", "none") and body.lower() in ("null", "none"):
             continue
         is_call = is_incoming_call_notification(pkg, title, body, block)
+        if _is_non_chat_noise(pkg, title, body, is_call):
+            continue
         results[key] = (pkg, title[:180], body[:600], is_call)
     return results
 
@@ -238,7 +294,7 @@ class AdbPhoneDaemon:
         adb_path: str | None = None,
         target: str | None = None,
         bt_name: str | None = None,
-        poll_sec: float = 2.5,
+        poll_sec: float | None = None,
         auto_tcpip: bool = True,
         bridge_port: int | None = None,
         device_secret: str | None = None,
@@ -250,10 +306,20 @@ class AdbPhoneDaemon:
         self.adb_path = adb_path or resolve_adb_binary()
         self.target = (target if target is not None else os.environ.get("AYU_PHONE_ADB_TARGET", "")).strip()
         self.bt_name = (bt_name if bt_name is not None else os.environ.get("AYU_PHONE_BT_NAME", "")).strip()
+        if poll_sec is None:
+            try:
+                from core.thresholds import get_threshold
+
+                poll_sec = float(get_threshold("phone_and_ingress", "adb_poll_sec", 1.5))
+            except Exception:
+                poll_sec = 1.5
         self.poll_sec = max(1.0, float(poll_sec))
         self.auto_tcpip = bool(auto_tcpip)
         self._on_connect = on_connect
         self._last_connect_notify_ts: float = 0.0
+        self._last_presence_poll_ts: float = 0.0
+        self._last_browser_dump_ts: float = 0.0
+        self._cached_browser_hint: str = ""
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
         self._active_serial: str | None = None
@@ -401,6 +467,68 @@ class AdbPhoneDaemon:
         except Exception:
             pass
 
+    def _poll_phone_presence(self, serial: str) -> None:
+        """Lightweight poll of phone screen wakefulness & foreground app package."""
+        now_m = time.monotonic()
+        if (now_m - self._last_presence_poll_ts) < 3.0:
+            return
+        self._last_presence_poll_ts = now_m
+        try:
+            p_res = self._run_adb("-s", serial, "shell", "dumpsys", "power", timeout=2.0)
+            screen_on = True
+            if p_res and p_res.returncode == 0 and p_res.stdout:
+                wm = _RE_WAKEFULNESS.search(p_res.stdout)
+                if wm:
+                    screen_on = wm.group(1).lower() == "awake"
+            fg_pkg = ""
+            page_hint = ""
+            if screen_on:
+                w_res = self._run_adb("-s", serial, "shell", "dumpsys", "window", "displays", timeout=2.0)
+                if w_res and w_res.returncode == 0 and w_res.stdout:
+                    fm = _RE_CURRENT_FOCUS.search(w_res.stdout)
+                    if fm:
+                        fg_pkg = fm.group(1).strip()
+                if fg_pkg in _get_browser_pkgs():
+                    try:
+                        from core.thresholds import get_threshold
+
+                        dump_int = float(get_threshold("phone_and_ingress", "browser_dump_interval_s", 4.0))
+                    except Exception:
+                        dump_int = 4.0
+                    if (now_m - self._last_browser_dump_ts) >= dump_int:
+                        self._last_browser_dump_ts = now_m
+                        u_res = self._run_adb("-s", serial, "shell", "uiautomator", "dump", "/dev/tty", timeout=2.5)
+                        hint = ""
+                        if u_res and u_res.returncode == 0 and u_res.stdout:
+                            try:
+                                from connections.social_map import get_phone_platform_regex
+
+                                plat_rx = get_phone_platform_regex()
+                            except Exception:
+                                plat_rx = _RE_PHONE_PLATFORMS
+                            pm = plat_rx.search(u_res.stdout)
+                            if pm:
+                                plat_tok = pm.group(1).lower()
+                                snippets: list[str] = []
+                                for tm in _RE_UI_TEXT_ATTR.finditer(u_res.stdout):
+                                    val = tm.group(1).strip()
+                                    if val and val not in snippets:
+                                        snippets.append(val)
+                                    if len(snippets) >= 6:
+                                        break
+                                hint = f"{plat_tok} | {' | '.join(snippets)}" if snippets else plat_tok
+                        self._cached_browser_hint = hint
+                    page_hint = self._cached_browser_hint
+                else:
+                    self._cached_browser_hint = ""
+            self.phone_bridge.update_phone_presence(
+                screen_on=screen_on,
+                foreground_pkg=fg_pkg,
+                page_hint=page_hint,
+            )
+        except Exception:
+            pass
+
     def _poll_notifications_once(self, serial: str) -> None:
         res = self._run_adb("-s", serial, "shell", "dumpsys", "notification", "--noredact", timeout=6.0)
         if res is None or res.returncode != 0:
@@ -416,10 +544,14 @@ class AdbPhoneDaemon:
         for key, (pkg, title, body, is_call) in detailed.items():
             if key not in prev:
                 chash = self._notif_hash(pkg, title, body)
-                if self._seen_hashes.get(chash, 0.0) >= cutoff:
+                effective_cutoff = (now - 45.0) if is_call else cutoff
+                if self._seen_hashes.get(chash, 0.0) >= effective_cutoff:
                     continue
-                self._seen_hashes[chash] = now
-                seen_dirty = True
+                if not is_call:
+                    self._seen_hashes[chash] = now
+                    seen_dirty = True
+                else:
+                    self._seen_hashes[chash] = now
                 self.phone_bridge.ingest_envelope({
                     "app_pkg": pkg,
                     "sender_title": title,
@@ -474,6 +606,7 @@ class AdbPhoneDaemon:
                     if self.phone_bridge.coverage_monitor is not None:
                         self.phone_bridge.coverage_monitor.record_heartbeat("android_adb")
                     self._poll_notifications_once(serial)
+                    self._poll_phone_presence(serial)
                     self._stop_event.wait(self.poll_sec)
                 else:
                     if self._active_serial is not None:

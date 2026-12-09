@@ -14,7 +14,7 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 
-WAKE_MODEL = "hey_jarvis"
+WAKE_MODEL = "hey_ayu"
 DEFAULT_THRESHOLD = 0.5
 SAMPLE_RATE = 16000
 
@@ -33,7 +33,7 @@ def is_ready() -> bool:
     if not is_installed():
         return False
     try:
-        import openwakeword
+        import openwakeword  # type: ignore[import-not-found]
         models_dir = Path(openwakeword.__file__).resolve().parent / "resources" / "models"
         if not models_dir.is_dir():
             return False
@@ -67,7 +67,7 @@ def install_and_download(logger: Callable[[str], None] = print,
         logger("Wake word: downloading models...")
         _tell("Wake word: downloading models...")
         try:
-            import openwakeword.utils as _u
+            import openwakeword.utils as _u  # type: ignore[import-not-found]
             try:
                 _u.download_models([WAKE_MODEL])
             except TypeError:
@@ -116,7 +116,14 @@ class WakeDetector:
         if self._running:
             return True
         try:
-            from openwakeword.model import Model
+            from core.settings import get_setting
+
+            if not bool(get_setting("speech_filters", "wake_word_enabled", True)):
+                return False
+        except Exception:
+            pass
+        try:
+            from openwakeword.model import Model  # type: ignore[import-not-found]
             self._model = Model(wakeword_models=[WAKE_MODEL], inference_framework="onnx")
         except Exception as e:
             self._logger(f"Wake word: could not load model — {e}")
@@ -160,7 +167,7 @@ class WakeDetector:
         while self._running:
             try:
                 frame = self._queue.get()
-                if frame is None or not self._running:
+                if frame is None or not self._running or self._model is None:
                     break
                 scores = self._model.predict(np.asarray(frame, dtype=np.int16))
                 score = 0.0

@@ -28,10 +28,17 @@ class TemporalRhythmSignals:
     def __init__(
         self,
         *,
-        break_after_work_s: float = 5400.0,
+        break_after_work_s: float | None = None,
         routine_store: DailyRoutineStore | None = None,
     ) -> None:
-        self.break_after_work_s = break_after_work_s
+        if break_after_work_s is None:
+            try:
+                from core.thresholds import get_threshold
+
+                break_after_work_s = float(get_threshold("proactive_mood", "deep_work_break_after_s", 5400.0))
+            except Exception:
+                break_after_work_s = 5400.0
+        self.break_after_work_s = float(break_after_work_s)
         self.routine_store = routine_store or get_daily_routine_store()
         self._last_break_nudge_ts: float = 0.0
         self._last_morning_date: str = ""
@@ -65,35 +72,60 @@ class TemporalRhythmSignals:
         dt = datetime.datetime.fromtimestamp(curr)
         today = dt.strftime("%Y-%m-%d")
 
-        # 1. Morning orientation at first calm desktop moment (06:00..10:59)
+        # 1. Morning orientation at first calm desktop moment
+        try:
+            from core.thresholds import get_threshold
+
+            m_start = int(get_threshold("proactive_mood", "morning_start_hour", 6))
+            m_end = int(get_threshold("proactive_mood", "morning_end_hour", 10))
+        except Exception:
+            m_start, m_end = 6, 10
         if (
-            6 <= dt.hour <= 10
+            m_start <= dt.hour <= m_end
             and today != self._last_morning_date
             and sit.flow_state in (UserFlowState.RETURNED_FROM_AWAY, UserFlowState.IDLE_PRESENT, UserFlowState.TASK_BREAKPOINT)
         ):
             today_items = self.routine_store.get_items_for_date(today)
-            if today_items:
-                first = today_items[0]
-                morning_msg = f"Fresh start today — your first routine item is {first.title} at {first.time_str}."
+            # Avoid double-greeting right after a fresh boot when startup.py already greeted the user
+            recently_booted = False
+            try:
+                from brain.awareness.proactive.startup import DEFAULT_STARTUP_STATE_FILE
+                import json as _json
+
+                if DEFAULT_STARTUP_STATE_FILE.is_file():
+                    sdata = _json.loads(DEFAULT_STARTUP_STATE_FILE.read_text(encoding="utf-8"))
+                    if isinstance(sdata, dict) and sdata.get("last_boot_date") == today:
+                        last_boot = float(sdata.get("last_boot_ts") or 0.0)
+                        if (curr - last_boot) < 1800.0:
+                            recently_booted = True
+            except Exception:
+                pass
+
+            if recently_booted and not today_items:
+                self._last_morning_date = today
             else:
-                morning_msg = "Fresh start today — say the word if you want a quick rundown of open items or messages."
-            events.append(
-                ProactiveEvent(
-                    pov=ProactivePOV.TEMPORAL,
-                    event_type="MORNING_ORIENTATION",
-                    title="Good morning",
-                    message=morning_msg,
-                    severity=0.42,
-                    urgency=0.30,
-                    confidence=0.80,
-                    dedup_key=f"temp:morning:{today}",
-                    ttl_s=1200.0,
-                    requires_breakpoint=True,
-                    min_tier=ModalityTier.HUD_WHISPER,
-                    max_tier=ModalityTier.SOFT_VOICE_NUDGE,
-                    created_at=curr,
+                if today_items:
+                    first = today_items[0]
+                    morning_msg = f"Fresh start today — your first routine item is {first.title} at {first.time_str}."
+                else:
+                    morning_msg = "Fresh start today — say the word if you want a quick rundown of open items or messages."
+                events.append(
+                    ProactiveEvent(
+                        pov=ProactivePOV.TEMPORAL,
+                        event_type="MORNING_ORIENTATION",
+                        title="Good morning",
+                        message=morning_msg,
+                        severity=0.42,
+                        urgency=0.30,
+                        confidence=0.80,
+                        dedup_key=f"temp:morning:{today}",
+                        ttl_s=1200.0,
+                        requires_breakpoint=True,
+                        min_tier=ModalityTier.HUD_WHISPER,
+                        max_tier=ModalityTier.SOFT_VOICE_NUDGE,
+                        created_at=curr,
+                    )
                 )
-            )
 
         # 2. Stretch/hydration nudge after 90m continuous focus — wait until a natural breakpoint!
         if (

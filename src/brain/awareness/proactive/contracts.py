@@ -87,8 +87,18 @@ class ProactiveEvent:
         age = max(0.0, curr - self.created_at)
         half_life = max(60.0, self.ttl_s * 0.5)
         decay = 0.5 ** (age / half_life)
-        base = 0.45 * self.severity + 0.35 * self.urgency + 0.20 * self.confidence
-        return float(min(1.0, max(0.0, base * (0.35 + 0.65 * decay))))
+        w_sev, w_urg, w_conf, aff = 0.45, 0.35, 0.20, 1.0
+        try:
+            from core.weights import get_weight
+
+            w_sev = get_weight("proactive_event_score", "severity_weight", 0.45)
+            w_urg = get_weight("proactive_event_score", "urgency_weight", 0.35)
+            w_conf = get_weight("proactive_event_score", "confidence_weight", 0.20)
+            aff = get_weight("proactive_category_affinity", self.event_type, 1.0)
+        except Exception:
+            pass
+        base = w_sev * self.severity + w_urg * self.urgency + w_conf * self.confidence
+        return float(min(1.0, max(0.0, base * aff * (0.35 + 0.65 * decay))))
 
 
 @dataclass

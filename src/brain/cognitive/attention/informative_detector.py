@@ -257,8 +257,8 @@ class InformativeMessageDetector:
         rpm_limit: float = 20.0,
         group_rpm_limit: float = 6.0,
         report_language: str = "en",
-        low_threshold: float = 0.28,
-        high_threshold: float = 0.74,
+        low_threshold: float | None = None,
+        high_threshold: float | None = None,
         positive_anchors: tuple[str, ...] = (),
         negative_anchors: tuple[str, ...] = (),
         nli_classifier: Any | None = None,
@@ -274,8 +274,15 @@ class InformativeMessageDetector:
         self.log_path = Path(log_path) if log_path is not None else _default_informative_log_path()
         self.max_log_bytes = max(65536, int(max_log_bytes))
         self.report_language = report_language or "en"
-        self.low_threshold = float(low_threshold)
-        self.high_threshold = float(high_threshold)
+        try:
+            from core.thresholds import get_threshold
+
+            def_low = float(get_threshold("cognitive_attention", "informative_low_threshold", 0.28))
+            def_high = float(get_threshold("cognitive_attention", "informative_high_threshold", 0.74))
+        except Exception:
+            def_low, def_high = 0.28, 0.74
+        self.low_threshold = def_low if low_threshold is None else float(low_threshold)
+        self.high_threshold = def_high if high_threshold is None else float(high_threshold)
         self._pos_anchors = list(positive_anchors)
         self._neg_anchors = list(negative_anchors)
 
@@ -326,6 +333,8 @@ class InformativeMessageDetector:
         platform: str = "",
     ) -> InformativeVerdict:
         """Append a structured JSONL decision record to `.logs/.ayu/logs/informative_detector.jsonl`."""
+        norm_prev = " ".join((preview or "").strip().lower().split())
+        content_hash = hashlib.sha1(norm_prev.encode("utf-8", errors="ignore")).hexdigest()[:12] if norm_prev else ""
         entry = {
             "ts": round(time.time(), 3),
             "datetime": datetime.now().astimezone().isoformat(),
@@ -341,6 +350,7 @@ class InformativeMessageDetector:
             "sender_trust": round(float(sender_trust), 3),
             "sender": sender[:80],
             "platform": platform[:32],
+            "content_hash": content_hash,
             "reason": verdict.reason,
             "summary": verdict.summary,
             "companion_note": verdict.companion_note,

@@ -1,4 +1,4 @@
-﻿"""
+"""
 A.Y.U. Cognitive Engine v3.5 — Master Cognitive Coordinator & 7-Subsystem Memory Core
 ════════════════════════════════════════════════════════════════════════════════════
 Unified "Chief of Staff" orchestrator implementing the v3.5 Final Baseline Specification:
@@ -26,6 +26,7 @@ import logging
 import math
 import random
 import sqlite3
+import datetime
 import time
 import uuid
 from collections.abc import Callable, Sequence
@@ -228,6 +229,8 @@ class AyuEngine:
         self.state_manager = CognitiveStateManager()
         self.learner = SplitHeadLearner(self.sal)
         self.dual = DualController(self.params)
+        from brain.cognitive.sensory.hawkes import DiurnalHawkesAbsenceDetector
+        self.hawkes = DiurnalHawkesAbsenceDetector()
         from brain.cognitive.learning.bandit import ContextualLinUCBBandit
         self.bandit = ContextualLinUCBBandit()
         if self.arch.con is not None:
@@ -578,9 +581,20 @@ class AyuEngine:
             if rid is not None and ev.sensitivity <= 0.80:
                 self.hot.admit(rid, vec, imp, now)
 
-        # replies to our WAITING timers
+        # replies to our WAITING timers & Hawkes arrival tracking
         if prov >= Prov.EXTERNAL_CONTACT:
             self.ledger.on_incoming_reply(ev.thread_id, contact, now, ev.has_attachment, text=text)
+            if contact and hasattr(self, "hawkes"):
+                try:
+                    dt_obj = datetime.fromtimestamp(now)
+                    self.hawkes.record_arrival(
+                        contact_id=contact,
+                        is_weekend=(dt_obj.weekday() >= 5),
+                        hour=float(dt_obj.hour) + dt_obj.minute / 60.0,
+                        now=now,
+                    )
+                except Exception:
+                    pass
 
         # Path B: quarantined emergency (never voice, never tools, never a commitment, P = 0)
         if r.quarantine_eligible:
@@ -819,6 +833,21 @@ class AyuEngine:
                 pass
 
         return out
+
+    def get_anomalous_absences(self, now: float | None = None) -> list[tuple[str, float]]:
+        """Return contacts with statistically significant communication silence via Hawkes."""
+        if not hasattr(self, "hawkes"):
+            return []
+        curr = time.time() if now is None else now
+        try:
+            dt_obj = datetime.fromtimestamp(curr)
+            return self.hawkes.detect_statistically_significant_absences(
+                is_weekend=(dt_obj.weekday() >= 5),
+                hour=float(dt_obj.hour) + dt_obj.minute / 60.0,
+                now=curr,
+            )
+        except Exception:
+            return []
 
     def nightly(self, now: float) -> dict[str, int]:
         evicted = self.hot.evict(now)

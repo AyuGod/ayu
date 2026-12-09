@@ -127,6 +127,11 @@ class PhoneBridge:
         self.validator = validator
         self._ingress_callbacks: list[Callable[[MobileNotificationEnvelope], None]] = []
         self._action_callbacks: list[Callable[[MobileNotificationEnvelope], None]] = []
+        self._phone_screen_on: bool = False
+        self._phone_foreground_pkg: str = ""
+        self._phone_page_hint: str = ""
+        self._phone_presence_ts: float = 0.0
+        self._recent_mobile_actions: dict[tuple[str, str], float] = {}
 
     def register_ingress_callback(self, cb: Callable[[MobileNotificationEnvelope], None]) -> None:
         self._ingress_callbacks.append(cb)
@@ -135,8 +140,82 @@ class PhoneBridge:
         self._action_callbacks.append(cb)
 
     def resolve_channel_id(self, app_pkg: str) -> str:
-        """Maps Android package name to standardized channel ID."""
-        return self.APP_PKG_MAP.get(app_pkg.strip(), f"mobile_{app_pkg.split('.')[-1]}")
+        """Maps Android package name to standardized channel ID via socialmedia.map."""
+        try:
+            from connections.social_map import resolve_android_channel
+
+            return resolve_android_channel(app_pkg)
+        except Exception:
+            return self.APP_PKG_MAP.get(app_pkg.strip(), f"mobile_{app_pkg.split('.')[-1]}")
+
+    @staticmethod
+    def normalize_platform_family(raw: str) -> str:
+        try:
+            from connections.social_map import normalize_platform_family as _map_norm
+
+            return _map_norm(raw)
+        except Exception:
+            p = (raw or "").lower().strip()
+            for tok, fam in (("whatsapp", "whatsapp"), ("instagram", "instagram"), ("insta", "instagram"), ("telegram", "telegram"), ("discord", "discord"), ("slack", "slack"), ("gmail", "email"), ("mail", "email")):
+                if tok in p:
+                    return fam
+            return p
+
+    def update_phone_presence(
+        self,
+        *,
+        screen_on: bool,
+        foreground_pkg: str = "",
+        page_hint: str = "",
+        now: float | None = None,
+    ) -> None:
+        self._phone_screen_on = bool(screen_on)
+        self._phone_foreground_pkg = (foreground_pkg or "").strip()
+        self._phone_page_hint = (page_hint or "").strip().lower()
+        self._phone_presence_ts = float(now if now is not None else time.time())
+
+    def get_phone_presence(self, max_age_s: float = 15.0, now: float | None = None) -> dict[str, Any]:
+        curr = float(now if now is not None else time.time())
+        fresh = self._phone_presence_ts > 0.0 and (curr - self._phone_presence_ts) <= max_age_s
+        if not fresh:
+            return {"fresh": False, "screen_on": False, "foreground_pkg": "", "platform": "", "logged_out": False}
+        pkg = self._phone_foreground_pkg
+        hint = self._phone_page_hint
+        logged_out = ":login_screen" in hint
+        hint_base = hint.split(":", 1)[0].split("|", 1)[0].strip()
+        if hint_base:
+            plat = self.normalize_platform_family(hint_base)
+        elif pkg:
+            plat = self.normalize_platform_family(self.resolve_channel_id(pkg))
+        else:
+            plat = ""
+        return {
+            "fresh": True,
+            "screen_on": self._phone_screen_on,
+            "foreground_pkg": pkg,
+            "platform": plat,
+            "page_hint": hint,
+            "logged_out": logged_out,
+        }
+
+    def was_recently_handled_on_phone(
+        self,
+        platform: str,
+        sender: str,
+        *,
+        since_ts: float = 0.0,
+        window_s: float = 180.0,
+        now: float | None = None,
+    ) -> bool:
+        curr = float(now if now is not None else time.time())
+        fam = self.normalize_platform_family(platform)
+        s_norm = (sender or "").strip().lower()
+        if not s_norm:
+            return False
+        act_ts = self._recent_mobile_actions.get((fam, s_norm), 0.0)
+        if act_ts <= 0.0:
+            return False
+        return act_ts >= since_ts and (curr - act_ts) <= window_s
 
     def ingest_envelope(
         self,
@@ -202,6 +281,15 @@ class PhoneBridge:
 
         # 3. Dispatch to appropriate listeners
         if env.action_taken in ("MOBILE_REPLIED", "MOBILE_DISMISSED"):
+            fam = self.normalize_platform_family(channel_id)
+            s_norm = env.sender_title.strip().lower()
+            if s_norm:
+                self._recent_mobile_actions[(fam, s_norm)] = curr
+                if len(self._recent_mobile_actions) > 128:
+                    cutoff = curr - 300.0
+                    self._recent_mobile_actions = {
+                        k: v for k, v in self._recent_mobile_actions.items() if v >= cutoff
+                    }
             for cb in self._action_callbacks:
                 try:
                     cb(env)

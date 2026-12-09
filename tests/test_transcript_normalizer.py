@@ -10,6 +10,8 @@ from collections import deque
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from speech.transcript_normalizer import (
+    _DEFAULT_MODEL_TIER,
+    correct_transcript_from_context,
     normalize_user_transcript,
     normalize_user_transcript_async,
 )
@@ -84,6 +86,32 @@ class TestTranscriptNormalizer(unittest.TestCase):
         # timeout_ms=50 -> wait_for timeout = max(0.2, 0.35) = 0.35s < 0.5s
         out = asyncio.run(_run())
         self.assertEqual(out, "terminar de Discord")
+
+    def test_context_entity_correction_fixes_secret_key_dogs_without_llm(self) -> None:
+        recent = [
+            {
+                "role": "assistant",
+                "content": (
+                    "Boss, you received a document named SECRET_KEY docx "
+                    "from the EMFT debbard 26-27 discussion."
+                ),
+            }
+        ]
+        # Deterministic corrector fixes it in <2ms even with no LLM
+        fixed = correct_transcript_from_context(
+            "Wait, what is Secret Key Dogs? Who sent it?",
+            recent,
+        )
+        self.assertEqual(fixed, "Wait, what is SECRET_KEY.docx? Who sent it?")
+
+        # And normalize_user_transcript preserves the context fix even if LLM fails/returns default
+        with patch("speech.gemini.generate_text_response", side_effect=TimeoutError("504")):
+            out = normalize_user_transcript(
+                "Wait, what is Secret Key Dogs? Who sent it?",
+                recent_turns=recent,
+            )
+        self.assertEqual(out, "Wait, what is SECRET_KEY.docx? Who sent it?")
+        self.assertEqual(_DEFAULT_MODEL_TIER, "fast")
 
 
 class TestFrontendEngineNormalizationWiring(unittest.TestCase):

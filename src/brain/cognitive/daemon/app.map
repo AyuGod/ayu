@@ -103,7 +103,11 @@
         "fiddler",
         "charles",
         "devenv",
-        "stack overflow"
+        "stack overflow",
+        "devtools",
+        "debugging",
+        "web-inspection",
+        "localhost"
       ],
       "classes": [
         "ConsoleWindowClass",
@@ -256,7 +260,10 @@
         "asana",
         "linear",
         "clickup",
-        "monday"
+        "monday",
+        "cloud storage",
+        "file synchronization",
+        "document management"
       ],
       "classes": [
         "XLMAIN",
@@ -520,7 +527,9 @@
         "screensaver",
         "download manager",
         "file transfer",
-        "network utility"
+        "network utility",
+        "wallpaper",
+        "customization"
       ],
       "classes": [
         "CabinetWClass",
@@ -577,7 +586,9 @@
         "coinbase",
         "uac",
         "user account control",
-        "credential dialog"
+        "credential dialog",
+        "security",
+        "credentials"
       ],
       "classes": [
         "Credential Dialog Xaml Host",
@@ -719,7 +730,15 @@
     "lockapp.exe": "SYSTEM",
     "lockapp": "SYSTEM",
     "fdm.exe": "SYSTEM",
-    "fdm": "SYSTEM"
+    "fdm": "SYSTEM",
+    "onedrive.exe": "PRODUCTIVITY",
+    "onedrive": "PRODUCTIVITY",
+    "lively.exe": "SYSTEM",
+    "lively": "SYSTEM",
+    "msedgewebview2.exe": "DEVELOPMENT",
+    "msedgewebview2": "DEVELOPMENT",
+    "credentialuibroker.exe": "SENSITIVE",
+    "credentialuibroker": "SENSITIVE"
   },
   "content_detection": {
     "file_extensions": {
