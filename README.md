@@ -22,7 +22,7 @@
 
 ## Overview
 
-**A.Y.U.** (*Autonomous Yielding Unit*, codename **Shadow**) is a Windows-native, local-first, full-duplex multimodal companion and autonomous cognitive agent. Rather than operating as a stateless request–response wrapper, A.Y.U. runs continuously alongside the operator—streaming `16 kHz` microphone and WASAPI loopback audio, observing desktop context and screen breakpoints, modeling affective state and open commitments, and responding over `24 kHz` real-time voice or an embodied 3D WebGL desktop studio.
+**A.Y.U.** (*Autonomous System For Unified Intelligence*, codename **Shadow**) is a Windows-native, local-first, full-duplex multimodal companion and autonomous cognitive agent. Rather than operating as a stateless request–response wrapper, A.Y.U. runs continuously alongside the operator—streaming `16 kHz` microphone and WASAPI loopback audio, observing desktop context and screen breakpoints, modeling affective state and open commitments, and responding over `24 kHz` real-time voice or an embodied 3D WebGL desktop studio.
 
 The system is architected around a single premise: human-like companionship is a **real-time control, signal-processing, and memory problem**, not a prompt-engineering trick.
 
