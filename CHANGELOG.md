@@ -5,6 +5,10 @@ Reverted and net-zero commits are automatically excluded.
 
 ## [2026-12-09]
 
+### Added
+- **core,brain,speech:** centralize guardrails, thresholds, weights, and proactive/speech updates (`b88d114`)
+  - Files (8 added, 47 modified): `src/brain/awareness/proactive/adapter.py`, `src/brain/awareness/proactive/communication/social_signals.py`, `src/brain/awareness/proactive/contracts.py`, `src/brain/awareness/proactive/coordinator.py`, `src/brain/awareness/proactive/delivery/companion_phrasing.py`, +50 more
+
 ### Docs
 - add C-INTRINSICS and F-INTRINSICS badges and links to README and CONTRIBUTING (`61c16d5`)
   - Files (2 modified): `CONTRIBUTING.md`, `README.md`
