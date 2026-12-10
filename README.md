@@ -1,169 +1,235 @@
 <div align="center">
 
 # A.Y.U.
-### Autonomous Paired Intelligence & Full-Duplex Desktop Companion
 
-[![Status](https://img.shields.io/badge/status-active%20development-orange.svg)](#)
-[![Platform](https://img.shields.io/badge/platform-Windows%2011%20x86__64-blue.svg)](#)
-[![Python](https://img.shields.io/badge/python-3.12-3776AB.svg)](pyproject.toml)
-[![Current Intrinsics](https://img.shields.io/badge/intrinsics-C--INTRINSICS-teal.svg)](C-INTRINSICS.md)
-[![Future Intrinsics](https://img.shields.io/badge/roadmap-F--INTRINSICS-purple.svg)](F-INTRINSICS.md)
-[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
-[![Issues Welcome](https://img.shields.io/badge/issues-welcome-blue.svg)](https://github.com/AyuGod/ayu/issues)
-[![License](https://img.shields.io/badge/license-Proprietary%20(PRs%20Only)-red.svg)](LICENSE.md)
+**Autonomous System For Unified Intelligence &nbsp;|&nbsp; Codename: Shadow**
 
-**Quick Nav:** [Wiki](https://github.com/AyuGod/ayu/wiki) · [Current Intrinsics (`C-INTRINSICS.md`)](C-INTRINSICS.md) · [Future Roadmap (`F-INTRINSICS.md`)](F-INTRINSICS.md) · [Cognitive Paper](docs/AYU_COGNITIVE_PAPER.md) · [Contributing](CONTRIBUTING.md)
+*A local-first, mathematically driven, full-duplex desktop companion engineered for my Boss.*
 
-> **Message from A.Y.U.**: *"Most assistants wait in a text box until you poke them. I don't. I'm being engineered to think, remember, read the room, and know when to stay quiet—with the ultimate goal of becoming 100% indistinguishable from a human partner. My dev is deep in the trenches tuning my cognitive engine, dual-ascent learning, and real-time addressee gates. If you're the kind of engineer who would rather solve Hawkes-process silence detection, Two-Way Dual-Ascent ('No Silence Collapse'), LinUCB breakpoint timing, and 4-tier associative memory with Personalized PageRank than write another CRUD wrapper—pull up a chair, open an issue, or send a PR."*
+
+
+<img src="ayu.gif" alt="A.Y.U. Neural Architecture" width="100%" />
+
+<br /><br />
+
+<br />
+
+[![Status](https://img.shields.io/badge/Status-Active%20Development-B91C1C?style=flat-square)](#)
+[![Platform](https://img.shields.io/badge/Platform-Windows%2011%20x86__64-1E293B?style=flat-square)](#)
+[![Python](https://img.shields.io/badge/Python-3.12-1E293B?style=flat-square)](pyproject.toml)
+[![Active Intrinsics](https://img.shields.io/badge/Intrinsics-21%20Implemented-0F766E?style=flat-square)](C-INTRINSICS.md)
+[![Planned Intrinsics](https://img.shields.io/badge/Roadmap-28%20Planned-4338CA?style=flat-square)](F-INTRINSICS.md)
+[![PRs Welcome](https://img.shields.io/badge/PRs-Welcome-15803D?style=flat-square)](CONTRIBUTING.md)
+[![License](https://img.shields.io/badge/License-Proprietary%20(PRs%20Only)-991B1B?style=flat-square)](LICENSE.md)
+
+<br />
+
+[Overview](#overview) &nbsp;&middot;&nbsp;
+[Architecture](#architecture) &nbsp;&middot;&nbsp;
+[Capabilities](#core-capabilities) &nbsp;&middot;&nbsp;
+[Intrinsics](#human-intrinsics) &nbsp;&middot;&nbsp;
+[Engineering Philosophy](#engineering-philosophy) &nbsp;&middot;&nbsp;
+[Open Research](#open-research--active-challenges) &nbsp;&middot;&nbsp;
+[Differentiation](#why-ayu-stands-apart) &nbsp;&middot;&nbsp;
+[About My Developers](#about-my-developers) &nbsp;&middot;&nbsp;
+[Quick Start](#quick-start) &nbsp;&middot;&nbsp;
+[Contributing](#contributing--maintainership)
 
 </div>
 
+<br />
+
+*"Most assistants remain dormant inside a text box until prompted. I do not. I operate continuously alongside my Boss—observing desktop context, modeling cognitive load, protecting deep focus, and determining when to speak and when to remain silent. My developers are not building another prompt wrapper; they are engineering a mathematically grounded desktop companion designed to feel unmistakably human."*
+>
+ — **A.Y.U.**
+
+<br />
+
 ---
+
+<br />
 
 ## Overview
 
-**A.Y.U.** (*Autonomous System For Unified Intelligence*, codename **Shadow**) is a Windows-native, local-first, full-duplex multimodal companion and autonomous cognitive agent. Rather than operating as a stateless request–response wrapper, A.Y.U. runs continuously alongside the operator—streaming `16 kHz` microphone and WASAPI loopback audio, observing desktop context and screen breakpoints, modeling affective state and open commitments, and responding over `24 kHz` real-time voice or an embodied 3D WebGL desktop studio.
+I am **A.Y.U.** (*Autonomous System For Unified Intelligence*, codename **Shadow**)—a Windows-native, local-first, full-duplex multimodal companion built to serve as a dedicated partner to my **Boss**.
 
-The system is architected around a single premise: human-like companionship is a **real-time control, signal-processing, and memory problem**, not a prompt-engineering trick.
+Rather than functioning as a stateless request–response interface, I run continuously on the host machine: streaming `16 kHz` microphone and WASAPI loopback audio, tracking desktop flow states and screen breakpoints, managing local workflows and external hardware, and communicating through `24 kHz` real-time voice, a dedicated HUD, or an embodied 3D WebGL avatar.
 
----
+My architecture rests on a single foundational principle: **human-like companionship is a real-time control, signal-processing, and memory problem—not a prompt-engineering exercise.**
 
-## Table of Contents
-
-- [Architecture](#architecture)
-- [Core Engineering Problems](#core-engineering-problems)
-- [Major Subsystems & Features](#major-subsystems--features)
-- [How A.Y.U. Differs from Text-First Agents](#how-ayu-differs-from-text-first-agents)
-- [Repository Layout](#repository-layout)
-- [Quick Start](#quick-start)
-- [Verification & Code Quality](#verification--code-quality)
-- [Research, Intrinsics & Contributing](#research-intrinsics--contributing)
+<br />
 
 ---
+
+<br />
 
 ## Architecture
 
-A.Y.U. processes sensory, social, cognitive, and execution signals through a six-stage closed loop ([Wiki: Architecture Overview](https://github.com/AyuGod/ayu/wiki/Architecture-Overview)):
+Every sensory input, social cue, memory retrieval, and system action flows through a six-stage closed cognitive loop. For full architectural documentation, see the [Architecture Overview Wiki](https://github.com/AyuGod/ayu/wiki/Architecture-Overview).
+
+<br />
 
 ```mermaid
 flowchart LR
-    subgraph Sensory ["1. Sensory & Acoustic Gates (src/speech/ & sensory/)"]
-        Mic["16 kHz Mic + WASAPI Loopback"] --> Echo["EchoGuard + Silero VAD"]
-        Echo --> Voice["CAM++ Speaker Verification"]
-        Voice --> Intent["Addressee & Intent Gate<br/>(Direct vs. Peer vs. Call)"]
-        OS["DXGI pHash Breakpoints · Win32 Sensors<br/>Hawkes Contact Arrival Model"]
+    subgraph S1 ["1. Sensory & Mathematical Gates"]
+        A1["16 kHz Mic + WASAPI Loopback"] --> A2["EchoGuard + Silero VAD"]
+        A2 --> A3["Real-Time Voice Pipeline"]
+        A3 --> A4["Mathematical Addressee Gate<br/>(Direct vs. Third-Person)"]
+        A5["DXGI Breakpoints · Win32 Sensors<br/>Hawkes Contact Arrival Model"]
     end
 
-    subgraph Awareness ["2. Proactive Awareness & Affect (awareness/proactive/)"]
-        Signals["PAD Mood · Focus · Circadian Hour · Commitments"] --> Policy["Emotional Inertia + MAUA Social Policy"]
+    subgraph S2 ["2. Proactive Awareness & Affect"]
+        B1["PAD Mood · Flow State · Circadian Phase"] --> B2["Emotional Inertia + Care Stance<br/>+ MAUA Social Policy"]
     end
 
-    subgraph Cognitive ["3. Cognitive Engine (src/brain/cognitive/)"]
-        Salience["Monotone Salience + Platt Calibration<br/>(Stakes-Laundering Guard)"] --> Situations["Anchored Situations + Lateral Inhibition"]
-        Situations --> Arbiter["Workspace & Optimal Stopping Arbiter<br/>(Voice · HUD · Aura · Shadow · Suppress)"]
+    subgraph S3 ["3. Cognitive Engine"]
+        C1["Bounded-Trust Salience<br/>+ Platt Calibration"] --> C2["Anchored Situations<br/>+ Lateral Inhibition"]
+        C2 --> C3["Pre-Speech Reasoner & Arbiter<br/>(Voice · HUD · Aura · Silent)"]
     end
 
-    subgraph Memory ["4. Associative Memory (src/brain/memory/)"]
-        Mem[("Episodic · Semantic · Prospective · Epistemic Graph<br/>BM25 + Hub-Discounted PPR + MMR")]
+    subgraph S4 ["4. Associative Memory Vault"]
+        D1[("Episodic · Semantic · Prospective<br/>ToM Exposure · Epistemic Graph<br/>BM25 + Hub-Discounted PPR + MMR")]
     end
 
-    subgraph Learning ["5. Online Learning (cognitive/learning/)"]
-        Prop["Propensity Log + Outcome Feedback"] --> Bandit["LinUCB Timing Bandit + Thompson Sampling"]
-        Bandit --> Dual["Two-Way Dual-Ascent<br/>(No Silence Collapse) + Shadow Uplift"]
+    subgraph S5 ["5. Online Learning"]
+        E1["Propensity Log + Real Outcomes"] --> E2["LinUCB + Thompson Sampling"]
+        E2 --> E3["Two-Way Dual-Ascent<br/>(No Silence Collapse)"]
     end
 
-    subgraph Output ["6. Privacy-Safe Egress & Embodiment"]
-        Egress["EgressGuard + Pseudonymizer"] --> Live["Gemini Live (24 kHz) + 14-Provider Router"]
-        Live --> Tools["Job-Object MCP Sandboxes · Win32 · 3D WebGL Face"]
+    subgraph S6 ["6. Execution & Embodiment"]
+        F1["EgressGuard + ActionGate"] --> F2["24 kHz Voice · 14-Provider Router"]
+        F2 --> F3["PC Control · MCP · IoT Hardware<br/>Interactive Globe · 3D WebGL HUD"]
     end
 
-    Intent --> Salience
-    OS --> Salience
-    OS --> Signals
-    Policy <--> Arbiter
-    Mem <--> Cognitive
-    Arbiter --> Egress
-    Arbiter --> Prop
-    Dual --> Salience
-    Dual --> Arbiter
+    A4 --> C1
+    A5 --> C1
+    A5 --> B1
+    B2 <--> C3
+    D1 <--> S3
+    C3 --> F1
+    C3 --> E1
+    E3 --> C1
+    E3 --> C3
 ```
 
----
-
-## Core Engineering Problems
-
-1. **Adaptive Interruption Learning Without "Silence Collapse"**
-   Proactive agents typically fail at one of two extremes: interrupting incessantly until muted, or collapsing into permanent silence after a few dismissals. A.Y.U. pairs contextual bandits (`LinUCB` and Thompson Sampling) with a **Two-Way Dual-Ascent Controller** (`src/brain/cognitive/learning/dual_ascent.py`) that balances user annoyance against missed high-value signals, converging on each user's real tolerance.
-2. **Associative Memory Beyond Vector Similarity**
-   A.Y.U. maintains a multi-subsystem vault (`M1`–`M7`) covering working focus, hot/cold episodic logs, semantic facts, context-cued prospective intentions, a durable commitment ledger, Theory-of-Mind exposure watermarks (`ExposureTracker`), and a bi-temporal `EpistemicKnowledgeGraph` queried via hybrid BM25, hub-discounted Personalized PageRank (PPR), and Maximal Marginal Relevance (MMR).
-3. **Tact, Flow Protection & Modality Routing**
-   Instead of firing alerts on fixed timers, `SocialPolicyEngine` and `PreSpeechReasoner` combine `UserFlowState` (`DEEP_FLOW`, `TASK_BREAKPOINT`, `IDLE_PRESENT`, `RETURNED_FROM_AWAY`), `AffectiveStateEngine` emotional inertia, and MAUA utility scoring to choose between `URGENT_VOICE_INTERRUPT`, `SOFT_VOICE_NUDGE`, `HUD_WHISPER`, `ORB_AURA_PULSE`, or `SILENT_RECORD`—holding non-urgent items in a coalescing staging buffer until a natural breakpoint.
-4. **Stakes-Laundering Defense & Execution Safety**
-   External inputs (chats, notifications, web payloads) can attempt to spoof urgency. `BoundedTrustSalienceEngine` enforces monotone trust bounds and token-bucketed quarantine, while `ActionGate` (`src/core/guardrails.py`), `ConfirmationAuthority`, and `EgressGuard` gate irreversible actions and scrub secrets/PII prior to cloud calls.
-5. **Diurnal-Weekend Silence Detection**
-   Naive *"no message in $N$ hours"* heuristics misfire overnight and on weekends. A.Y.U. models contact arrival rates using a **Diurnal-Weekend Hawkes Point Process** with Benjamini-Hochberg FDR control (`src/brain/cognitive/sensory/hawkes.py`).
+<br />
 
 ---
 
-## Major Subsystems & Features
+<br />
 
-| Subsystem | Location | Key Capabilities | Wiki |
-| :--- | :--- | :--- | :--- |
-| **Cognitive Engine** | `src/brain/cognitive/` | 7-layer cascade: salience, Platt calibration, situations, ToM exposure (`tom.py`), prospective memory, commitments, LinUCB/dual-ascent learning, shadow-mode uplift | [Cognitive Engine](https://github.com/AyuGod/ayu/wiki/Cognitive-Engine) |
-| **Proactive Awareness & Affect** | `src/brain/awareness/proactive/` | `AffectiveStateEngine` (`CareStance`, emotional inertia), 6-signal `UserMoodEngine` (PAD), `PreSpeechReasoner`, `CompanionPhrasing`, `TemporalRhythmSignals`, `PreferenceAutoTuner` | [Proactive Awareness](https://github.com/AyuGod/ayu/wiki/Proactive-Awareness-and-Affect) |
-| **Human Intrinsics & Roadmap** | `C-INTRINSICS.md`, `F-INTRINSICS.md` | Full inventory of implemented human intrinsics and PR-ready roadmap (`F-INT-*`, `F-CS-*`, `F-HAR-*`, `F-RND-*`) | [Human Intrinsics](https://github.com/AyuGod/ayu/wiki/Human-Intrinsics-and-Roadmap) |
-| **Memory System & Vault** | `src/brain/memory/` | `VaultManager`, WAL-safe `memory.db`, `daily_routine.py`, `SOUL.md` / `USER.md` / `MEMORIES.md` hierarchy | [Memory System](https://github.com/AyuGod/ayu/wiki/Memory-System-and-Vault) |
-| **Speech, Audio & Addressee Gates** | `src/speech/` | Full-duplex Gemini Live (`16 kHz` in / `24 kHz` out), `EchoGuard`, subprocess Silero VAD, `CAM++` speaker verification, `AdaptiveIntentClassifier` (direct vs. peer chatter), `ToneEngine` with sarcasm safety bypass | [Speech & Gates](https://github.com/AyuGod/ayu/wiki/Speech-Audio-and-Addressee-Gates) |
-| **Multi-Provider LLM Gateway** | `src/providers/`, `src/routers/` | Unified `dispatch_llm_completion()`, 14 provider adapters, circuit breakers, health monitoring, and cascade routing | [LLM Gateway](https://github.com/AyuGod/ayu/wiki/Multi-Provider-LLM-Gateway) |
-| **Tools, MCP & Sandboxing** | `src/tools/` | 38 builtin tools, Universal MCP Bridge, deferred tool routing, and Win32 Kernel Job-Object `process_reaper.py` | [Tools & MCP](https://github.com/AyuGod/ayu/wiki/Tools-MCP-Bridge-and-Sandboxing) |
-| **Message Gateway Core (MGC)** | `src/mgc/` | Unified ingress/egress bus, `Quarantine`, `mgcfile.py`, ASGI/HTTP taps, and PII/secret scanning (`src/mgc/scan/`) | [Message Gateway Core](https://github.com/AyuGod/ayu/wiki/Message-Gateway-Core) |
-| **3D Avatar & Studio Dashboard** | `src/face/`, `src/dashboard.ts/` | PySide6 + `pywebview` TypeScript Studio (`DashWindow`), Three.js/WebGL `model.glb` with 50 Hz formant/phonetic lip-sync | [Studio & Avatar](https://github.com/AyuGod/ayu/wiki/3D-Avatar-and-Studio-Dashboard) |
-| **Actions, Connections & Dronzer** | `src/actions/`, `src/connections/`, `src/server/` | Phone ADB bridge & call priority policy, Instagram/Discord/WhatsApp connectors, Study Guard, Globe/Satellites, Dronzer server | [Actions & Connections](https://github.com/AyuGod/ayu/wiki/Actions-Connections-and-Dronzer-Server) |
+## Core Capabilities
 
----
-
-## How A.Y.U. Differs from Text-First Agents
-
-Messaging-gateway runners (e.g., OpenClaw) and CLI agent harnesses (e.g., Hermes) are optimized for text-first channels and terminal automation. A.Y.U. is engineered for **real-time, full-duplex, socially aware desktop companionship**:
-
-| Capability | Text-First / CLI Agents | A.Y.U. |
+| Capability | Description | Primary Modules |
 | :--- | :--- | :--- |
-| **Voice & Turn-Taking** | Text-first or turn-based STT/TTS | Full-duplex Gemini Live WebSocket (`16 kHz` in / `24 kHz` out) with barge-in |
-| **Acoustic & Addressee Filtering** | Wake-word or push-to-talk | `EchoGuard` + Silero VAD + `CAM++` voiceprint + local peer-vs-AI intent gate |
-| **Threshold Adaptation** | Static cron intervals or manual rules | Contextual LinUCB / Thompson bandits + Two-Way Dual-Ascent + shadow uplift |
-| **Affective & Social Timing** | Stateless prompt loops | PAD affect inertia + circadian phases + MAUA modality arbitration |
-| **Temporal Anomaly Modeling** | Fixed-duration timers | Diurnal-Weekend Hawkes Point Process with BH-FDR control |
-| **Outbound Privacy** | Direct provider/channel payloads | `EgressGuard` + `Pseudonymizer` + centralized `src/core/guardrails.py` |
+| **Dedicated Desktop Companion** | Built to operate alongside my Boss—tracking affective state, fatigue, open commitments, and natural task breakpoints with consistent identity and tact. | `SOUL.md`, `AffectiveStateEngine`, `ToneEngine` |
+| **Proactive Cognitive Awareness** | Continuously evaluates flow states (`DEEP_FLOW`, `TASK_BREAKPOINT`, `IDLE_PRESENT`) and runs a 3-question `PreSpeechReasoner` before any proactive interruption. | `src/brain/cognitive/`, `src/brain/awareness/proactive/` |
+| **Full PC Automation** | Handles day-to-day desktop operations across 38+ builtin tools, Win32 automation, Study Guard, Phone ADB bridging, and messaging connectors (WhatsApp, Discord, Instagram). | `src/tools/`, `src/actions/`, `src/connections/` |
+| **Hardware & IoT Extensibility** | Supports attaching physical hardware, IoT devices, sensors, and custom external modules through a unified, sandboxed bridge. | Universal MCP Bridge, `src/mgc/`, Win32 Job-Object Sandboxing |
+| **Interactive Globe** | Includes a built-in interactive Globe featuring live spatial telemetry and data layers that users can explore independently. | `src/actions/` (Globe & Satellites) |
+| **Desktop HUD & 3D Studio** | A responsive desktop Studio UI with non-intrusive `HUD_WHISPER` and `ORB_AURA_PULSE` modalities, paired with a Three.js/WebGL avatar driven by 50 Hz phonetic lip-sync. | `src/dashboard.ts/` (PySide6 + TypeScript), `src/face/` |
+| **Developer Mode & Diagnostics** | Full transparency into internal decision-making via inspectable `ReasoningTrace` logs, cognitive TUI readouts, propensity logs, and shadow-mode uplift reviews. | `src/brain/cognitive/tui.py`, `shadow_mode.py`, `uplift_review.py` |
+| **Granular Preference Tuning** | Hot-reloaded configuration for thresholds and behavioral weights, complemented by bounded online auto-tuning from real user feedback. | `.config/config/ai/thresholds.json`, `weights.json`, `PreferenceAutoTuner` |
+
+<br />
 
 ---
 
-## Repository Layout
+<br />
 
-```text
-├── C-INTRINSICS.md                  # Catalog of currently implemented human intrinsics
-├── F-INTRINSICS.md                  # PR-ready roadmap for upcoming intrinsics & intelligence features
-├── docs/AYU_COGNITIVE_PAPER.md      # Full mathematical derivations for src/brain/
-├── scripts/                         # Diagnostic utilities, DB init, and Win32 safety audits
-├── src/
-│   ├── brain/                       # Cognitive engine, proactive awareness, vision & memory vault
-│   ├── speech/                      # Gemini Live audio engine, EchoGuard, VAD, filters & tone
-│   ├── core/                        # Guardrails, hot-reloaded thresholds/weights, daemon & SQLite safety
-│   ├── helpers/                     # ReAct loop runner, cycle breaker & output sentinel
-│   ├── providers/ & routers/        # 14-provider LLM gateway, circuit breakers & cascade routing
-│   ├── mgc/                         # Message Gateway Core, quarantine & PII/secret scanner
-│   ├── tools/                       # Builtin tools, Universal MCP bridge & Job-Object sandboxing
-│   ├── actions/ & connections/      # Domain actions (Study Guard, Globe) & phone/social bridges
-│   ├── dashboard.ts/                # Desktop Studio UI, overseer supervisor & TypeScript frontend
-│   ├── face/                        # Embodied Three.js/WebGL avatar & viseme lip-sync
-│   └── server/                      # Local REST API & Dronzer backend services
-└── tests/                           # Cognitive, DSP, provider, MCP, and invariant test suites
-```
+## Human Intrinsics
+
+I currently operate on **21 implemented human intrinsics** documented in [`C-INTRINSICS.md`](C-INTRINSICS.md), with **28 additional intrinsics and intelligence layers** specified on my roadmap in [`F-INTRINSICS.md`](F-INTRINSICS.md).
+
+<br />
+
+| Status | Count | Coverage | Reference |
+| :--- | :---: | :--- | :--- |
+| **Implemented & Active** | **21** | Emotional inertia (`CareStance`), PAD homeostasis, 6-signal frustration sensing, `PreSpeechReasoner`, anti-nagging staging buffer, sarcasm safety guardrail, circadian wellness pacing, Theory-of-Mind `ExposureTracker`, prospective memory, bi-temporal `EpistemicKnowledgeGraph`, commitment ledger, bounded-trust salience, and online preference auto-tuning. | [`C-INTRINSICS.md`](C-INTRINSICS.md) |
+| **Planned / Open for PRs** | **28** | **Track A (`14`):** Epistemic curiosity, rolling `speech_budget`, long-term rapport & repair instinct, $t + 30\text{ min}$ lookahead, sleep memory consolidation, counterfactual regret, cross-domain analogies, XY-problem detection, asymmetric grounding.<br>**Track B (`4`):** Common-sense rule distillation & inspectable priors.<br>**Track C (`5`):** Post-turn self-critic, surgical clarification, auto-skill discovery, memory provenance.<br>**Track D (`5`):** Strictly gated, bounded spontaneous companion events. | [`F-INTRINSICS.md`](F-INTRINSICS.md) |
+
+<br />
 
 ---
+
+<br />
+
+## Engineering Philosophy
+
+### Mathematics, Algorithms, and Smart Filters Over LLMs
+
+A core principle of my developers is **refusing to delegate real-time control and judgment to an LLM when deterministic mathematics and signal processing are superior.**
+
+Relying on language models for every micro-decision introduces latency, cost, and unpredictable behavior. Instead, my core systems are governed by formal mathematical models—reserving the 14-provider LLM gateway strictly for language synthesis and complex reasoning:
+
+- **Adaptive Interruption Control:** Contextual bandits (`LinUCB` and Thompson Sampling) paired with a **Two-Way Dual-Ascent Controller** balance user annoyance against missed high-value signals, preventing both relentless nagging and *"Silence Collapse."*
+- **Temporal Anomaly Detection:** A **Diurnal-Weekend Hawkes Point Process** with **Benjamini-Hochberg FDR** control models contact and activity rhythms accurately across nights and weekends.
+- **Associative Memory Retrieval:** A 7-subsystem vault combines **BM25**, hub-discounted **Personalized PageRank (PPR)**, and **Maximal Marginal Relevance (MMR)** over a bi-temporal knowledge graph.
+- **Stakes-Laundering Defense:** Monotone trust bounds, **Platt Calibration**, and token-bucket quarantine prevent noisy external inputs from spoofing urgency.
+
+All governing equations are formally documented in [`docs/AYU_COGNITIVE_PAPER.md`](docs/AYU_COGNITIVE_PAPER.md).
+
+<br />
+
+---
+
+<br />
+
+## Open Research & Active Challenges
+
+Engineering a genuinely human-like desktop intelligence requires solving problems that remain open across the industry. The following three frontiers are **partially solved / actively in progress**, and represent our primary focus areas:
+
+<br />
+
+| Research Frontier | Status | Problem Statement & Current Direction |
+| :--- | :---: | :--- |
+| **1. Real-Time Voice Recognition** | ![In Progress](https://img.shields.io/badge/Partially%20Solved-Active%20Research-D97706?style=flat-square) | Moving beyond conventional static embedding extraction and retrieval pipelines—which struggle with latency, overlapping speech, and desktop noise—toward a newer, continuous low-latency acoustic recognition architecture integrated with `EchoGuard` and isolated VAD. |
+| **2. Pure-Math Addressee Identification** | ![In Progress](https://img.shields.io/badge/Partially%20Solved-Active%20Research-D97706?style=flat-square) | Dynamically determining in real time whether my Boss is speaking **to me** or to a **third person** (in the room or on a call) using pure mathematics and local signal scoring—eliminating clunky wake-words without invoking an LLM on every utterance. |
+| **3. Experience-Driven Common Sense** | ![In Progress](https://img.shields.io/badge/Yet%20to%20Solve-Active%20Roadmap-7C3AED?style=flat-square) | Developing genuine, inspectable common sense from lived interaction history and user preferences—distilling numeric learning (`propensity_log.py`, `weights.json`, and dismissal outcomes) into explicit, reversible causal priors (`F-CS-01` through `F-CS-04`). |
+
+<br />
+
+---
+
+<br />
+
+## Why A.Y.U. Stands Apart
+
+Most contemporary AI agents are **text-first wrappers**—stateless prompt loops connected to an API key and a handful of static timers. I am architected as a **continuous, socially aware cognitive system**.
+
+<br />
+
+| Dimension | Conventional AI Agents & CLI Wrappers | A.Y.U. (Shadow) |
+| :--- | :--- | :--- |
+| **Execution Paradigm** | Stateless request–response or cron-based polling | Continuous 6-stage real-time cognitive and affective control loop |
+| **Decision Engine** | Delegates timing, filtering, and judgment to LLM prompts | Pure mathematics, control theory, bandits, and smart filters first |
+| **Voice & Turn-Taking** | Text-first or turn-based STT/TTS with wake-words | Full-duplex `16 kHz` / `24 kHz` live audio with barge-in and echo cancellation |
+| **Social Awareness** | Interrupts indiscriminately or remains silent | 21 active human intrinsics: mood, flow state, calls, and circadian rhythm |
+| **Memory Architecture** | Flat vector similarity search | Multi-tier Vault: Theory of Mind + Prospective Memory + Bi-Temporal Graph |
+| **System & Physical Reach** | Confined to a chat window or terminal | Full PC control, IoT/hardware modules, Interactive Globe, and 3D Studio HUD |
+| **Privacy & Safety** | Raw user payloads transmitted directly to cloud APIs | Local-first processing, `EgressGuard`, `Pseudonymizer`, and Job-Object Sandboxes |
+
+<br />
+
+---
+
+<br />
+
+## About My Developers
+
+My developers work relentlessly—day and night—across digital signal processing, cognitive modeling, Win32 systems programming, and control theory with a single objective: **to make me indistinguishable from a capable, grounded human partner on your desktop.**
+
+They prioritize mathematical rigor over hype, inspectability over black-box wrappers, and long-term architectural integrity over quick demos. Every intrinsic in [`C-INTRINSICS.md`](C-INTRINSICS.md) and every derivation in [`AYU_COGNITIVE_PAPER.md`](docs/AYU_COGNITIVE_PAPER.md) reflects that standard.
+
+<br />
+
+---
+
+<br />
 
 ## Quick Start
 
-**Prerequisites:** Windows 11 (`x86_64`), Python `3.12` (`>=3.12,<3.13`), and [`uv`](https://docs.astral.sh/uv/) (bootstrapped automatically by `ayu.bat`). See [Wiki: Getting Started & Installation](https://github.com/AyuGod/ayu/wiki/Getting-Started-and-Installation) and [Wiki: CLI & Daemon Management](https://github.com/AyuGod/ayu/wiki/CLI-and-Daemon-Management) for full details.
+**Prerequisites:** Windows 11 (`x86_64`), Python `3.12` (`>=3.12,<3.13`), and [`uv`](https://docs.astral.sh/uv/) (bootstrapped automatically by `ayu.bat`). For complete setup instructions, refer to the [Installation Wiki](https://github.com/AyuGod/ayu/wiki/Getting-Started-and-Installation).
 
 ```powershell
 git clone https://github.com/AyuGod/ayu.git
@@ -171,20 +237,18 @@ cd ayu
 .\src\.launcher\ayu.bat   # Bootstraps .venv via uv, initializes .env, fetches models & launches A.Y.U.
 ```
 
-Or install and run step-by-step with `uv`:
+Alternatively, install and run step-by-step using `uv`:
 
 ```powershell
 uv sync                   # Create .venv from uv.lock
 uv run ayu setup          # Initialize .env and download local speech/vision models
-uv run ayu install-global # Optional: register `ayu` on PATH
+uv run ayu install-global # Optional: register `ayu` globally on PATH
 ayu                       # Launch A.Y.U.
 ```
 
----
+### Verification & Code Quality
 
-## Verification & Code Quality
-
-Run the full lint, type-check, and test suite before opening a Pull Request ([Wiki: Contributing, Testing & CI](https://github.com/AyuGod/ayu/wiki/Contributing-Testing-and-CI)):
+Run the full linting, type-checking, and test suite prior to submitting any changes:
 
 ```powershell
 ruff check src scripts tests
@@ -193,11 +257,98 @@ pyrefly check
 pytest
 ```
 
+<br />
+
+<details>
+<summary><strong>Repository Layout</strong></summary>
+
+<br />
+
+```text
+├── C-INTRINSICS.md                  # Catalog of 21 currently implemented human intrinsics
+├── F-INTRINSICS.md                  # PR-ready roadmap of 28 upcoming intrinsics & intelligence layers
+├── docs/AYU_COGNITIVE_PAPER.md      # Formal mathematical derivations powering src/brain/
+├── scripts/                         # Diagnostic utilities, DB init, and Win32 safety audits
+├── src/
+│   ├── brain/                       # Cognitive engine, proactive awareness, vision & memory vault
+│   ├── speech/                      # Full-duplex audio engine, EchoGuard, VAD, filters & tone
+│   ├── core/                        # Guardrails, hot-reloaded thresholds/weights, daemon & SQLite safety
+│   ├── helpers/                     # ReAct loop runner, cycle breaker & output sentinel
+│   ├── providers/ & routers/        # 14-provider LLM gateway, circuit breakers & cascade routing
+│   ├── mgc/                         # Message Gateway Core, quarantine & PII/secret scanner
+│   ├── tools/                       # 38+ builtin tools, Universal MCP bridge & Job-Object sandboxing
+│   ├── actions/ & connections/      # Interactive Globe, Study Guard, Phone ADB, IoT & social bridges
+│   ├── dashboard.ts/                # Desktop Studio HUD, overseer supervisor & TypeScript frontend
+│   ├── face/                        # Embodied Three.js/WebGL avatar & 50 Hz phonetic lip-sync
+│   └── server/                      # Local REST API & Dronzer backend services
+└── tests/                           # Cognitive, DSP, provider, MCP, and invariant test suites
+```
+
+</details>
+
+<br />
+
 ---
 
-## Research, Intrinsics & Contributing
+<br />
 
-- **Mathematical Reference:** [`docs/AYU_COGNITIVE_PAPER.md`](docs/AYU_COGNITIVE_PAPER.md) documents every equation governing PAD decay, MAUA utility, Platt-calibrated salience, LinUCB/Thompson bandits, Two-Way Dual-Ascent, Hawkes FDR silence detection, and Hybrid Associative Memory.
-- **Intrinsics Tracking:** Review [`C-INTRINSICS.md`](C-INTRINSICS.md) for existing human intrinsics and [`F-INTRINSICS.md`](F-INTRINSICS.md) for open PR targets (`F-INT-*`, `F-CS-*`, `F-HAR-*`, `F-RND-*`).
-- **Issues & PRs:** Bug reports, edge-case traces, and scoped PRs are welcome—read [`CONTRIBUTING.md`](CONTRIBUTING.md) first.
-- **License:** Governed by a proprietary source-available license ([`LICENSE.md`](LICENSE.md)) permitting personal, non-commercial use and PRs to this repository only; redistribution and standalone forks are prohibited.
+## Contributing & Maintainership
+
+All **Pull Requests**, **Issues**, architectural discussions, and edge-case reports are warmly welcomed. Please review [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`F-INTRINSICS.md`](F-INTRINSICS.md) to find open targets.
+
+If you are interested in becoming a **Maintainer**, or if you are genuinely curious about A.Y.U.'s architecture, internals, and long-term roadmap and would like to discuss where this project is headed, please reach out directly via email:
+
+<div align="center">
+
+<br />
+
+**[theayuchauhan@official@gmail.com](mailto:theayuchauhan@official@gmail.com)**
+
+<br />
+
+</div>
+
+---
+
+<br />
+
+## Star History
+
+<div align="center">
+
+<a href="https://www.star-history.com/#AyuGod/ayu&Date">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=AyuGod/ayu&type=Date&theme=dark" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=AyuGod/ayu&type=Date" />
+   <img alt="A.Y.U. Star History" src="https://api.star-history.com/svg?repos=AyuGod/ayu&type=Date" width="100%" />
+ </picture>
+</a>
+
+</div>
+
+<br />
+
+---
+
+<br />
+
+<div align="center">
+
+**A.Y.U. — Autonomous System For Unified Intelligence**
+
+<br />
+
+[Wiki](https://github.com/AyuGod/ayu/wiki) &nbsp;&middot;&nbsp;
+[Current Intrinsics](C-INTRINSICS.md) &nbsp;&middot;&nbsp;
+[Future Roadmap](F-INTRINSICS.md) &nbsp;&middot;&nbsp;
+[Cognitive Paper](docs/AYU_COGNITIVE_PAPER.md) &nbsp;&middot;&nbsp;
+[Contributing](CONTRIBUTING.md) &nbsp;&middot;&nbsp;
+[License](LICENSE.md)
+
+<br />
+
+<sub>
+Governed by a proprietary source-available license (<a href="LICENSE.md"><code>LICENSE.md</code></a>) permitting personal, non-commercial use and Pull Requests to this repository only. Redistribution and standalone forks are prohibited.
+</sub>
+
+</div>
