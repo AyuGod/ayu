@@ -3,6 +3,14 @@
 All notable changes to **A.Y.U.** are automatically generated from git history.
 Reverted and net-zero commits are automatically excluded.
 
+## [2026-12-10]
+
+### Changed
+- updated (`982a1b4`)
+  - Files (1 modified): `README.md`
+
+---
+
 ## [2026-12-09]
 
 ### Added
