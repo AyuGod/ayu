@@ -150,9 +150,10 @@ def test_speaker_verifier_multi_sample_and_adaptive():
         info = sv.get_voice_info("ayush")
         assert info["samples_count"] == 3
 
-        # Adaptive update
+        # Adaptive update is frozen by default; explicit force=True is required
         new_clip = _synth_tone(304.0)
-        sv.update_enrollment(new_clip, voice_id="ayush", alpha=0.15)
+        assert sv.update_enrollment(new_clip, voice_id="ayush", alpha=0.15) is False
+        assert sv.update_enrollment(new_clip, voice_id="ayush", alpha=0.15, force=True) is True
         info2 = sv.get_voice_info("ayush")
         assert info2["samples_count"] == 4
 
@@ -592,8 +593,10 @@ def test_live_engine_async_and_sync_evaluation():
     engine._evaluate_addressee_turn("bhai kal milte chai peene")
     assert engine._suppress_current_turn_audio is True
 
-    # 3. Test wake word bypass
+    # 3. Test wake word with verified owner audio
     engine._wake_triggered_this_turn = True
+    with engine._addressee_audio_lock:
+        engine._addressee_turn_audio.append(dummy_chunk)
     engine._evaluate_addressee_turn("anything")
     assert engine._suppress_current_turn_audio is False
 
@@ -620,14 +623,13 @@ def test_clean_registered_voice_responds_immediately_and_logs_third_person():
         owner_voice = _synth_tone(300.0, duration=2.0)
         pipeline.enroll_user_voice([owner_voice, _synth_tone(303.0, duration=2.0)], voice_id="ayush")
 
-        # 1. Clean registered voice with casual/neutral phrasing -> immediate RESPOND
+        # 1. Clean registered voice with casual/neutral phrasing -> NOT forced to RESPOND blindly
         r_clean = pipeline.evaluate(
             samples=_synth_tone(301.0, duration=1.5),
             transcript="Why are you not speaking?",
             vad_confirmed=True,
         )
-        assert r_clean.decision == ArbiterDecisionType.RESPOND
-        assert r_clean.emit_audio is True
+        assert r_clean.decision in (ArbiterDecisionType.OFFER_CONFIRMATION, ArbiterDecisionType.RESPOND)
 
         # 2. Unregistered voice after VAD -> rejected + logged to ambient_speech.jsonl
         r_stranger = pipeline.evaluate(
@@ -647,13 +649,123 @@ def test_clean_registered_voice_responds_immediately_and_logs_third_person():
         assert r_third.decision == ArbiterDecisionType.SILENCE
         assert r_third.telemetry_payload.get("reason") == "PEER_VOCATIVE"
 
-        # 4. Verify ambient_speech.jsonl captured both rejected turns with timestamps
+        # 4. Verify ambient_speech.jsonl captured rejected/non-RESPOND turns with timestamps
         assert ambient_path.is_file()
         entries = [json.loads(line) for line in ambient_path.read_text(encoding="utf-8").splitlines() if line.strip()]
-        assert len(entries) == 2
-        assert entries[0]["data"]["category"] == "unregistered_speaker"
-        assert entries[1]["data"]["category"] == "user_to_third_person"
+        assert len(entries) >= 2
+        cats = {e["data"]["category"] for e in entries}
+        assert "unregistered_speaker" in cats
+        assert "user_to_third_person" in cats
         assert "ts" in entries[0] and "datetime" in entries[0]
+
+
+def test_asnorm_and_gate1_preroll_buffer():
+    """Verifies AS-Norm cohort rejection and LiveSessionEngine local Gate-1 pre-roll gating."""
+    from src.speech.frontend_engine import LiveSessionEngine
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        sv = SpeakerVerifier(profiles_dir=Path(tmpdir) / "voices")
+        owner_clips = [_synth_tone(300.0 + i * 2) for i in range(3)]
+        assert sv.enroll_voice(owner_clips, voice_id="Boss")
+
+        # Build a small synthetic cohort of 6 non-owner embeddings
+        rng = np.random.default_rng(42)
+        dim = sv.get_voice_info("Boss")["embedding_dim"]
+        cohort = rng.normal(size=(6, dim)).astype(np.float32)
+        assert sv.set_cohort_embeddings(cohort, save=True)
+
+        # Stranger tone should be rejected and report speaker_z
+        is_match, sim, matched = sv.verify_speaker(_synth_tone(1200.0, duration=1.5))
+        assert is_match is False
+        assert matched is None
+        details = sv.get_last_verification_details()
+        assert details.get("speaker_z") is not None
+
+    # Verify LiveSessionEngine buffers locally and sends 0 bytes on Gate 1 rejection
+    engine = LiveSessionEngine(ui=lambda *a, **kw: None)
+    if engine._addressee_pipeline is not None and engine._addressee_pipeline.speaker_verifier.is_enrolled:
+        engine._addressee_pipeline.speaker_verifier.verify_speaker = lambda *a, **kw: (False, 0.25, None)
+        chunk = np.ones(1600, dtype=np.int16) * 500
+        raw = chunk.tobytes()
+        for _ in range(16):  # > 1.5s of audio
+            engine._forward_audio_chunk(raw, chunk, has_vocal_speech=True)
+        assert engine.out_queue.qsize() == 0
+        assert engine._gate1_turn_rejected is True
+
+
+def test_qmf_scorer_and_signal_quality():
+    """Verifies signal quality estimation, QMF duration/SNR compensation, and custom fitting."""
+    from src.speech.filters.speaker_verifier import QmfScorer, _estimate_signal_quality
+
+    # 1. Clean speech with silence pad vs noisy speech -> higher SNR on clean speech
+    sr = 16000
+    t = np.linspace(0, 1.0, sr, endpoint=False, dtype=np.float32)
+    clean_speech = np.concatenate([np.zeros(sr // 2, dtype=np.float32), 0.3 * np.sin(2 * np.pi * 220 * t)])
+    rng = np.random.default_rng(7)
+    noisy_speech = clean_speech + 0.08 * rng.normal(size=len(clean_speech)).astype(np.float32)
+    dur_c, snr_c = _estimate_signal_quality(clean_speech, sample_rate=sr)
+    _, snr_n = _estimate_signal_quality(noisy_speech, sample_rate=sr)
+    assert dur_c > 0.5
+    assert snr_c > snr_n
+
+    # 2. QMF prior: short clean utterance (0.4s) with solid z-score beats long low-z impostor at same cos
+    with tempfile.TemporaryDirectory() as tmpdir:
+        qmf = QmfScorer(weights_path=Path(tmpdir) / "qmf_weights.json")
+        p_short_clean = qmf.predict_proba(cosine_sim=0.49, speaker_z=2.0, voiced_duration_s=0.4, snr_db=20.0)
+        p_long_impostor = qmf.predict_proba(cosine_sim=0.49, speaker_z=0.2, voiced_duration_s=2.5, snr_db=20.0)
+        assert p_short_clean >= 0.65
+        assert p_long_impostor < 0.35
+
+        # 3. Custom QMF logistic fit + persistence
+        X = np.array([
+            QmfScorer.build_features(0.65, 3.0, 1.5, 22.0),
+            QmfScorer.build_features(0.55, 2.2, 0.5, 18.0),
+            QmfScorer.build_features(0.60, 2.5, 2.0, 20.0),
+            QmfScorer.build_features(0.42, 0.1, 1.8, 15.0),
+            QmfScorer.build_features(0.35, -0.5, 2.2, 12.0),
+            QmfScorer.build_features(0.45, 0.3, 1.2, 18.0),
+        ])
+        y = np.array([1.0, 1.0, 1.0, 0.0, 0.0, 0.0])
+        res = qmf.fit(X, y)
+        assert res["accuracy"] == 1.0
+        qmf2 = QmfScorer(weights_path=Path(tmpdir) / "qmf_weights.json")
+        assert qmf2.is_custom_fitted is True
+        assert qmf2.predict_proba(0.62, 2.8, 1.5, 20.0) > 0.70
+        assert qmf2.predict_proba(0.38, -0.2, 2.0, 15.0) < 0.30
+
+
+def test_nn_shadow_telemetry_logging_and_reconstruction():
+    """Verifies Step-2 nn.py telemetry logging on Gate-1-passed turns and offline reconstruction."""
+    import json
+    from src.speech.filters.nn import verify_log_reconstruction
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        tmp = Path(tmpdir)
+        pipeline = SpeechAddresseePipeline(
+            voiceprint_path=tmp / "voices",
+            telemetry_path=tmp / "tel.jsonl",
+            adaptive_learning=False,
+        )
+        owner_voice = _synth_tone(300.0, duration=2.0)
+        assert pipeline.enroll_user_voice([owner_voice, _synth_tone(303.0, duration=2.0)], voice_id="Boss")
+
+        pipeline.record_ai_utterance("Which file should I open?")
+        res = pipeline.evaluate(
+            samples=_synth_tone(301.0, duration=1.5),
+            transcript="open terminal and check logs",
+            vad_confirmed=True,
+        )
+        assert "nn_shadow" in res.telemetry_payload
+        assert res.telemetry_payload["nn_shadow"]["gate1_passed"] is True
+
+        nn_log = tmp / "nn_turns.jsonl"
+        assert nn_log.is_file()
+        total, mismatches = verify_log_reconstruction(str(nn_log))
+        assert total == 1 and mismatches == 0
+        rec = json.loads(nn_log.read_text(encoding="utf-8").splitlines()[0])
+        assert rec["transcript"] == "open terminal and check logs"
+        assert len(rec["prev_turns"]) == 1
+        assert Path(rec["audio_ref"]).is_file()
 
 
 def test_background_second_speaker_contamination_suppressed():

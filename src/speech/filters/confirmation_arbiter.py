@@ -175,32 +175,19 @@ class ConfirmationArbiter:
                 },
             )
 
-        # Composite Confidence Formula (Normalized weights summing exactly to 1.00)
+        # Composite Confidence Formula (Gate 1 only confirms WHO; Gate 2 decides TO WHOM)
         if is_enrolled:
             # Dynamically normalize verified biometrics relative to the voice's dynamic threshold
             bio_span = max(0.05, 1.0 - th_ref)
-            bio_norm = min(1.0, max(0.60, 0.60 + (speaker_similarity - th_ref) / bio_span * 0.40))
-            # Option A (Smart Filter for Clean Registered Voice):
-            # Clean single registered voice with no background voices and no third-person cues
-            # responds immediately without falling into OFFER_CONFIRMATION/SILENCE traps.
-            if clean_registered_voice and peer_penalty < 0.20 and not third_person_directed and soft_adjustment >= -0.05:
-                raw_composite = max(
-                    self.high_threshold,
-                    0.78,
-                    (bio_norm * 0.65) + (intent_score * 0.25) + (max(0.0, soft_adjustment) * 0.10),
-                )
-            elif peer_penalty >= 0.20 and not strong_ai_override:
-                raw_composite = (intent_score * 0.55) + (bio_norm * 0.30) + (soft_adjustment * 0.15)
+            bio_norm = min(1.0, max(0.40, 0.40 + (speaker_similarity - th_ref) / bio_span * 0.60))
+            if peer_penalty >= 0.20 and not strong_ai_override:
+                raw_composite = (intent_score * 0.70) + (bio_norm * 0.15) + (soft_adjustment * 0.30)
             elif is_name_detected and soft_adjustment >= 0.0:
-                raw_composite = max(0.76, (bio_norm * 0.50) + (intent_score * 0.30) + (soft_adjustment * 0.20))
-            elif is_lease_active and not bg_voice_detected and not interlocutor_active and intent_score >= 0.40:
-                raw_composite = max(0.76, (bio_norm * 0.50) + (intent_score * 0.35) + (soft_adjustment * 0.15))
-            elif intent_score < 0.20:
-                raw_composite = (intent_score * 0.55) + (bio_norm * 0.30) + (soft_adjustment * 0.15)
-            elif intent_score < 0.55:
-                raw_composite = (bio_norm * 0.50) + (intent_score * 0.40) + (soft_adjustment * 0.10)
+                raw_composite = max(0.76, (intent_score * 0.55) + (bio_norm * 0.20) + (soft_adjustment * 0.50))
+            elif intent_score < 0.25:
+                raw_composite = (intent_score * 0.70) + (bio_norm * 0.20) + (soft_adjustment * 0.30)
             else:
-                raw_composite = max(0.76, (bio_norm * 0.55) + (intent_score * 0.35) + (soft_adjustment * 0.10))
+                raw_composite = (intent_score * 0.70) + (bio_norm * 0.20) + (soft_adjustment * 0.50)
         else:
             # Open/Unenrolled mode: Intent 85%, Soft cues 15% (no arbitrary 0.15 bonus)
             raw_composite = (intent_score * 0.85) + (soft_adjustment * 0.15)

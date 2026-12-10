@@ -58,6 +58,7 @@ if __name__ == "__main__":
 from PySide6.QtCore import QThread, QTimer, Signal
 from PySide6.QtWidgets import (
     QApplication,
+    QFileDialog,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -545,6 +546,12 @@ class VoiceEnrollmentWindow(QWidget):
         self.test_record_btn.clicked.connect(self._on_start_test_record)
         layout.addWidget(self.test_record_btn)
 
+        self._last_test_audio: np.ndarray | None = None
+        self.add_cohort_btn = QPushButton("Add Last Test Clip to AS-Norm Cohort (Non-Owner)")
+        self.add_cohort_btn.setEnabled(False)
+        self.add_cohort_btn.clicked.connect(self._on_add_last_to_cohort)
+        layout.addWidget(self.add_cohort_btn)
+
         layout.addStretch()
 
     # ── Tab 3: Metrics & Telemetry ───────────────────────────────────────────
@@ -566,10 +573,13 @@ class VoiceEnrollmentWindow(QWidget):
         btn_row = QHBoxLayout()
         self.refresh_metrics_btn = QPushButton("Refresh Metrics")
         self.refresh_metrics_btn.clicked.connect(self._refresh_metrics)
+        self.import_cohort_btn = QPushButton("Import AS-Norm Cohort Folder...")
+        self.import_cohort_btn.clicked.connect(self._on_import_cohort_folder)
         self.auto_calibrate_btn = QPushButton("Run Full Auto-Calibration")
         self.auto_calibrate_btn.setObjectName("primaryBtn")
         self.auto_calibrate_btn.clicked.connect(self._on_run_auto_calibration)
         btn_row.addWidget(self.refresh_metrics_btn)
+        btn_row.addWidget(self.import_cohort_btn)
         btn_row.addWidget(self.auto_calibrate_btn)
         layout.addLayout(btn_row)
 
@@ -763,6 +773,8 @@ class VoiceEnrollmentWindow(QWidget):
     def _on_test_recorded(self, audio: np.ndarray, rms: float):
         self.test_vu_bar.setValue(0)
         self.test_record_btn.setEnabled(True)
+        self._last_test_audio = audio
+        self.add_cohort_btn.setEnabled(True)
 
         is_match, similarity, matched_id = self.verifier.verify_speaker(audio)
         details = (
@@ -772,17 +784,64 @@ class VoiceEnrollmentWindow(QWidget):
         )
         target_vid = matched_id or details.get("best_candidate_voice_id")
         voice_th = self.verifier.get_voice_threshold(target_vid)
+        p_owner = details.get("p_owner")
+        speaker_z = details.get("speaker_z")
+        snr_db = details.get("snr_db")
+        dur_s = details.get("voiced_duration_s")
+        z_str = f"{speaker_z:.2f}" if speaker_z is not None else "n/a (no cohort)"
+        p_str = f"{p_owner:.3f}" if p_owner is not None else "n/a"
+        qmf_line = f"QMF p_owner: {p_str} | AS-Norm z: {z_str} | SNR: {snr_db} dB | Voiced: {dur_s}s"
 
         if is_match:
             self.test_result_title.setText(f"✅ MATCH: '{matched_id}'")
             self.test_result_title.setStyleSheet("font-size: 16px; font-weight: 800; color: #3fb950;")
-            self.test_result_sub.setText(f"Similarity: {similarity:.3f} >= Dynamic Threshold: {voice_th:.2f} (Authorized)")
+            self.test_result_sub.setText(
+                f"Similarity: {similarity:.3f} >= Threshold: {voice_th:.2f} (Authorized)\n{qmf_line}"
+            )
             self.test_result_card.setStyleSheet("background-color: #0f2d19; border: 1px solid #2ea043; border-radius: 6px; padding: 12px;")
         else:
             self.test_result_title.setText("❌ NO MATCH: Unknown Speaker")
             self.test_result_title.setStyleSheet("font-size: 16px; font-weight: 800; color: #f85149;")
-            self.test_result_sub.setText(f"Best Similarity: {similarity:.3f} < Dynamic Threshold: {voice_th:.2f} (Rejected)")
+            self.test_result_sub.setText(
+                f"Best Similarity: {similarity:.3f} (Threshold: {voice_th:.2f}, Rejected)\n{qmf_line}"
+            )
             self.test_result_card.setStyleSheet("background-color: #2b1113; border: 1px solid #da3633; border-radius: 6px; padding: 12px;")
+
+    def _on_add_last_to_cohort(self):
+        if self._last_test_audio is None:
+            return
+        ok = self.verifier.add_cohort_sample(self._last_test_audio)
+        if ok:
+            total = len(self.verifier._cohort_embeddings) if self.verifier._cohort_embeddings is not None else 0
+            self.add_cohort_btn.setEnabled(False)
+            self._refresh_metrics()
+            QMessageBox.information(
+                self,
+                "AS-Norm Cohort Updated",
+                f"Added non-owner sample to AS-Norm cohort.\nTotal cohort speakers: {total}",
+            )
+        else:
+            QMessageBox.warning(self, "Cohort Skipped", "Clip was too short or silent to add to cohort.")
+
+    def _on_import_cohort_folder(self):
+        folder = QFileDialog.getExistingDirectory(self, "Select Folder with Non-Owner WAV/NPY Clips")
+        if not folder:
+            return
+        from pathlib import Path
+        from .enroll_cli import _load_audio_clips_from_dir
+
+        clips = _load_audio_clips_from_dir(Path(folder))
+        if not clips:
+            QMessageBox.warning(self, "No Clips Found", f"No valid .wav or .npy clips found in:\n{folder}")
+            return
+        added = sum(1 for c in clips if self.verifier.add_cohort_sample(c))
+        total = len(self.verifier._cohort_embeddings) if self.verifier._cohort_embeddings is not None else 0
+        self._refresh_metrics()
+        QMessageBox.information(
+            self,
+            "AS-Norm Cohort Imported",
+            f"Imported {added} clip(s).\nTotal AS-Norm cohort size: {total}",
+        )
 
     def _on_test_error(self, err: str):
         self.test_record_btn.setEnabled(True)
@@ -793,7 +852,17 @@ class VoiceEnrollmentWindow(QWidget):
 
     def _refresh_metrics(self):
         metrics = self.pipeline.get_metrics()
-        lines = ["=== Addressee Telemetry & Empirical Calibration ==="]
+        cohort_sz = len(self.verifier._cohort_embeddings) if self.verifier._cohort_embeddings is not None else 0
+        qmf = getattr(self.verifier, "qmf_scorer", None)
+        qmf_mode = "Custom Fitted" if (qmf and qmf.is_custom_fitted) else "Default Prior"
+        lines = [
+            "=== Gate 1: AS-Norm & QMF Biometrics ===",
+            f"{'asnorm_cohort_size':<25}: {cohort_sz} ({'ACTIVE' if cohort_sz >= 5 else 'NEED >=5 CLIPS'})",
+            f"{'qmf_scorer_mode':<25}: {qmf_mode}",
+            f"{'qmf_threshold':<25}: {getattr(self.verifier, 'qmf_threshold', 0.65)}",
+            "",
+            "=== Addressee Telemetry & Empirical Calibration ===",
+        ]
         for k, v in metrics.items():
             lines.append(f"{k:<25}: {v}")
         self.metrics_text.setPlainText("\n".join(lines))

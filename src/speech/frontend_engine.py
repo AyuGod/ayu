@@ -1181,6 +1181,10 @@ class LiveSessionEngine:
         self._addressee_pipeline: Any = None
         self._addressee_turn_audio: deque[np.ndarray] = deque(maxlen=150)
         self._addressee_audio_lock: threading.Lock = threading.Lock()
+        self._gate1_preroll_buffer: deque[tuple[bytes, np.ndarray]] = deque(maxlen=150)
+        self._gate1_voiced_samples: int = 0
+        self._gate1_turn_verified: bool = False
+        self._gate1_turn_rejected: bool = False
         self._last_arbiter_result: Any = None
         self._suppress_current_turn_audio: bool = False
         self._wake_triggered_this_turn: bool = False
@@ -2386,9 +2390,8 @@ class LiveSessionEngine:
             if (
                 self._is_authorized_turn
                 and not (user_text or "").strip()
-                and "non-vocal ambient noise" in reason.lower()
             ):
-                _LOG.debug("[AddresseeGate] Ignoring post-auth ambient noise blip; preserving authorized turn.")
+                _LOG.debug("[AddresseeGate] Ignoring post-auth empty-transcript blip (%s); preserving authorized turn.", reason)
                 return
             self._is_authorized_turn = False
             self._text_turn_active = False
@@ -3255,6 +3258,66 @@ class LiveSessionEngine:
             and (not self._ptt_enabled or self._ptt_held)
         )
 
+    def _is_gate1_preroll_active(self) -> bool:
+        """Returns True when Gate 1 local pre-roll buffering is enabled and enrolled."""
+        pipeline = getattr(self, "_addressee_pipeline", None)
+        sv = getattr(pipeline, "speaker_verifier", None) if pipeline is not None else None
+        if sv is None or not getattr(sv, "is_enrolled", False):
+            return False
+        try:
+            from core.settings import get_setting
+            return bool(get_setting("speech_filters", "addressee_gate_enabled", True))
+        except Exception:
+            return True
+
+    def _reset_gate1_turn_buffer(self) -> None:
+        self._gate1_preroll_buffer.clear()
+        self._gate1_voiced_samples = 0
+        self._gate1_turn_verified = False
+        self._gate1_turn_rejected = False
+
+    def _flush_gate1_preroll_if_verified(self, force_short: bool = False) -> None:
+        """Runs Gate 1 verification on buffered vocal audio; flushes to Gemini Live only on match."""
+        if self._gate1_turn_verified or self._gate1_turn_rejected:
+            return
+        min_samples = int(SEND_SAMPLE_RATE * (0.30 if force_short else 0.85))
+        if self._gate1_voiced_samples < min_samples or not self._gate1_preroll_buffer:
+            if force_short:
+                self._gate1_preroll_buffer.clear()
+                self._gate1_voiced_samples = 0
+            return
+        pipeline = getattr(self, "_addressee_pipeline", None)
+        sv = getattr(pipeline, "speaker_verifier", None) if pipeline is not None else None
+        if sv is None:
+            return
+        voiced_arrays = [s for buf_raw, s in self._gate1_preroll_buffer if any(buf_raw)]
+        if not voiced_arrays:
+            return
+        combined = np.concatenate(voiced_arrays)
+        is_match, sim, matched_id = sv.verify_speaker(combined, sample_rate=SEND_SAMPLE_RATE)
+        if is_match:
+            self._gate1_turn_verified = True
+            self._authorized_voice_id = matched_id
+            _LOG.debug("[Gate1-PreRoll] Verified '%s' (sim=%.3f), flushing %d buffered chunks.", matched_id, sim, len(self._gate1_preroll_buffer))
+            for buf_raw, _ in self._gate1_preroll_buffer:
+                self._enqueue_upstream({"data": buf_raw, "mime_type": "audio/pcm;rate=16000"})
+            self._gate1_preroll_buffer.clear()
+        elif force_short or self._gate1_voiced_samples >= int(SEND_SAMPLE_RATE * 1.5):
+            self._gate1_turn_rejected = True
+            _LOG.info("[Gate1-PreRoll] Rejected non-owner audio locally (sim=%.3f); 0 bytes sent to cloud.", sim)
+            if hasattr(pipeline, "record_interlocutor_detected"):
+                pipeline.record_interlocutor_detected()
+            if hasattr(pipeline, "nn_runtime"):
+                try:
+                    pipeline.nn_runtime.dialogue_tracker.record_other_speaker()
+                except Exception:
+                    pass
+            self._gate1_preroll_buffer.clear()
+            self._gate1_voiced_samples = 0
+            if hasattr(self, "_addressee_audio_lock") and hasattr(self, "_addressee_turn_audio"):
+                with self._addressee_audio_lock:
+                    self._addressee_turn_audio.clear()
+
     def _forward_audio_chunk(
         self,
         raw: bytes,
@@ -3262,13 +3325,33 @@ class LiveSessionEngine:
         has_vocal_speech: bool = True,
     ) -> None:
         """
-        Forwards clean vocal audio frames to upstream queue for real-time WebSocket streaming.
-        Universal Silero VAD gating eliminates mechanical noise locally.
-        Full biometric verification against enrolled voiceprints (Boss.npz) and intent classification
-        are executed on the complete utterance at the turn boundary by the 5-pillar AddresseeGate.
+        Buffers vocal audio locally until Gate 1 (SpeakerVerifier) verifies the owner,
+        preventing non-owner / TV audio from being streamed to Gemini Live.
         """
-        packet = {"data": raw, "mime_type": "audio/pcm;rate=16000"}
-        self._enqueue_upstream(packet)
+        if not self._is_gate1_preroll_active():
+            packet = {"data": raw, "mime_type": "audio/pcm;rate=16000"}
+            self._enqueue_upstream(packet)
+            return
+
+        if self._gate1_turn_rejected:
+            return
+
+        if self._gate1_turn_verified:
+            packet = {"data": raw, "mime_type": "audio/pcm;rate=16000"}
+            self._enqueue_upstream(packet)
+            return
+
+        if not has_vocal_speech:
+            if self._gate1_voiced_samples == 0 and any(raw):
+                # Keep a small (~0.25s) pre-roll of onset frames before speech triggers
+                while len(self._gate1_preroll_buffer) >= 10:
+                    self._gate1_preroll_buffer.popleft()
+                self._gate1_preroll_buffer.append((raw, samples.copy()))
+            return
+
+        self._gate1_preroll_buffer.append((raw, samples.copy()))
+        self._gate1_voiced_samples += len(samples)
+        self._flush_gate1_preroll_if_verified(force_short=False)
 
     def _enqueue_upstream(self, packet: dict[str, Any]) -> None:
         if self.out_queue.full():
@@ -3553,12 +3636,13 @@ class LiveSessionEngine:
                                             self._schedule_tool_cancellation(orphaned, reason="Superseded by new turn")
                                         with self._addressee_audio_lock:
                                             self._addressee_turn_audio.clear()
+                                        self._reset_gate1_turn_buffer()
                                         self._pending_turn_audio_slices.clear()
                                         self._pending_assistant_chunks.clear()
 
                                 # Accumulate pre-barge-in + pre-roll + active voiced speech into biometric buffer
                                 # AFTER any turn reset so onset syllables are never wiped.
-                                if hasattr(self, "_addressee_turn_audio"):
+                                if hasattr(self, "_addressee_turn_audio") and not getattr(self, "_gate1_turn_rejected", False):
                                     if pre_barge_buffer or pending_preroll_samples or is_active_vocal:
                                         with self._addressee_audio_lock:
                                             while pre_barge_buffer:
@@ -3574,6 +3658,9 @@ class LiveSessionEngine:
                                 and now - self._last_user_speech >= 0.85
                             ):
                                 local_speech_active = False
+                                if self._is_gate1_preroll_active():
+                                    self._flush_gate1_preroll_if_verified(force_short=True)
+                                    self._reset_gate1_turn_buffer()
                                 if self._user_speaking:
                                     self._user_speaking = False
                                     if self.is_speaking:
@@ -3693,6 +3780,8 @@ class LiveSessionEngine:
                 elif role == "assistant":
                     if self._addressee_pipeline and hasattr(self._addressee_pipeline, "soft_cues"):
                         self._addressee_pipeline.soft_cues.record_system_action()
+                    if self._addressee_pipeline and hasattr(self._addressee_pipeline, "record_ai_utterance"):
+                        self._addressee_pipeline.record_ai_utterance(text)
                 label = "Assistant" if role == "assistant" else "User"
                 if role == "user" and text != raw_user_text:
                     self._ui("write_log", f"User: {raw_user_text}")

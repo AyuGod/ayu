@@ -10,6 +10,8 @@ Reverted and net-zero commits are automatically excluded.
   - Files (8 added, 47 modified): `src/brain/awareness/proactive/adapter.py`, `src/brain/awareness/proactive/communication/social_signals.py`, `src/brain/awareness/proactive/contracts.py`, `src/brain/awareness/proactive/coordinator.py`, `src/brain/awareness/proactive/delivery/companion_phrasing.py`, +50 more
 
 ### Docs
+- update README.md (`fb9a296`)
+  - Files (1 modified): `README.md`
 - rewrite README.md in third-person engineering style with Wiki & intrinsics links (`cfb3c66`)
   - Files (1 modified): `README.md`
 - add C-INTRINSICS and F-INTRINSICS badges and links to README and CONTRIBUTING (`61c16d5`)

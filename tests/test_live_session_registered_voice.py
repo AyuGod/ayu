@@ -47,7 +47,7 @@ class TestBossVoiceprintAndLiveSession(unittest.TestCase):
         self.assertIsNotNone(info)
         self.assertEqual(info["voice_id"], "Boss")
         self.assertEqual(info["embedding_dim"], 512)
-        self.assertAlmostEqual(info["threshold"], 0.22, delta=0.01)
+        self.assertGreaterEqual(info["threshold"], 0.48)
 
     def test_registered_boss_executes_tools_successfully(self):
         """

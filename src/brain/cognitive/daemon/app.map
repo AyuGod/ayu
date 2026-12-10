@@ -202,7 +202,9 @@
         "http",
         "https",
         "webpage",
-        "navigator"
+        "navigator",
+        "privacy",
+        "navigation"
       ],
       "classes": [
         "Chrome_WidgetWin_1",
@@ -738,7 +740,9 @@
     "msedgewebview2.exe": "DEVELOPMENT",
     "msedgewebview2": "DEVELOPMENT",
     "credentialuibroker.exe": "SENSITIVE",
-    "credentialuibroker": "SENSITIVE"
+    "credentialuibroker": "SENSITIVE",
+    "camoufox.exe": "BROWSER",
+    "camoufox": "BROWSER"
   },
   "content_detection": {
     "file_extensions": {

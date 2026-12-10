@@ -32,6 +32,7 @@ from .intent_classifier import (
     ContentIntentClassifier,
     IntentClassificationResult,
 )
+from .nn import AddresseeModel, AddresseeRuntime, TurnTelemetryLogger
 from .semantic_intent import SemanticAddresseeEngine, SemanticIntentScore
 from .soft_cues import _ASSISTANT_NAMES, SoftCuesEngine, SoftCuesEvaluation
 from .speaker_verifier import SpeakerVerifier
@@ -65,7 +66,7 @@ class SpeechAddresseePipeline:
         lease_duration: float = 18.0,
         high_threshold: float = 0.75,
         low_threshold: float = 0.45,
-        speaker_threshold: float = 0.22,
+        speaker_threshold: float = 0.55,
         onnx_model_path: str | Path | None = None,
         adaptive_learning: bool = True,
         semantic_mode: bool = True,
@@ -118,6 +119,31 @@ class SpeechAddresseePipeline:
 
         self._load_persisted_thresholds()
         self._replay_labeled_events_to_dynamic_model()
+
+        # Step-2 / Step-8 Gate-2 NN shadow & telemetry runtime
+        self._nn_session_id = f"sess_{int(time.time())}"
+        self._nn_proto_seeded = False
+        self.nn_telemetry = TurnTelemetryLogger(
+            log_path=str(tel_dir / "nn_turns.jsonl"),
+            clips_dir=str(tel_dir / "clips"),
+            save_audio=True,
+        )
+        nn_model_path = tel_dir / "addressee_model.npz"
+        nn_model = None
+        nn_mode = "log_only"
+        if nn_model_path.is_file():
+            try:
+                nn_model = AddresseeModel.load(str(nn_model_path))
+                nn_mode = "shadow"
+                logger.info("Loaded Gate-2 AddresseeModel (%s) in shadow mode.", nn_model_path)
+            except Exception as nn_err:
+                logger.warning("Could not load %s (%s); running Gate-2 in log_only mode.", nn_model_path, nn_err)
+        self.nn_runtime = AddresseeRuntime(
+            model=nn_model,
+            mode=nn_mode,
+            telemetry=self.nn_telemetry,
+        )
+
         sem = getattr(self.intent_classifier, "semantic_engine", None)
         if sem is not None:
             threading.Thread(
@@ -142,21 +168,44 @@ class SpeechAddresseePipeline:
             ArbiterResult with decision (RESPOND, OFFER_CONFIRMATION, SILENCE),
             matched_voice_id, and telemetry payload.
         """
-        # Fast Gate 0A: Explicit Wake Word Bypass ('Hey Jarvis' / 'A.Y.U')
+        # Fast Gate 0A: Explicit Wake Word ('Hey Jarvis' / 'A.Y.U')
+        # Gate 1 (Speaker Verification) is a hard veto even on wake word when enrolled.
         if wake_word_detected:
-            self.soft_cues.record_system_action()
             matched_voice: str | None = None
             if self.speaker_verifier.is_enrolled:
-                if samples is not None and len(samples) >= 400:
-                    _, _, matched_voice = self.speaker_verifier.verify_speaker(
-                        samples, sample_rate=sample_rate
+                if samples is None or len(samples) < 400:
+                    return ArbiterResult(
+                        decision=ArbiterDecisionType.SILENCE,
+                        final_confidence=0.0,
+                        emit_audio=False,
+                        trigger_visual_pulse=False,
+                        suggested_prompt=None,
+                        explanation="Suppressed: Wake word rejected (missing or insufficient audio for Gate 1).",
+                        telemetry_payload={
+                            "reason": "SPEAKER_MISMATCH",
+                            "transcript": transcript,
+                            "is_enrolled": True,
+                        },
                     )
-                if not matched_voice:
-                    enrolled = self.speaker_verifier.list_voices()
-                    if len(enrolled) == 1:
-                        matched_voice = enrolled[0]
-                    else:
-                        matched_voice = (context or {}).get("matched_voice_id")
+                is_wake_match, wake_sim, matched_voice = self.speaker_verifier.verify_speaker(
+                    samples, sample_rate=sample_rate
+                )
+                if not is_wake_match:
+                    return ArbiterResult(
+                        decision=ArbiterDecisionType.SILENCE,
+                        final_confidence=0.0,
+                        emit_audio=False,
+                        trigger_visual_pulse=False,
+                        suggested_prompt=None,
+                        explanation=f"Suppressed: Wake word spoken by non-owner (similarity={wake_sim:.2f}).",
+                        telemetry_payload={
+                            "reason": "SPEAKER_MISMATCH",
+                            "speaker_similarity": wake_sim,
+                            "transcript": transcript,
+                            "is_enrolled": True,
+                        },
+                    )
+            self.soft_cues.record_system_action()
             return ArbiterResult(
                 decision=ArbiterDecisionType.RESPOND,
                 final_confidence=1.0,
@@ -189,6 +238,7 @@ class SpeechAddresseePipeline:
         # Pillar 1: Speaker Biometric Verification (Multi-Voice + BG Contamination Check)
         matched_voice_id: str | None = None
         best_candidate_voice_id: str | None = None
+        sv_details: dict[str, Any] = {}
         bg_voice_detected = False
         bg_voice_details: dict[str, Any] = {}
         is_enrolled = self.speaker_verifier.is_enrolled
@@ -208,33 +258,8 @@ class SpeechAddresseePipeline:
                     bg_voice_detected, bg_voice_details = self.speaker_verifier.analyze_speaker_purity(
                         samples, voice_id=matched_voice_id, sample_rate=sample_rate
                     )
-                # Active-lease brief-utterance continuity: if verified owner is mid-conversation
-                # and says a short (< 1.0s) clean word/phrase within 0.06 of threshold,
-                # preserve continuity instead of falsely dropping the turn.
-                fallback_voice = (context or {}).get("matched_voice_id")
-                if (
-                    not is_match
-                    and not is_interlocutor
-                    and soft_eval.lease_active
-                    and fallback_voice
-                    and len(samples) < sample_rate
-                ):
-                    fallback_th = self.speaker_verifier.get_voice_threshold(fallback_voice)
-                    if similarity >= max(0.16, fallback_th - 0.06):
-                        is_match = True
-                        matched_voice_id = fallback_voice
-                        best_candidate_voice_id = fallback_voice
-            elif soft_eval.lease_active and (context or {}).get("matched_voice_id") and not is_interlocutor:
-                # Active conversational lease fallback: If audio was clipped/missing but an active attention
-                # lease exists with an already-verified enrolled speaker, maintain verification continuity.
-                fallback_voice = (context or {}).get("matched_voice_id")
-                fallback_th = self.speaker_verifier.get_voice_threshold(fallback_voice)
-                is_match = True
-                similarity = fallback_th + 0.1
-                matched_voice_id = fallback_voice
-                best_candidate_voice_id = fallback_voice
             else:
-                # Voices are enrolled: missing or insufficient audio cannot verify identity
+                # Voices are enrolled: missing or insufficient audio cannot verify identity (fail closed)
                 is_match, similarity, matched_voice_id = False, 0.0, None
         else:
             # Open/Unenrolled mode: all voices pass
@@ -270,6 +295,10 @@ class SpeechAddresseePipeline:
             "bg_voice_details": bg_voice_details,
             "clean_registered_voice": clean_registered_voice,
             "dynamic_threshold": dynamic_th,
+            "speaker_z": sv_details.get("speaker_z"),
+            "p_owner": sv_details.get("p_owner"),
+            "snr_db": sv_details.get("snr_db"),
+            "voiced_duration_s": sv_details.get("voiced_duration_s"),
             "is_enrolled": is_enrolled,
             **(context or {}),
         }
@@ -343,7 +372,106 @@ class SpeechAddresseePipeline:
         if result.decision == ArbiterDecisionType.RESPOND:
             self.soft_cues.record_system_action()
 
+        # Step-2 / Step-8 Gate-2 NN shadow/telemetry logging (never alters live decision)
+        self._record_nn_shadow_turn(
+            gate1_passed=bool(is_match),
+            samples=samples,
+            sample_rate=sample_rate,
+            transcript=transcript,
+            intent_score=float(intent_res.score),
+            peer_penalty=float(intent_res.peer_penalty),
+            sv_details=sv_details,
+            soft_eval=soft_eval,
+            old_decision=result.decision.value,
+            wake_word=wake_word_detected,
+            telemetry_payload=result.telemetry_payload,
+        )
+
         return result
+
+    def _record_nn_shadow_turn(
+        self,
+        *,
+        gate1_passed: bool,
+        samples: np.ndarray | bytes | None,
+        sample_rate: int,
+        transcript: str,
+        intent_score: float,
+        peer_penalty: float,
+        sv_details: dict[str, Any],
+        soft_eval: SoftCuesEvaluation,
+        old_decision: str,
+        wake_word: bool,
+        telemetry_payload: dict[str, Any],
+    ) -> None:
+        """Logs 22 features, E5 embedding, last 3 turns, and WAV clip via nn.py without altering live behavior."""
+        try:
+            e5_emb: np.ndarray | None = None
+            sem = getattr(self.intent_classifier, "semantic_engine", None)
+            embedder = getattr(sem, "embedder", sem) if sem is not None else None
+            sem_to_ai = intent_score
+            if embedder is not None and getattr(embedder, "is_available", False):
+                if not self._nn_proto_seeded and hasattr(embedder, "embed_batch"):
+                    try:
+                        from .semantic_intent import _SEED_AI_PROTOTYPES
+                        proto_mat = embedder.embed_batch(_SEED_AI_PROTOTYPES[:12], prefix="query: ")
+                        if proto_mat is not None and len(proto_mat) > 0:
+                            self.nn_runtime.text_extractor.set_command_prototypes(proto_mat)
+                            self._nn_proto_seeded = True
+                    except Exception:
+                        pass
+                if (transcript or "").strip() and hasattr(embedder, "embed"):
+                    e5_emb = embedder.embed(transcript, prefix="query: ")
+
+            audio_arr: np.ndarray | None = None
+            if samples is not None and len(samples) > 0:
+                audio_arr = self.speaker_verifier._audio_to_array(samples)
+            utt_dur = float(
+                sv_details.get("voiced_duration_s")
+                or (len(audio_arr) / float(max(1, sample_rate)) if audio_arr is not None else 0.0)
+            )
+            speaker_z = float(sv_details.get("speaker_z") or 0.0)
+
+            feats = self.nn_runtime.build_features(
+                transcript=transcript,
+                utt_duration_s=utt_dur,
+                intent_score=intent_score,
+                semantic_to_ai_prob=sem_to_ai,
+                peer_penalty=peer_penalty,
+                speaker_z=speaker_z,
+                keyboard_active=1.0 if soft_eval.workstation_active else 0.0,
+                gaze_facing=0.0,
+                gaze_known=0.0,
+                audio=audio_arr,
+                sr=sample_rate,
+                embedding=e5_emb,
+                wake_word=wake_word,
+            )
+            nn_out = self.nn_runtime.evaluate_turn(
+                gate1_passed=gate1_passed,
+                features=feats,
+                transcript=transcript,
+                audio=audio_arr,
+                sr=sample_rate,
+                embedding=e5_emb,
+                wake_word=wake_word,
+                old_arbiter_decision=old_decision,
+                session_id=self._nn_session_id,
+            )
+            telemetry_payload["nn_shadow"] = nn_out
+        except Exception as exc:
+            logger.debug("Gate-2 NN shadow logging skipped: %s", exc)
+
+    def record_ai_utterance(self, text: str = "", asked_question: bool | None = None) -> None:
+        """Notifies Gate-2 dialogue tracker when A.Y.U. finishes speaking."""
+        try:
+            is_q = ("?" in (text or "")) if asked_question is None else bool(asked_question)
+            self.nn_runtime.dialogue_tracker.record_ai_utterance(
+                asked_question=is_q,
+                text=text,
+            )
+        except Exception:
+            pass
 
     # ── Voice Management (Multi-Voice ID) ─────────────────────────────────────
 
@@ -371,14 +499,16 @@ class SpeechAddresseePipeline:
         voice_id: str = "primary",
         alpha: float = 0.08,
         bg_voice_detected: bool = False,
+        force: bool = False,
     ) -> bool:
-        """Incrementally adapts enrolled voiceprint from clean verified interactions."""
+        """Incrementally adapts enrolled voiceprint when explicitly forced."""
         return self.speaker_verifier.update_enrollment(
             samples=samples,
             sample_rate=sample_rate,
             voice_id=voice_id,
             alpha=alpha,
             bg_voice_detected=bg_voice_detected,
+            force=force,
         )
 
     def reset_enrollment(self) -> bool:
