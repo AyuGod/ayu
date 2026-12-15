@@ -3,6 +3,14 @@
 All notable changes to **A.Y.U.** are automatically generated from git history.
 Reverted and net-zero commits are automatically excluded.
 
+## [2026-12-15]
+
+### Added
+- **dashboard:** wire Helios ayu.tsx default core and 3D gravitational orbital louver cards (`e369b1c`)
+  - Files (19 added, 58 modified): `.agents/BRAIN.md`, `package.json`, `src/brain/awareness/proactive/adapter.py`, `src/brain/awareness/proactive/communication/social_signals.py`, `src/brain/awareness/proactive/contracts.py`, +72 more
+
+---
+
 ## [2026-12-10]
 
 ### Changed
