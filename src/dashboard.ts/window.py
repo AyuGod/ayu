@@ -27,8 +27,10 @@ mimetypes.add_type("text/css", ".css")
 mimetypes.add_type("application/json", ".json")
 
 try:
+    from .orbital_store import get_orbital_store
     from .speech_worker import LiveSessionWorker
 except ImportError:
+    from orbital_store import get_orbital_store  # type: ignore[no-redef]
     from speech_worker import LiveSessionWorker  # type: ignore[no-redef]
 
 logger = logging.getLogger("DashTSWindow")
@@ -334,12 +336,59 @@ class DashHttpRequestHandler(SimpleHTTPRequestHandler):
                 self._send_json({"status": "error", "message": str(ex)}, status=500)
             return
 
+        elif self.path == "/api/settings/biometric":
+            enabled = bool(data.get("enabled", True))
+            try:
+                from core.settings import update_settings
+
+                update_settings({"speech_filters": {"speaker_verification_enabled": enabled}})
+                self._send_json({"status": "ok", "enabled": enabled})
+            except Exception as ex:
+                self._send_json({"status": "error", "message": str(ex)}, status=500)
+            return
+
+        elif self.path == "/api/orbital_cards":
+            try:
+                card = get_orbital_store().upsert_card(data, broadcast=True)
+                self._send_json({"status": "ok", "card": card})
+            except Exception as ex:
+                self._send_json({"status": "error", "message": str(ex)}, status=500)
+            return
+
+        elif self.path == "/api/orbital_cards/summon":
+            query = str(data.get("id") or data.get("query") or "").strip()
+            if not query:
+                self._send_json({"status": "error", "message": "id or query required"}, status=400)
+                return
+            card = get_orbital_store().summon(query)
+            if card:
+                self._send_json({"status": "ok", "card": card})
+            else:
+                self._send_json({"status": "not_found", "query": query}, status=404)
+            return
+
+        elif self.path == "/api/orbital_cards/dismiss":
+            card_id = data.get("id")
+            get_orbital_store().dismiss(str(card_id) if card_id else None)
+            self._send_json({"status": "ok"})
+            return
+
         self.send_response(404)
         self.end_headers()
 
     def do_GET(self) -> None:
         if hasattr(CrashAnalyzer, "record_breadcrumb") and self.path != "/api/audio_status":
             CrashAnalyzer.record_breadcrumb(category="api", action="GET", target=self.path)
+
+        if self.path == "/api/settings/biometric":
+            try:
+                from core.settings import get_setting
+
+                enabled = bool(get_setting("speech_filters", "speaker_verification_enabled", True))
+                self._send_json({"status": "ok", "enabled": enabled})
+            except Exception as ex:
+                self._send_json({"status": "error", "enabled": True, "message": str(ex)}, status=500)
+            return
 
         if self.path == "/api/audio_status":
             worker = getattr(self.server, "worker", None)
@@ -382,10 +431,50 @@ class DashHttpRequestHandler(SimpleHTTPRequestHandler):
             self._send_json(res)
             return
 
+        if self.path == "/api/orbital_cards":
+            cards = get_orbital_store().list_cards()
+            self._send_json({"status": "ok", "cards": cards})
+            return
+
+        if self.path.startswith("/api/dronzer/media/"):
+            rel_media = self.path[len("/api/dronzer/media/"):].split("?", 1)[0].lstrip("/")
+            try:
+                from urllib.parse import unquote
+                from core.config import DRONZER_LOOT_DIR
+                rel_media = unquote(rel_media)
+                base_dir = Path(DRONZER_LOOT_DIR).resolve()
+                target = (base_dir / rel_media).resolve()
+                if not str(target).startswith(str(base_dir)) or not target.is_file():
+                    self.send_error(404, "Media not found")
+                    return
+                ctype = self.guess_type(target)
+                data_bytes = target.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(data_bytes)))
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                self.wfile.write(data_bytes)
+                return
+            except Exception as ex:
+                self._send_json({"status": "error", "message": str(ex)}, status=500)
+                return
+
         if self.path == "/api/cognitive/status":
             try:
                 from core.cognitive_bridge import get_cognitive_bridge
                 self._send_json({"status": "ok", **get_cognitive_bridge().get_status()})
+            except Exception as ex:
+                self._send_json({"status": "error", "message": str(ex)}, status=500)
+            return
+
+        elif self.path == "/api/settings/biometric":
+            enabled = bool(data.get("enabled", True))
+            try:
+                from core.settings import update_settings
+
+                update_settings({"speech_filters": {"speaker_verification_enabled": enabled}})
+                self._send_json({"status": "ok", "enabled": enabled})
             except Exception as ex:
                 self._send_json({"status": "error", "message": str(ex)}, status=500)
             return
@@ -434,6 +523,12 @@ class EmbeddedServer:
             return False
 
     def stop(self) -> None:
+        if hasattr(self, "_orbital_emitter"):
+            try:
+                get_orbital_store().unregister_emitter(self._orbital_emitter)
+            except Exception:
+                pass
+
         if self.server:
             try:
                 self.server.shutdown()
@@ -491,6 +586,9 @@ class DashWindow:
             on_event=self._dispatch_to_web,
             ui_dispatch=None,
         )
+
+        self._orbital_emitter = lambda ev_type, payload: self._dispatch_to_web(ev_type, json.dumps(payload))
+        get_orbital_store().register_emitter(self._orbital_emitter)
 
         self._setup_server()
 
@@ -585,6 +683,12 @@ class DashWindow:
                     self.worker.stop()
             except Exception as e:
                 logger.debug(f"Error stopping worker: {e}")
+
+        if hasattr(self, "_orbital_emitter"):
+            try:
+                get_orbital_store().unregister_emitter(self._orbital_emitter)
+            except Exception:
+                pass
 
         if self.server:
             try:

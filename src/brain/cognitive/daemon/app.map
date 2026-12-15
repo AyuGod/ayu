@@ -265,7 +265,11 @@
         "monday",
         "cloud storage",
         "file synchronization",
-        "document management"
+        "document management",
+        "screenshot",
+        "capture",
+        "annotation",
+        "image-tool"
       ],
       "classes": [
         "XLMAIN",
@@ -742,7 +746,9 @@
     "credentialuibroker.exe": "SENSITIVE",
     "credentialuibroker": "SENSITIVE",
     "camoufox.exe": "BROWSER",
-    "camoufox": "BROWSER"
+    "camoufox": "BROWSER",
+    "snippingtool.exe": "PRODUCTIVITY",
+    "snippingtool": "PRODUCTIVITY"
   },
   "content_detection": {
     "file_extensions": {
@@ -823,7 +829,9 @@
         ".tsv",
         ".pdf",
         ".epub",
-        ".mobi"
+        ".mobi",
+        ".png",
+        ".jpg"
       ],
       "RESEARCH": [
         ".ipynb",
@@ -1283,6 +1291,12 @@
     },
     "chess": {
       "Android": "com.chess"
+    },
+    "paypal": {
+      "Android": "com.paypal.android.p2pmobile"
+    },
+    "notepad.exe": {
+      "Windows": "C:\\WINDOWS\\system32\\notepad.exe"
     }
   }
 }

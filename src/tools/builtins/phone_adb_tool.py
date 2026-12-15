@@ -1,4 +1,4 @@
-﻿"""
+"""
 Danger-Restricted Android ADB Voice/Agent Tool (`phone_adb`).
 ═════════════════════════════════════════════════════════════
 Provides 3-tier gated ADB access for AYU:
@@ -351,9 +351,55 @@ async def execute_phone_adb(
         return {"success": res.returncode == 0, "output": "Decreased phone volume."}
 
     if action == "ring_phone":
-        res = _run_adb_safe(adb_bin, serial, "shell", "cmd", "media_session", "volume", "--stream", "2", "--set", "15")
-        _run_adb_safe(adb_bin, serial, "shell", "input", "keyevent", "24")
-        return {"success": res.returncode == 0, "output": "Triggered ring/volume alert on phone."}
+        _run_adb_safe(adb_bin, serial, "shell", "input", "keyevent", "224")
+        res_ring = _run_adb_safe(adb_bin, serial, "shell", "cmd", "media_session", "volume", "--stream", "2", "--set", "15")
+        _run_adb_safe(adb_bin, serial, "shell", "cmd", "media_session", "volume", "--stream", "5", "--set", "15")
+        _run_adb_safe(
+            adb_bin,
+            serial,
+            "shell",
+            "cmd",
+            "vibrator_manager",
+            "synced",
+            "-f",
+            "-B",
+            "waveform",
+            "400",
+            "200",
+            "400",
+            "200",
+            "400",
+        )
+        res_notif1 = _run_adb_safe(
+            adb_bin,
+            serial,
+            "shell",
+            "cmd",
+            "notification",
+            "post",
+            "-t",
+            "AYU Find My Phone",
+            "ayu_ring_1",
+            "Ringing your phone now",
+        )
+        await asyncio.sleep(1.2)
+        res_notif2 = _run_adb_safe(
+            adb_bin,
+            serial,
+            "shell",
+            "cmd",
+            "notification",
+            "post",
+            "-t",
+            "AYU Find My Phone",
+            "ayu_ring_2",
+            "Ringing your phone now",
+        )
+        ok = (res_notif1.returncode == 0) or (res_notif2.returncode == 0) or (res_ring.returncode == 0)
+        return {
+            "success": ok,
+            "output": "Triggered audible ring/notification alert and vibration on phone (ring & notification volume set to max).",
+        }
 
     if action == "tap":
         coords = raw_arg.replace(",", " ").split()
@@ -383,6 +429,8 @@ _PHONE_ADB_SCHEMA: dict[str, Any] = {
         "PRIMARY tool for inspecting or safely controlling the user's personal Android phone "
         "over local USB or Wi-Fi ADB (prefer this over remote fleet tools like dronzer_* for the "
         "user's own phone). "
+        "Use action='ring_phone' when the user asks to ring, buzz, or locate their phone "
+        "(e.g., 'ring my phone', 'ring on my phone', 'find my phone'). "
         "Tier-1 read-only actions ('status', 'battery', 'notifications', 'foreground_app', "
         "'screen_state', 'list_packages', 'screenshot', 'media_status') run immediately. "
         "Tier-2 mutating actions ('open_app', 'media_play_pause', 'media_next', 'media_previous', 'volume_up', "

@@ -36,8 +36,8 @@ _MODEL_PATH = _CANONICAL_MODEL_PATH if _CANONICAL_MODEL_PATH.is_file() else _LEG
 _SAMPLE_RATE = 16000
 _WINDOW_SIZE_SAMPLES = 512
 _CONTEXT_SIZE_SAMPLES = 64
-_DEFAULT_THRESHOLD = 0.55
-_PRE_ROLL_CHUNKS = 4     # 4 chunks @ 1024 samples = 256ms pre-speech buffer
+_DEFAULT_THRESHOLD = 0.45
+_PRE_ROLL_CHUNKS = 6     # 6 chunks @ 1024 samples = 384ms pre-speech buffer
 _HANGOVER_CHUNKS = 6     # 6 chunks @ 1024 samples = 384ms holdover after speech drop
 
 

@@ -474,7 +474,7 @@ class DualCommitmentClassifier:
                 if has_dl and len(tokens) >= 4:
                     return ClassificationVerdict("AMBIGUOUS", False, "INCOMING_REQUEST" if direction == "incoming" else "SELF_PROMISE", 0.52, "nli_none_with_deadline")
                 return ClassificationVerdict("REJECT", False, "NONE", max(0.80, prob), f"nli_reject={prob:.3f}")
-            if prob >= 0.45 and margin >= 0.12:
+            if prob >= 0.78 and margin >= 0.20:
                 return ClassificationVerdict("FAST_ACCEPT", True, lbl, prob, f"nli_intent:{lbl}={prob:.3f}")
             if prob >= 0.25 or (len(tokens) >= 4 and (sig["has_question"] or has_dl)):
                 return ClassificationVerdict("AMBIGUOUS", False, lbl, prob, f"nli_grey_zone:{lbl}={prob:.3f}")

@@ -87,9 +87,9 @@ class ConfirmationArbiter:
         try:
             from core.thresholds import get_threshold
 
-            def_sim = float(get_threshold("speech_filters", "default_speaker_similarity_threshold", 0.28))
+            def_sim = float(get_threshold("speech_filters", "default_speaker_similarity_threshold", 0.50))
         except Exception:
-            def_sim = 0.28
+            def_sim = 0.50
         th_ref = float(
             dynamic_threshold
             if dynamic_threshold is not None
@@ -128,7 +128,6 @@ class ConfirmationArbiter:
         bg_voice_detected = bool(meta.get("bg_voice_detected", False))
         soft_details = meta.get("soft_cues_details") or {}
         interlocutor_active = float(soft_details.get("interlocutor_active", 0.0)) < 0.0
-        clean_registered_voice = bool(meta.get("clean_registered_voice", False))
         strong_ai_override = bool(
             is_speaker_verified
             and (

@@ -62,3 +62,48 @@ def kill_browser_processes() -> None:
                 pass
     except Exception:
         pass
+
+
+def clear_browser_profile_cache(
+    profile_dir: Any,
+    *,
+    include_http_cache: bool = False,
+) -> int:
+    """
+    Removes stale GPU/shader/CHROME_DELETE cache folders (and optionally HTTP/Code caches)
+    from `ig_browser_profile` to recover from Chromium downgrade locks or stale auth caches.
+    """
+    import shutil
+    from pathlib import Path
+
+    root = Path(profile_dir)
+    if not root.exists():
+        return 0
+
+    targets: list[Path] = list(root.glob("*.CHROME_DELETE"))
+    for name in (
+        "GPUPersistentCache",
+        "ShaderCache",
+        "GrShaderCache",
+        "GraphiteDawnCache",
+    ):
+        targets.append(root / name)
+
+    if include_http_cache:
+        for rel in (
+            Path("Default") / "Cache",
+            Path("Default") / "Code Cache",
+            Path("Default") / "GPUCache",
+        ):
+            targets.append(root / rel)
+
+    removed = 0
+    for target in targets:
+        try:
+            if target.exists():
+                shutil.rmtree(target, ignore_errors=True)
+                if not target.exists():
+                    removed += 1
+        except Exception:
+            pass
+    return removed

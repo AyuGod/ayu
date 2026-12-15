@@ -19,6 +19,7 @@ from typing import Any
 from playwright.sync_api import BrowserContext, Playwright, ViewportSize
 
 from ..config import ig_log, load_unified_config
+from ..utils import clear_browser_profile_cache, kill_browser_processes, speak_native
 
 
 def find_browser_executable(browser_name: str) -> Path | None:
@@ -66,11 +67,7 @@ def find_browser_executable(browser_name: str) -> Path | None:
 
 
 def _read_env_file_variable(var_name: str) -> str | None:
-    """Reads a variable directly from the project's .env file if not present in os.environ."""
-    val = os.environ.get(var_name, "").strip()
-    if val:
-        return val
-
+    """Reads a variable from the project's .env file first (so live edits take effect), then os.environ."""
     from core.config import ENV_FILE
     from core.config import PROJECT_ROOT as BASE_DIR
 
@@ -93,6 +90,10 @@ def _read_env_file_variable(var_name: str) -> str | None:
                             return cleaned
             except Exception:
                 pass
+
+    val = os.environ.get(var_name, "").strip()
+    if val:
+        return val
     return None
 
 
@@ -101,8 +102,8 @@ def get_configured_browser_name() -> str:
     Retrieves the user's selected browser from:
     1. BROWSER_IG in os.environ or .env file
     2. 'browser_ig' in insta.json
-    3. Default: 'camoufox'
-    Returns normalized string: 'camoufox', 'chrome', 'chromium', 'brave', or 'firefox'.
+    3. Default: 'chromium'
+    Returns normalized string: 'chromium', 'camoufox', 'chrome', 'brave', or 'firefox'.
     """
     env_choice = (_read_env_file_variable("BROWSER_IG") or "").strip().lower()
     if env_choice:
@@ -113,7 +114,7 @@ def get_configured_browser_name() -> str:
     if cfg_choice:
         return cfg_choice
 
-    return "camoufox"
+    return "chromium"
 
 
 def launch_instagram_browser_context(
@@ -134,6 +135,7 @@ def launch_instagram_browser_context(
     """
     browser_choice = get_configured_browser_name()
     profile_dir.mkdir(parents=True, exist_ok=True)
+    clear_browser_profile_cache(profile_dir, include_http_cache=False)
 
     args = [
         "--disable-blink-features=AutomationControlled",
@@ -213,19 +215,28 @@ def launch_instagram_browser_context(
             ig_log(f"Firefox launch failed ({exc}), falling back to Chrome...")
 
     elif browser_choice == "chromium":
-        try:
-            ig_log("Launching bundled Playwright Chromium...")
-            return playwright.chromium.launch_persistent_context(
-                str(profile_dir),
-                headless=headless,
-                user_agent=chrome_ua,
-                args=args,
-                no_viewport=no_viewport,
-                viewport=viewport,
-            )
-        except Exception as exc:
-            ig_log(f"Chromium launch error: {exc}")
-            raise
+        for attempt in range(2):
+            try:
+                ig_log("Launching bundled Playwright Chromium...")
+                return playwright.chromium.launch_persistent_context(
+                    str(profile_dir),
+                    headless=headless,
+                    user_agent=chrome_ua,
+                    args=args,
+                    no_viewport=no_viewport,
+                    viewport=viewport,
+                )
+            except Exception as exc:
+                if attempt == 0:
+                    ig_log(f"Chromium launch error ({exc}). Clearing browser cache and retrying...")
+                    speak_native(
+                        "Browser cache issue detected while opening Instagram. Clearing cache now and trying again."
+                    )
+                    kill_browser_processes()
+                    clear_browser_profile_cache(profile_dir, include_http_cache=True)
+                    continue
+                ig_log(f"Chromium launch error: {exc}")
+                raise
 
     # Default / Fallback: Google Chrome (channel='chrome')
     try:

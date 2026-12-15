@@ -77,6 +77,29 @@ declare global {
         AudioContext: typeof AudioContext;
         webkitAudioContext: typeof AudioContext;
         HoloOrb?: any;
+        ayuMount?: {
+            mount: (container: HTMLElement) => void;
+            unmount: () => void;
+        };
+        ayuController?: {
+            getState: () => any;
+            setThemeIndex: (idx: number) => void;
+            setExplode: (val: number) => void;
+            setHexDensity: (val: number) => void;
+            toggleMic: () => void;
+            toggleCam: () => void;
+            toggleControls: () => void;
+            setHudVisible: (visible: boolean) => void;
+            setSpeed: (val: number) => void;
+            setAutoRotate: (enabled: boolean) => void;
+            setVoiceLevel: (level: number) => void;
+            setAiState: (aiState: OrbState) => void;
+            resetView: () => void;
+            upsertOrbitalCard?: (card: any) => void;
+            setOrbitalCards?: (cards: any[]) => void;
+            summonOrbitalCard?: (idOrQuery: string) => boolean;
+            dismissOrbitalCard?: (cardId?: string) => void;
+        };
     }
 }
 
@@ -113,7 +136,7 @@ const state: DashboardState = {
     }
 };
 
-let currentEngine = 'orbremastered.js';
+let currentEngine = 'ayu.tsx';
 let orb: HoloOrbRemastered | null = null;
 let voicePulseActive = false;
 let micActive = false;
@@ -227,11 +250,68 @@ if (typeof window !== 'undefined' && (window as any).chatManager) {
  * SECTION 4: ORB FACTORY & LIFECYCLE
  * ========================================================================= */
 
+function updateAyuTunablesVisibility(isAyu: boolean): void {
+    const ayuSection = document.getElementById('ayu-tunables-section');
+    if (ayuSection) {
+        ayuSection.style.display = isAyu ? '' : 'none';
+    }
+}
+
+function mountAyuEngine(): void {
+    const container = document.getElementById('orb');
+    if (!container) return;
+
+    const doMount = () => {
+        if (currentEngine !== 'ayu.tsx') return;
+        if (window.ayuMount) {
+            window.ayuMount.mount(container);
+            window.ayuController?.setSpeed(state.speed);
+            window.ayuController?.setAutoRotate(state.autoRotate);
+            window.ayuController?.setAiState(state.state);
+            fetch('/api/orbital_cards')
+                .then(r => r.json())
+                .then(data => {
+                    if (data && Array.isArray(data.cards)) {
+                        window.ayuController?.setOrbitalCards?.(data.cards);
+                    }
+                })
+                .catch(() => {});
+        }
+    };
+
+    if (window.ayuMount) {
+        doMount();
+    } else {
+        const bundleUrl = './ayu.bundle.js';
+        import(bundleUrl)
+            .then(() => doMount())
+            .catch(err => {
+                console.error('[ayu.tsx] Failed to load ayu.bundle.js:', err);
+                showToast('Failed to load Helios Core (ayu.tsx), falling back to orb.ts');
+                currentEngine = 'orb.ts';
+                createOrb('orb.ts');
+            });
+    }
+}
+
 function createOrb(engine: string): HoloOrbRemastered | null {
     if (orb) {
         orb.destroy();
         orb = null;
+        window.orb = null;
     }
+
+    if (engine === 'ayu.tsx') {
+        updateAyuTunablesVisibility(true);
+        mountAyuEngine();
+        window.currentEngine = currentEngine;
+        return null;
+    }
+
+    if (window.ayuMount) {
+        window.ayuMount.unmount();
+    }
+    updateAyuTunablesVisibility(false);
 
     // Support orbremastered.js, orb.ts, and legacy orb.js
     let EngineClass: typeof HoloOrbRemastered | null = null;
@@ -316,6 +396,9 @@ function setVoiceLevel(val: number | string): void {
     if (audioMeter) audioMeter.style.width = `${num * 100}%`;
     if (ctrlLevel && document.activeElement !== ctrlLevel) ctrlLevel.value = String(num);
     if (orb && typeof orb.setLevel === 'function') orb.setLevel(num);
+    if (currentEngine === 'ayu.tsx' && window.ayuController) {
+        window.ayuController.setVoiceLevel(num);
+    }
 }
 
 /* =========================================================================
@@ -450,6 +533,34 @@ function bindUI(): void {
     dockBtnChat.addEventListener('click', toggleChat);
     chatClose.addEventListener('click', closeChat);
 
+    // Biometric Access Toggle (settings.json speech_filters.speaker_verification_enabled)
+    const biometricToggle = document.getElementById('toggle-biometric-access') as HTMLInputElement | null;
+    const biometricStatusText = document.getElementById('biometric-status-text') as HTMLElement | null;
+    function applyBiometricUi(enabled: boolean): void {
+        if (biometricToggle) biometricToggle.checked = enabled;
+        if (biometricStatusText) {
+            biometricStatusText.textContent = enabled ? 'Enforced' : 'Open (Any Voice)';
+            biometricStatusText.classList.toggle('green', enabled);
+        }
+    }
+    if (biometricToggle) {
+        fetch('/api/settings/biometric')
+            .then((r) => r.json())
+            .then((d) => {
+                if (typeof d?.enabled === 'boolean') applyBiometricUi(d.enabled);
+            })
+            .catch(() => {});
+        biometricToggle.addEventListener('change', () => {
+            const nextVal = Boolean(biometricToggle.checked);
+            applyBiometricUi(nextVal);
+            fetch('/api/settings/biometric', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ enabled: nextVal }),
+            }).catch(() => {});
+        });
+    }
+
     // Global Keyboard Shortcuts
     window.addEventListener('keydown', (e: KeyboardEvent) => {
         const target = e.target as HTMLElement | null;
@@ -506,6 +617,7 @@ function bindUI(): void {
     // Engine Switcher
     const engineButtons = document.querySelectorAll<HTMLButtonElement>('#engine-group .btn-group-btn');
     engineButtons.forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.engine === currentEngine);
         btn.addEventListener('click', () => {
             const targetEngine = btn.dataset.engine;
             if (!targetEngine || targetEngine === currentEngine) return;
@@ -521,6 +633,84 @@ function bindUI(): void {
         updateBrandBadges();
         showToast(`Switched active engine to ${engineName}`);
     }
+
+    // Helios Core (ayu.tsx) Tunables
+    const ayuThemeButtons = document.querySelectorAll<HTMLButtonElement>('#ayu-theme-group .btn-group-btn');
+    ayuThemeButtons.forEach(btn => {
+        btn.addEventListener('click', () => {
+            const idx = Number(btn.dataset.ayuTheme);
+            if (!Number.isFinite(idx)) return;
+            window.ayuController?.setThemeIndex(idx);
+        });
+    });
+
+    const ctrlAyuExplode = document.getElementById('ctrl-ayu-explode') as HTMLInputElement | null;
+    const valAyuExplode = document.getElementById('val-ayu-explode');
+    if (ctrlAyuExplode) {
+        ctrlAyuExplode.addEventListener('input', () => {
+            const v = parseFloat(ctrlAyuExplode.value);
+            if (valAyuExplode) valAyuExplode.textContent = `${Math.round(v * 100)}%`;
+            window.ayuController?.setExplode(v);
+        });
+    }
+
+    const ctrlAyuDensity = document.getElementById('ctrl-ayu-density') as HTMLInputElement | null;
+    const valAyuDensity = document.getElementById('val-ayu-density');
+    if (ctrlAyuDensity) {
+        ctrlAyuDensity.addEventListener('input', () => {
+            const v = parseFloat(ctrlAyuDensity.value);
+            if (valAyuDensity) valAyuDensity.textContent = `${Math.round(v * 100)}%`;
+            window.ayuController?.setHexDensity(v);
+        });
+    }
+
+    const btnAyuExplode = document.getElementById('btn-ayu-explode') as HTMLButtonElement | null;
+    if (btnAyuExplode) {
+        btnAyuExplode.addEventListener('click', () => {
+            const cur = window.ayuController?.getState()?.explodeSlider ?? 0;
+            window.ayuController?.setExplode(cur > 0.45 ? 0 : 1);
+        });
+    }
+
+    const btnAyuMic = document.getElementById('btn-ayu-mic') as HTMLButtonElement | null;
+    if (btnAyuMic) {
+        btnAyuMic.addEventListener('click', () => window.ayuController?.toggleMic());
+    }
+
+    const btnAyuCam = document.getElementById('btn-ayu-cam') as HTMLButtonElement | null;
+    if (btnAyuCam) {
+        btnAyuCam.addEventListener('click', () => window.ayuController?.toggleCam());
+    }
+
+    const btnAyuReset = document.getElementById('btn-ayu-reset') as HTMLButtonElement | null;
+    if (btnAyuReset) {
+        btnAyuReset.addEventListener('click', () => window.ayuController?.resetView());
+    }
+
+    window.addEventListener('ayu:state', (ev: Event) => {
+        const d = (ev as CustomEvent).detail;
+        if (!d) return;
+        ayuThemeButtons.forEach(b => {
+            b.classList.toggle('active', Number(b.dataset.ayuTheme) === d.themeIndex);
+        });
+        if (ctrlAyuExplode && document.activeElement !== ctrlAyuExplode) {
+            ctrlAyuExplode.value = String(d.explodeSlider ?? 0);
+        }
+        if (valAyuExplode) {
+            valAyuExplode.textContent = `${Math.round((d.explodeSlider ?? 0) * 100)}%`;
+        }
+        if (btnAyuExplode) {
+            btnAyuExplode.classList.toggle('active', (d.explodeSlider ?? 0) > 0.45);
+        }
+        if (ctrlAyuDensity && document.activeElement !== ctrlAyuDensity) {
+            ctrlAyuDensity.value = String(d.hexDensity ?? 0.68);
+        }
+        if (valAyuDensity) {
+            valAyuDensity.textContent = `${Math.round((d.hexDensity ?? 0.68) * 100)}%`;
+        }
+        if (btnAyuMic) btnAyuMic.classList.toggle('active', Boolean(d.micActive));
+        if (btnAyuCam) btnAyuCam.classList.toggle('active', Boolean(d.camActive));
+    });
 
     // Presets
     const presetButtons = document.querySelectorAll<HTMLButtonElement>('#preset-group .btn-group-btn');
@@ -726,6 +916,7 @@ function bindUI(): void {
     });
     bindSlider('ctrl-speed', 'val-speed', 'speed', (v: number) => {
         if (orb) orb.set({ speed: v });
+        if (currentEngine === 'ayu.tsx') window.ayuController?.setSpeed(v);
     });
     bindSlider('ctrl-coreRadius', 'val-coreRadius', 'coreRadius', (v: number) => {
         if (orb) orb.set({ coreRadius: v });
@@ -769,6 +960,7 @@ function bindUI(): void {
     ctrlAutoRotate.addEventListener('change', (e: Event) => {
         state.autoRotate = (e.target as HTMLInputElement).checked;
         if (orb) orb.set({ autoRotate: state.autoRotate });
+        if (currentEngine === 'ayu.tsx') window.ayuController?.setAutoRotate(state.autoRotate);
     });
 
     // Layers
@@ -1624,6 +1816,26 @@ function bindLiveBridge(): void {
         }
     });
 
+    window.dashBridge.on('orbital_card', (data: any) => {
+        if (data && data.id) {
+            window.ayuController?.upsertOrbitalCard?.(data);
+        }
+    });
+
+    window.dashBridge.on('summon_orbital_card', (data: any) => {
+        const target = data?.id || data?.query;
+        if (target) {
+            const ok = window.ayuController?.summonOrbitalCard?.(String(target));
+            if (!ok) {
+                showToast(`Orbital card not found: ${target}`);
+            }
+        }
+    });
+
+    window.dashBridge.on('dismiss_orbital_card', (data: any) => {
+        window.ayuController?.dismissOrbitalCard?.(data?.id ? String(data.id) : undefined);
+    });
+
     window.dashBridge.on('focus_mode', (data: any) => {
         let isEnabled = false;
         if (typeof data === 'boolean') {
@@ -1710,6 +1922,7 @@ function selectState(st: OrbState): void {
         b.classList.toggle('active', b.dataset.state === st);
     });
     if (orb) orb.setState(st);
+    if (currentEngine === 'ayu.tsx') window.ayuController?.setAiState(st);
     updateBrandBadges();
 
     const speakingBox = document.getElementById('speaking-box');
@@ -1825,6 +2038,9 @@ function resetToDefaults(): void {
         micActive = false;
     }
 
+    if (currentEngine === 'ayu.tsx') {
+        window.ayuController?.resetView();
+    }
     state.preset = 'jarvis';
     state.palette = 'ember';
     state.color = '#ff9a3d';

@@ -59,6 +59,7 @@ from pathlib import Path
 from typing import (
     Any,
     TypeVar,
+    Optional,
 )
 
 import numpy as np
@@ -1185,6 +1186,7 @@ class LiveSessionEngine:
         self._gate1_voiced_samples: int = 0
         self._gate1_turn_verified: bool = False
         self._gate1_turn_rejected: bool = False
+        self._gate1_checked_085s: bool = False
         self._last_arbiter_result: Any = None
         self._suppress_current_turn_audio: bool = False
         self._wake_triggered_this_turn: bool = False
@@ -1961,6 +1963,18 @@ class LiveSessionEngine:
 
     async def monitor_reconnection_trigger(self) -> None:
         await self._reconnect_trigger.wait()
+        if self._reconnect_keep_context:
+            # Allow active thinking/speaking turn to finish cleanly before tearing down the socket
+            deadline = time.monotonic() + 15.0
+            while time.monotonic() < deadline:
+                busy = bool(
+                    self.is_speaking
+                    or getattr(self, "_model_thinking_active", False)
+                    or getattr(self, "_text_turn_active", False)
+                )
+                if not busy:
+                    break
+                await asyncio.sleep(0.15)
         raise SessionReconnectSignal(
             preserve_history=self._reconnect_keep_context,
             explanation=self._reconnect_reason,
@@ -2264,6 +2278,22 @@ class LiveSessionEngine:
                     audio_samples = None
 
         wake_detected = getattr(self, "_wake_triggered_this_turn", False)
+        if (
+            not (user_text or "").strip()
+            and (audio_samples is None or len(audio_samples) < 400)
+            and not wake_detected
+        ):
+            self._addressee_eval_pending = False
+            is_enrolled = self._is_biometric_verification_active()
+            if (
+                is_enrolled
+                and not self._is_turn_authorized()
+                and not getattr(self, "_text_turn_active", False)
+                and not getattr(self, "_text_prompt_authorized", False)
+            ):
+                self._suppress_current_turn_audio = True
+            return
+
         self._wake_triggered_this_turn = False
         vad_confirmed = getattr(self, "_turn_vad_speech_detected", True) or wake_detected
         self._turn_vad_speech_detected = False
@@ -2495,15 +2525,18 @@ class LiveSessionEngine:
             who = f" ({matched})" if matched else ""
             self._ui("write_log", f"GATE: Authorized{who} (conf={result.final_confidence:.2f})")
             _LOG.info("[AddresseeGate] RESPOND: Authorized%s", who)
+            cb_gate = getattr(self, "_cognitive_bridge", None)
+            if cb_gate is not None and hasattr(cb_gate, "notify_addressee_gate"):
+                try:
+                    cb_gate.notify_addressee_gate("RESPOND")
+                except Exception:
+                    pass
 
             # Flush any staged tool calls that arrived while addressee evaluation was running
             staged_tools = list(self._pending_turn_tool_calls)
             self._pending_turn_tool_calls.clear()
             if staged_tools and hasattr(self, "session") and self.session is not None:
-                has_enrolled_voices = bool(
-                    self._addressee_pipeline
-                    and getattr(getattr(self._addressee_pipeline, "speaker_verifier", None), "is_enrolled", False)
-                )
+                has_enrolled_voices = self._is_biometric_verification_active()
                 if has_enrolled_voices and self._authorized_voice_id is None:
                     _LOG.info(
                         "[AddresseeGate] Blocked %d staged tool call(s): speaker is not a verified registered voice",
@@ -2537,35 +2570,9 @@ class LiveSessionEngine:
                         self._record_message("assistant", text)
                         if self._addressee_pipeline and hasattr(self._addressee_pipeline, "soft_cues"):
                             self._addressee_pipeline.soft_cues.record_system_action()
+                        if self._addressee_pipeline and hasattr(self._addressee_pipeline, "record_ai_utterance"):
+                            self._addressee_pipeline.record_ai_utterance(text)
                         self._ui("write_log", f"Assistant: {text}")
-
-            # Continuous Voice Adaptation: On clean authorized interaction with verified registered voice,
-            # adapt the voice embedding via Exponential Moving Average (EMA) to learn vocal tone & language drift.
-            if (
-                result.final_confidence >= 0.75
-                and not result.telemetry_payload.get("bg_voice_detected", False)
-                and float(result.telemetry_payload.get("speaker_similarity", 0.0) or 0.0) >= 0.50
-                and audio_samples is not None
-                and len(audio_samples) >= 16000  # >= 1.0 second of clean speech
-                and matched
-                and hasattr(self, "_addressee_pipeline")
-                and self._addressee_pipeline is not None
-                and hasattr(self._addressee_pipeline, "update_enrollment")
-            ):
-                try:
-                    loop = asyncio.get_running_loop()
-                    loop.run_in_executor(
-                        None,
-                        lambda: self._addressee_pipeline.update_enrollment(
-                            samples=audio_samples,
-                            voice_id=matched,
-                            alpha=0.05,
-                            bg_voice_detected=False,
-                        ),
-                    )
-                    _LOG.debug("[AddresseeGate] Triggered continuous voice adaptation for '%s'", matched)
-                except Exception as ex:
-                    _LOG.debug("Could not schedule voice adaptation: %s", ex)
 
     def _flush_or_discard_staged_audio(self) -> None:
         staged = list(self._pending_turn_audio_slices)
@@ -3022,10 +3029,7 @@ class LiveSessionEngine:
                 _LOG.info("[AddresseeGate] Aborting tool execution because turn is suppressed")
                 return
 
-            has_enrolled_voices = bool(
-                self._addressee_pipeline
-                and getattr(getattr(self._addressee_pipeline, "speaker_verifier", None), "is_enrolled", False)
-            )
+            has_enrolled_voices = self._is_biometric_verification_active()
             if (
                 has_enrolled_voices
                 and getattr(self, "_authorized_voice_id", None) is None
@@ -3153,10 +3157,7 @@ class LiveSessionEngine:
         calls: Sequence[Any],
         session: AsyncSession,
     ) -> None:
-        has_enrolled_voices = bool(
-            self._addressee_pipeline
-            and getattr(getattr(self._addressee_pipeline, "speaker_verifier", None), "is_enrolled", False)
-        )
+        has_enrolled_voices = self._is_biometric_verification_active()
         if (
             has_enrolled_voices
             and getattr(self, "_authorized_voice_id", None) is None
@@ -3258,11 +3259,22 @@ class LiveSessionEngine:
             and (not self._ptt_enabled or self._ptt_held)
         )
 
-    def _is_gate1_preroll_active(self) -> bool:
-        """Returns True when Gate 1 local pre-roll buffering is enabled and enrolled."""
+    def _is_biometric_verification_active(self) -> bool:
+        """Returns True only when speaker_verification_enabled is True in settings.json AND voices are enrolled."""
+        try:
+            from core.settings import get_setting
+
+            if not bool(get_setting("speech_filters", "speaker_verification_enabled", True)):
+                return False
+        except Exception:
+            pass
         pipeline = getattr(self, "_addressee_pipeline", None)
         sv = getattr(pipeline, "speaker_verifier", None) if pipeline is not None else None
-        if sv is None or not getattr(sv, "is_enrolled", False):
+        return bool(sv is not None and getattr(sv, "is_enrolled", False))
+
+    def _is_gate1_preroll_active(self) -> bool:
+        """Returns True when Gate 1 local pre-roll buffering is enabled and biometric verification is active."""
+        if not self._is_biometric_verification_active():
             return False
         try:
             from core.settings import get_setting
@@ -3270,38 +3282,107 @@ class LiveSessionEngine:
         except Exception:
             return True
 
+    def _reset_turn_state_for_new_utterance(self) -> None:
+        """Resets per-turn authorization and tool-tracking state for a new user utterance."""
+        self._turn_audio_needs_reset = False
+        self._active_turn_serial = getattr(self, "_active_turn_serial", 0) + 1
+        self._is_authorized_turn = False
+        self._text_turn_active = False
+        self._text_prompt_authorized = False
+        self._authorized_voice_id = None
+        self._suppress_current_turn_audio = False
+        self._pending_output_tx_finished = False
+        if hasattr(self, "_executed_turn_tools"):
+            self._executed_turn_tools.clear()
+        if hasattr(self, "_executed_turn_tool_counts"):
+            self._executed_turn_tool_counts.clear()
+        self._model_thinking_active = False
+        self._model_thinking_since = 0.0
+        self._turn_thinking_started_at = 0.0
+        self._turn_progress_ack_count = 0
+        self._last_turn_progress_ack_at = 0.0
+        if hasattr(self, "_cancelled_turn_tool_calls"):
+            self._cancelled_turn_tool_calls.clear()
+        if hasattr(self, "_cancelled_turn_tool_ids"):
+            self._cancelled_turn_tool_ids.clear()
+        pending_tools = getattr(self, "_pending_turn_tool_calls", None)
+        if pending_tools:
+            orphaned = list(pending_tools)
+            pending_tools.clear()
+            self._schedule_tool_cancellation(orphaned, reason="Superseded by new turn")
+        if hasattr(self, "_pending_turn_audio_slices"):
+            self._pending_turn_audio_slices.clear()
+        if hasattr(self, "_pending_assistant_chunks"):
+            self._pending_assistant_chunks.clear()
+
+    def _verify_barge_in_speaker(self, pre_barge_buffer: deque[np.ndarray]) -> Optional[bool]:
+        """
+        Verifies whether barge-in audio during a proactive/text turn belongs to an enrolled owner.
+        Returns True if owner verified, False if non-owner rejected, or None if more audio is needed.
+        """
+        if not self._is_biometric_verification_active():
+            return True
+        if not pre_barge_buffer:
+            return None
+        total_samples = sum(len(chunk) for chunk in pre_barge_buffer)
+        if total_samples < int(SEND_SAMPLE_RATE * 0.35):
+            return None
+        pipeline = getattr(self, "_addressee_pipeline", None)
+        sv = getattr(pipeline, "speaker_verifier", None) if pipeline is not None else None
+        if sv is None:
+            return True
+        combined = np.concatenate(list(pre_barge_buffer))
+        is_match, sim, matched_id = sv.verify_speaker(combined, sample_rate=SEND_SAMPLE_RATE)
+        if is_match:
+            self._authorized_voice_id = matched_id
+            _LOG.debug("[Gate1-BargeIn] Verified owner '%s' (sim=%.3f); allowing barge-in.", matched_id, sim)
+            return True
+        _LOG.info(
+            "[Gate1-BargeIn] Ignored non-owner voice during proactive/text turn (sim=%.3f); continuing playback.",
+            sim,
+        )
+        return False
+
     def _reset_gate1_turn_buffer(self) -> None:
         self._gate1_preroll_buffer.clear()
         self._gate1_voiced_samples = 0
         self._gate1_turn_verified = False
         self._gate1_turn_rejected = False
+        self._gate1_checked_085s = False
 
-    def _flush_gate1_preroll_if_verified(self, force_short: bool = False) -> None:
+    def _flush_gate1_preroll_if_verified(self, force_short: bool = False) -> bool:
         """Runs Gate 1 verification on buffered vocal audio; flushes to Gemini Live only on match."""
         if self._gate1_turn_verified or self._gate1_turn_rejected:
-            return
+            return False
         min_samples = int(SEND_SAMPLE_RATE * (0.30 if force_short else 0.85))
         if self._gate1_voiced_samples < min_samples or not self._gate1_preroll_buffer:
             if force_short:
                 self._gate1_preroll_buffer.clear()
                 self._gate1_voiced_samples = 0
-            return
+            return False
+        if not force_short and self._gate1_voiced_samples < int(SEND_SAMPLE_RATE * 1.5):
+            if getattr(self, "_gate1_checked_085s", False):
+                return False
+            self._gate1_checked_085s = True
         pipeline = getattr(self, "_addressee_pipeline", None)
         sv = getattr(pipeline, "speaker_verifier", None) if pipeline is not None else None
         if sv is None:
-            return
+            return False
         voiced_arrays = [s for buf_raw, s in self._gate1_preroll_buffer if any(buf_raw)]
         if not voiced_arrays:
-            return
+            return False
         combined = np.concatenate(voiced_arrays)
         is_match, sim, matched_id = sv.verify_speaker(combined, sample_rate=SEND_SAMPLE_RATE)
         if is_match:
+            if getattr(self, "_turn_audio_needs_reset", True):
+                self._reset_turn_state_for_new_utterance()
             self._gate1_turn_verified = True
             self._authorized_voice_id = matched_id
             _LOG.debug("[Gate1-PreRoll] Verified '%s' (sim=%.3f), flushing %d buffered chunks.", matched_id, sim, len(self._gate1_preroll_buffer))
             for buf_raw, _ in self._gate1_preroll_buffer:
                 self._enqueue_upstream({"data": buf_raw, "mime_type": "audio/pcm;rate=16000"})
             self._gate1_preroll_buffer.clear()
+            return True
         elif force_short or self._gate1_voiced_samples >= int(SEND_SAMPLE_RATE * 1.5):
             self._gate1_turn_rejected = True
             _LOG.info("[Gate1-PreRoll] Rejected non-owner audio locally (sim=%.3f); 0 bytes sent to cloud.", sim)
@@ -3317,29 +3398,31 @@ class LiveSessionEngine:
             if hasattr(self, "_addressee_audio_lock") and hasattr(self, "_addressee_turn_audio"):
                 with self._addressee_audio_lock:
                     self._addressee_turn_audio.clear()
+        return False
 
     def _forward_audio_chunk(
         self,
         raw: bytes,
         samples: np.ndarray,
         has_vocal_speech: bool = True,
-    ) -> None:
+    ) -> bool:
         """
         Buffers vocal audio locally until Gate 1 (SpeakerVerifier) verifies the owner,
         preventing non-owner / TV audio from being streamed to Gemini Live.
+        Returns True if audio was enqueued to out_queue.
         """
         if not self._is_gate1_preroll_active():
             packet = {"data": raw, "mime_type": "audio/pcm;rate=16000"}
             self._enqueue_upstream(packet)
-            return
+            return True
 
         if self._gate1_turn_rejected:
-            return
+            return False
 
         if self._gate1_turn_verified:
             packet = {"data": raw, "mime_type": "audio/pcm;rate=16000"}
             self._enqueue_upstream(packet)
-            return
+            return True
 
         if not has_vocal_speech:
             if self._gate1_voiced_samples == 0 and any(raw):
@@ -3347,11 +3430,14 @@ class LiveSessionEngine:
                 while len(self._gate1_preroll_buffer) >= 10:
                     self._gate1_preroll_buffer.popleft()
                 self._gate1_preroll_buffer.append((raw, samples.copy()))
-            return
+            elif self._gate1_voiced_samples > 0:
+                # Preserve brief unvoiced consonants/micro-pauses mid-utterance
+                self._gate1_preroll_buffer.append((raw, samples.copy()))
+            return False
 
         self._gate1_preroll_buffer.append((raw, samples.copy()))
         self._gate1_voiced_samples += len(samples)
-        self._flush_gate1_preroll_if_verified(force_short=False)
+        return self._flush_gate1_preroll_if_verified(force_short=False)
 
     def _enqueue_upstream(self, packet: dict[str, Any]) -> None:
         if self.out_queue.full():
@@ -3432,7 +3518,7 @@ class LiveSessionEngine:
         voiced_streak = 0
         last_level_update = 0.0
         barge_in_streak = 0
-        pre_barge_buffer: deque[np.ndarray] = deque(maxlen=6)
+        pre_barge_buffer: deque[np.ndarray] = deque(maxlen=24)
 
         def end_audio_input() -> None:
             nonlocal was_forwarding
@@ -3537,6 +3623,12 @@ class LiveSessionEngine:
                             is_active_vocal = is_speech and (float(vad_conf) >= min(0.35, float(vad_thresh)))
                             if is_speech and (not speaking_or_tail or echo_user_speech):
                                 self._turn_vad_speech_detected = True
+                                cb_vad = getattr(self, "_cognitive_bridge", None)
+                                if cb_vad is not None and getattr(cb_vad, "situation", None) is not None:
+                                    try:
+                                        cb_vad.situation.update_voice_state(vad_prob=float(vad_conf))
+                                    except Exception:
+                                        pass
 
                             # Universal Neural VAD Gating:
                             # Always suppress mechanical typing, background fans, desk knocks, and non-vocal audio spikes
@@ -3553,7 +3645,8 @@ class LiveSessionEngine:
                                             .tobytes()
                                         )
                                     pre_samples = np.frombuffer(pre_chunk, dtype=np.int16)
-                                    self._forward_audio_chunk(pre_chunk, pre_samples, has_vocal_speech=True)
+                                    if self._forward_audio_chunk(pre_chunk, pre_samples, has_vocal_speech=True):
+                                        was_forwarding = True
                                     pending_preroll_samples.append(pre_samples.copy())
 
                         has_vocal_speech = is_speech_chunk if (self._vad and self._vad.is_available) else (energy > 0.015)
@@ -3575,19 +3668,32 @@ class LiveSessionEngine:
                                 barge_in_streak = 0
 
                             if barge_in_streak >= required_streak:
-                                if self._is_system_turn_active():
-                                    cb_barge = getattr(self, "_cognitive_bridge", None)
-                                    if cb_barge is not None and hasattr(cb_barge, "record_proactive_barge_in"):
-                                        try:
-                                            cb_barge.record_proactive_barge_in()
-                                        except Exception:
-                                            pass
-                                self._interrupt_playback_local(
-                                    drop_until_turn_end=True
-                                )
-                                self._tail_until = 0.0
-                                barge_in_streak = 0
-                                speaking_or_tail = False
+                                barge_allowed: Optional[bool] = True
+                                if (
+                                    self._is_gate1_preroll_active()
+                                    and (
+                                        self._is_system_turn_active()
+                                        or getattr(self, "_text_turn_active", False)
+                                    )
+                                ):
+                                    barge_allowed = self._verify_barge_in_speaker(pre_barge_buffer)
+                                if barge_allowed is True:
+                                    if self._is_system_turn_active():
+                                        cb_barge = getattr(self, "_cognitive_bridge", None)
+                                        if cb_barge is not None and hasattr(cb_barge, "record_proactive_barge_in"):
+                                            try:
+                                                cb_barge.record_proactive_barge_in()
+                                            except Exception:
+                                                pass
+                                    self._interrupt_playback_local(
+                                        drop_until_turn_end=True
+                                    )
+                                    self._tail_until = 0.0
+                                    barge_in_streak = 0
+                                    speaking_or_tail = False
+                                elif barge_allowed is False:
+                                    pre_barge_buffer.clear()
+                                    barge_in_streak = 0
                         else:
                             barge_in_streak = 0
                             if self.is_speaking:
@@ -3609,36 +3715,12 @@ class LiveSessionEngine:
                                     self._interrupted = False
                                     self._refresh_state()
                                     if getattr(self, "_turn_audio_needs_reset", True):
-                                        self._turn_audio_needs_reset = False
-                                        self._active_turn_serial += 1
-                                        self._is_authorized_turn = False
-                                        self._text_turn_active = False
-                                        self._text_prompt_authorized = False
-                                        self._authorized_voice_id = None
-                                        self._suppress_current_turn_audio = False
-                                        self._pending_output_tx_finished = False
-                                        if hasattr(self, "_executed_turn_tools"):
-                                            self._executed_turn_tools.clear()
-                                        if hasattr(self, "_executed_turn_tool_counts"):
-                                            self._executed_turn_tool_counts.clear()
-                                        self._model_thinking_active = False
-                                        self._model_thinking_since = 0.0
-                                        self._turn_thinking_started_at = 0.0
-                                        self._turn_progress_ack_count = 0
-                                        self._last_turn_progress_ack_at = 0.0
-                                        if hasattr(self, "_cancelled_turn_tool_calls"):
-                                            self._cancelled_turn_tool_calls.clear()
-                                        if hasattr(self, "_cancelled_turn_tool_ids"):
-                                            self._cancelled_turn_tool_ids.clear()
-                                        if self._pending_turn_tool_calls:
-                                            orphaned = list(self._pending_turn_tool_calls)
-                                            self._pending_turn_tool_calls.clear()
-                                            self._schedule_tool_cancellation(orphaned, reason="Superseded by new turn")
+                                        if not self._is_gate1_preroll_active():
+                                            self._reset_turn_state_for_new_utterance()
                                         with self._addressee_audio_lock:
                                             self._addressee_turn_audio.clear()
-                                        self._reset_gate1_turn_buffer()
-                                        self._pending_turn_audio_slices.clear()
-                                        self._pending_assistant_chunks.clear()
+                                        if self._gate1_turn_verified or self._gate1_turn_rejected:
+                                            self._reset_gate1_turn_buffer()
 
                                 # Accumulate pre-barge-in + pre-roll + active voiced speech into biometric buffer
                                 # AFTER any turn reset so onset syllables are never wiped.
@@ -3658,21 +3740,36 @@ class LiveSessionEngine:
                                 and now - self._last_user_speech >= 0.85
                             ):
                                 local_speech_active = False
+                                gate1_rejected = False
+                                gate1_sent_anything = True
                                 if self._is_gate1_preroll_active():
-                                    self._flush_gate1_preroll_if_verified(force_short=True)
+                                    if self._flush_gate1_preroll_if_verified(force_short=True):
+                                        was_forwarding = True
+                                    gate1_rejected = bool(self._gate1_turn_rejected)
+                                    gate1_sent_anything = bool(self._gate1_turn_verified)
                                     self._reset_gate1_turn_buffer()
-                                if self._user_speaking:
-                                    self._user_speaking = False
-                                    if self.is_speaking:
-                                        self._ui("set_state", "SPEAKING")
-                                    else:
-                                        self._set_model_thinking(True)
-                                if self._server_turn_acked:
+                                    if gate1_sent_anything and not gate1_rejected:
+                                        self._enqueue_upstream({"end_of_turn": True})
+                                        was_forwarding = False
+                                if gate1_rejected or not gate1_sent_anything:
+                                    self._turn_audio_needs_reset = True
+                                    if self._user_speaking:
+                                        self._user_speaking = False
+                                        self._refresh_state()
                                     self._local_turn_pending_ack = False
-                                    self.arm_watchdog_timer()
                                 else:
-                                    self._local_turn_pending_ack = True
-                                    self._local_turn_ended_at = now
+                                    if self._user_speaking:
+                                        self._user_speaking = False
+                                        if self.is_speaking:
+                                            self._ui("set_state", "SPEAKING")
+                                        else:
+                                            self._set_model_thinking(True)
+                                    if self._server_turn_acked:
+                                        self._local_turn_pending_ack = False
+                                        self.arm_watchdog_timer()
+                                    else:
+                                        self._local_turn_pending_ack = True
+                                        self._local_turn_ended_at = now
                             elif (
                                 getattr(self, "_local_turn_pending_ack", False)
                                 and not self._user_speaking
@@ -3694,8 +3791,8 @@ class LiveSessionEngine:
                                 .tobytes()
                             )
 
-                        self._forward_audio_chunk(raw, samples, has_vocal_speech=has_vocal_speech)
-                        was_forwarding = True
+                        if self._forward_audio_chunk(raw, samples, has_vocal_speech=has_vocal_speech):
+                            was_forwarding = True
 
                         if now - last_level_update >= 0.05:
                             self._ui("set_audio_level", energy)
@@ -3768,7 +3865,8 @@ class LiveSessionEngine:
                 if role == "user":
                     if self._addressee_pipeline is not None:
                         self._is_authorized_turn = False
-                        self._authorized_voice_id = None
+                        if not getattr(self, "_gate1_turn_verified", False):
+                            self._authorized_voice_id = None
                         self._text_turn_active = False
                         self._text_prompt_authorized = False
                         self._suppress_current_turn_audio = False
@@ -3778,8 +3876,6 @@ class LiveSessionEngine:
                         name="normalize-transcript",
                     )
                 elif role == "assistant":
-                    if self._addressee_pipeline and hasattr(self._addressee_pipeline, "soft_cues"):
-                        self._addressee_pipeline.soft_cues.record_system_action()
                     if self._addressee_pipeline and hasattr(self._addressee_pipeline, "record_ai_utterance"):
                         self._addressee_pipeline.record_ai_utterance(text)
                 label = "Assistant" if role == "assistant" else "User"
@@ -4032,10 +4128,7 @@ class LiveSessionEngine:
 
                         is_suppressed = getattr(self, "_suppress_current_turn_audio", False)
                         is_eval_active = self._is_eval_actively_running()
-                        has_enrolled_voices = bool(
-                            self._addressee_pipeline
-                            and getattr(getattr(self._addressee_pipeline, "speaker_verifier", None), "is_enrolled", False)
-                        )
+                        has_enrolled_voices = self._is_biometric_verification_active()
                         authorized_voice = getattr(self, "_authorized_voice_id", None)
                         is_voice_registered = (
                             (not has_enrolled_voices)

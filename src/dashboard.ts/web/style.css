@@ -1158,6 +1158,11 @@ input[type="range"]::-webkit-slider-thumb:hover {
     pointer-events: none;
 }
 
+label.switch {
+    pointer-events: auto;
+    cursor: pointer;
+}
+
 .switch input {
     opacity: 0;
     width: 0;

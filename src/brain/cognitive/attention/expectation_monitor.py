@@ -52,6 +52,7 @@ class OverdueExpectationAlert:
     is_imminent: bool
     exempt_from_tom_suppression: bool = True
     channel_id: str = ""
+    due_conf: float = 0.5
 
 
 class ExpectationMonitor:
@@ -210,6 +211,7 @@ class ExpectationMonitor:
                     is_imminent=is_imminent,
                     exempt_from_tom_suppression=True,
                     channel_id=channel_id,
+                    due_conf=float(getattr(c, "due_conf", 0.5)),
                 ))
 
         alerts.sort(key=lambda a: (-a.current_priority, a.slack_hours))

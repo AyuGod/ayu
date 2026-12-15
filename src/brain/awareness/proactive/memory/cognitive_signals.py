@@ -19,6 +19,7 @@ from brain.awareness.proactive.contracts import (
     ProactivePOV,
     SituationSnapshot,
     UserFlowState,
+    resolve_max_tier,
 )
 
 
@@ -65,9 +66,23 @@ class MemoryCognitiveSignals:
         # 1. Commitment & Expectation SLA alerts
         try:
             overdue = self._cog.expectation_monitor.check_overdue_expectations(now=curr)
+            c_items = getattr(getattr(self._cog.expectation_monitor, "commitment_engine", None), "items", {}) or {}
             for alert in overdue[:3]:
                 raw_cp = str(alert.counterparty or "").strip()
                 display_cp = _resolve_counterparty_name(self._cog, raw_cp)
+                c_obj = c_items.get(alert.commitment_id) if isinstance(c_items, dict) else None
+                due_conf = float(
+                    getattr(c_obj, "due_conf", getattr(alert, "due_conf", 0.5))
+                    if c_obj is not None
+                    else getattr(alert, "due_conf", 0.5)
+                )
+                is_unresolved_numeric = (
+                    display_cp == "a contact"
+                    or raw_cp.split("@")[0].strip().isdigit()
+                )
+                if is_unresolved_numeric and due_conf < 0.70:
+                    continue
+                is_low_conf = due_conf < 0.70
                 msg = str(alert.title or "")
                 if raw_cp and display_cp and raw_cp != display_cp:
                     msg = msg.replace(raw_cp, display_cp)
@@ -83,7 +98,7 @@ class MemoryCognitiveSignals:
                         dedup_key=f"mem:sla:{alert.commitment_id}",
                         topic="commitments",
                         ttl_s=1800.0,
-                        requires_breakpoint=not alert.is_overdue,
+                        requires_breakpoint=(not alert.is_overdue) or is_low_conf,
                         min_tier=ModalityTier.HUD_WHISPER,
                         max_tier=ModalityTier.SOFT_VOICE_NUDGE,
                         metadata={
@@ -91,6 +106,7 @@ class MemoryCognitiveSignals:
                             "counterparty": alert.counterparty,
                             "slack_hours": alert.slack_hours,
                             "is_overdue": alert.is_overdue,
+                            "due_conf": due_conf,
                         },
                         created_at=curr,
                     )
@@ -118,7 +134,19 @@ class MemoryCognitiveSignals:
                         token_budget=260,
                         now=curr,
                     )
-                    top = next((it for it in items if float(it.score) >= 0.72), None)
+                    def _is_test_artifact(item: Any) -> bool:
+                        blob = " ".join([
+                            str(getattr(item, "content", "") or ""),
+                            str(getattr(item, "source", "") or ""),
+                            str(getattr(item, "actor", "") or ""),
+                            str(getattr(item, "metadata", "") or ""),
+                        ]).lower()
+                        return "testuser" in blob or "test_ingress" in blob
+
+                    top = next(
+                        (it for it in items if float(it.score) >= 0.80 and not _is_test_artifact(it)),
+                        None,
+                    )
                     if top is not None:
                         self._last_assoc_ts = curr
                         events.append(
@@ -135,7 +163,7 @@ class MemoryCognitiveSignals:
                                 ttl_s=900.0,
                                 requires_breakpoint=True,
                                 min_tier=ModalityTier.ORB_AURA_PULSE,
-                                max_tier=ModalityTier.SOFT_VOICE_NUDGE,
+                                max_tier=resolve_max_tier("speak_memory_associations", ModalityTier.HUD_WHISPER),
                                 metadata={"doc": base_name, "score": float(top.score)},
                                 created_at=curr,
                             )

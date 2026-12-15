@@ -68,6 +68,15 @@ class SocialPolicyEngine:
         self._dispatch_count: dict[str, int] = {}
         self._delivered_hashes: dict[str, float] = {}
         self._last_voice_turn_ts: float = 0.0
+        self._consecutive_ignores: int = 0
+
+    def record_user_engagement(self, engaged: bool) -> None:
+        """Track user reciprocity: 2+ consecutive ignores softly demote voice nudges."""
+        with self._lock:
+            if engaged:
+                self._consecutive_ignores = 0
+            else:
+                self._consecutive_ignores += 1
 
     # ── Ingestion & Cooldowns ────────────────────────────────────────────────
 
@@ -231,6 +240,7 @@ class SocialPolicyEngine:
             "CRITICAL_ALERT": ModalityTier.URGENT_VOICE_INTERRUPT,
         }
         tier = mapping.get(ch.value, ModalityTier.HUD_WHISPER)
+        tier = ModalityTier(max(int(event.min_tier), int(tier)))
 
         try:
             from core.thresholds import get_threshold
@@ -239,7 +249,19 @@ class SocialPolicyEngine:
         except Exception:
             active_min_score = 0.45
 
+        try:
+            from core.settings import get_setting
+
+            speak_in_deep_flow = bool(get_setting("proactive", "speak_in_deep_flow", False))
+            speak_in_hard_veto = bool(get_setting("proactive", "speak_in_hard_veto", False))
+            speak_in_absolute_veto = bool(get_setting("proactive", "speak_in_absolute_veto", False))
+        except Exception:
+            speak_in_deep_flow = False
+            speak_in_hard_veto = False
+            speak_in_absolute_veto = False
+
         # Voice-first breakpoint promotion: prefer SOFT_VOICE_NUDGE over unseen HUD_WHISPER
+        is_return_opening = bool(getattr(sit, "just_returned_from_hold", False))
         if (
             voice_ok
             and tier == ModalityTier.HUD_WHISPER
@@ -250,17 +272,21 @@ class SocialPolicyEngine:
                     UserFlowState.IDLE_PRESENT,
                     UserFlowState.RETURNED_FROM_AWAY,
                 )
+                or (is_return_opening and sit.flow_state == UserFlowState.ACTIVE_TASK)
                 or (sit.flow_state == UserFlowState.ACTIVE_TASK and score >= active_min_score)
+                or (sit.flow_state == UserFlowState.DEEP_FLOW and speak_in_deep_flow)
+                or (sit.flow_state == UserFlowState.HARD_VETO and (speak_in_hard_veto or speak_in_absolute_veto))
             )
         ):
             tier = ModalityTier.SOFT_VOICE_NUDGE
 
         # Social etiquette guards:
-        # 1. Never interrupt DEEP_FLOW with voice unless critical
+        # 1. Never interrupt DEEP_FLOW with voice unless critical (or speak_in_deep_flow enabled)
         if (
             tier >= ModalityTier.SOFT_VOICE_NUDGE
             and sit.flow_state == UserFlowState.DEEP_FLOW
             and not critical
+            and not speak_in_deep_flow
         ):
             tier = ModalityTier.HUD_WHISPER if event.severity >= 0.50 else ModalityTier.ORB_AURA_PULSE
 
@@ -273,6 +299,14 @@ class SocialPolicyEngine:
                 tier = ModalityTier.ORB_AURA_PULSE
             else:
                 tier = ModalityTier.HUD_WHISPER
+
+        # 4. Social reciprocity backoff: after 2+ consecutive ignored nudges, stay ambient
+        if (
+            self._consecutive_ignores >= 2
+            and not critical
+            and tier >= ModalityTier.SOFT_VOICE_NUDGE
+        ):
+            tier = ModalityTier.HUD_WHISPER
         return tier
 
     # ── Batch Decision Loop ──────────────────────────────────────────────────
@@ -292,6 +326,14 @@ class SocialPolicyEngine:
         """
         curr = time.time() if now is None else now
         with self._lock:
+            is_held_away = bool(getattr(sit, "unresponsive_hold", False)) or sit.flow_state == UserFlowState.AWAY
+            if is_held_away:
+                # Pause TTL decay while user is away/unresponsive so held items survive the break
+                for ev in self._staging.values():
+                    needed_ttl = (curr - ev.created_at) + 300.0
+                    if ev.ttl_s < needed_ttl:
+                        ev.ttl_s = needed_ttl
+
             # Drop expired items first
             expired_keys = [k for k, ev in self._staging.items() if ev.is_expired(curr)]
             for k in expired_keys:
@@ -315,15 +357,29 @@ class SocialPolicyEngine:
             for ev in candidates:
                 score = ev.decayed_priority(curr)
                 critical = ev.severity >= 0.85
+                ultra_critical = ev.severity >= 0.90 or ev.event_type == "INCOMING_CALL"
 
-                # Explicit OS DND or ABSOLUTE privacy lock holds ALL non-critical items in staging
-                # so they aren't wasted unseen or silenced before DND turns off.
-                if not critical and (sit.dnd or sit.veto_class == "ABSOLUTE"):
+                # 1-minute unresponsive hold (keyboard/mouse/voice idle): hold all speeches
+                # except incoming calls / >=0.90 emergencies until the user returns.
+                if is_held_away and not ultra_critical:
                     continue
 
+                # Explicit OS DND or ABSOLUTE privacy lock holds ALL non-critical items in staging
+                # unless `proactive.speak_in_absolute_veto` is enabled.
+                try:
+                    from core.settings import get_setting
+
+                    allow_abs_speak = bool(get_setting("proactive", "speak_in_absolute_veto", False))
+                except Exception:
+                    allow_abs_speak = False
+                if not critical and not allow_abs_speak and (sit.dnd or sit.veto_class == "ABSOLUTE"):
+                    continue
+
+                is_return_opening = bool(getattr(sit, "just_returned_from_hold", False))
                 # Respect Bellman timing DEFER for non-critical, lower-urgency items outside breakpoints
                 if (
                     not critical
+                    and not is_return_opening
                     and ev.urgency < 0.70
                     and sit.timing_action == "DEFER"
                     and sit.flow_state not in (
@@ -338,6 +394,7 @@ class SocialPolicyEngine:
                 if (
                     ev.requires_breakpoint
                     and not critical
+                    and not (is_return_opening and sit.flow_state == UserFlowState.ACTIVE_TASK)
                     and sit.flow_state in (
                         UserFlowState.HARD_VETO,
                         UserFlowState.SPEAKING_OR_LISTENING,
@@ -348,7 +405,7 @@ class SocialPolicyEngine:
                     continue
 
                 # If below dynamic DualController threshold and user isn't at an opening, hold or pulse
-                if score < theta and sit.flow_state not in (
+                if score < theta and not is_return_opening and sit.flow_state not in (
                     UserFlowState.TASK_BREAKPOINT,
                     UserFlowState.RETURNED_FROM_AWAY,
                     UserFlowState.IDLE_PRESENT,
@@ -392,7 +449,41 @@ class SocialPolicyEngine:
             # Coalesce compatible items into ONE human companion turn (max 3 items):
             # When voice is already firing at a breakpoint, fold coalescable HUD items into it
             # instead of emitting separate simultaneous HUD + Voice turns.
-            if voice_batch:
+            is_return_seq = bool(getattr(sit, "just_returned_from_hold", False)) or (
+                sit.flow_state == UserFlowState.RETURNED_FROM_AWAY
+            )
+            if voice_batch and is_return_seq:
+                try:
+                    from core.thresholds import get_threshold
+
+                    max_seq = int(get_threshold("proactive_social", "max_return_sequence", 5))
+                except Exception:
+                    max_seq = 5
+                max_seq = max(1, max_seq)
+                paired = list(zip(voice_batch, voice_tiers))
+                paired.sort(
+                    key=lambda pair: (
+                        1 if pair[0].event_type == "USER_RETURNED_PRESENCE" else 0,
+                        pair[0].decayed_priority(curr),
+                    ),
+                    reverse=True,
+                )
+                for ev, ev_tier in paired[:max_seq]:
+                    dec = SocialDecision(
+                        action="DELIVER",
+                        tier=ev_tier,
+                        events=[ev],
+                        reason=f"Sequential return item at {sit.flow_state.value}",
+                        coalesced=False,
+                        score=ev.decayed_priority(curr),
+                        metadata={"sequential_drain": True},
+                    )
+                    decisions.append(dec)
+                    if auto_commit:
+                        self._mark_dispatched(ev, ev_tier, curr)
+                for ev, _ in paired[max_seq:]:
+                    hud_batch.append(ev)
+            elif voice_batch:
                 remaining_slots = max(0, 3 - len(voice_batch))
                 if remaining_slots > 0 and hud_batch:
                     foldable = [e for e in hud_batch if e.allow_coalesce][:remaining_slots]

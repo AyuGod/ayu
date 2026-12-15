@@ -323,7 +323,19 @@ def instagram_action(
             return "\n".join(lines)
 
         elif action in ("login", "connect", "browser_login"):
-            success = svc.ensure_authenticated(force_relogin=True)
+            force = bool(p.get("force") or p.get("force_relogin"))
+            if not force and svc.is_authenticated():
+                u, _ = svc.load_credentials()
+                svc.get_browser_worker()
+                ig_log(
+                    f"[Auth Engine] Instagram is already logged in and valid (@{u or 'user'}). Skipping login popup."
+                )
+                msg = f"Instagram is already logged in and valid as @{u or 'user'}."
+                if speak:
+                    speak(f"Instagram is already logged in and valid as {u or 'user'}.")
+                return msg
+
+            success = svc.ensure_authenticated(force_relogin=force)
             u, _ = svc.load_credentials()
             if success:
                 msg = f"Instagram automated login completed successfully! Account @{u or 'user'} is authenticated and active."

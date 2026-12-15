@@ -50,6 +50,20 @@ class ModalityTier(enum.IntEnum):
     URGENT_VOICE_INTERRUPT = 4  # Immediate spoken interruption for critical events only
 
 
+def resolve_max_tier(setting_key: str, default_max: ModalityTier) -> ModalityTier:
+    """Promote `default_max` to Tier 3 (`SOFT_VOICE_NUDGE`) when `proactive.<setting_key>` is enabled."""
+    if default_max >= ModalityTier.SOFT_VOICE_NUDGE:
+        return default_max
+    try:
+        from core.settings import get_setting
+
+        if bool(get_setting("proactive", setting_key, False)):
+            return ModalityTier.SOFT_VOICE_NUDGE
+    except Exception:
+        pass
+    return default_max
+
+
 @dataclass
 class ProactiveEvent:
     """Typed trigger emitted by any POV producer onto the proactive bus."""
@@ -144,8 +158,15 @@ class SituationSnapshot:
     mood_label: str = "calm"            # calm | focused | upbeat | frustrated | stressed | exhausted
     pad_affect: tuple[float, float, float] = (0.20, 0.20, 0.65)
     continuous_work_s: float = 0.0
+    away_duration_s: float = 0.0
+    dwell_s: float = 0.0
+    unresponsive_hold: bool = False
+    just_returned_from_hold: bool = False
     seconds_since_last_ai_turn: float = 999.0
     study_active: bool = False
+    cross_device_state: str = "PC_ACTIVE"
+    phone_app: str = ""
+    active_error_signature: str = ""
     screen: ScreenContext = field(default_factory=ScreenContext)
     recent_event_summary: str = ""
 
@@ -173,7 +194,13 @@ class SituationSnapshot:
             "mood_label": self.mood_label,
             "pad_affect": [round(x, 3) for x in self.pad_affect],
             "continuous_work_s": round(self.continuous_work_s, 1),
+            "dwell_s": round(self.dwell_s, 1),
+            "unresponsive_hold": self.unresponsive_hold,
+            "just_returned_from_hold": self.just_returned_from_hold,
             "study_active": self.study_active,
+            "cross_device_state": self.cross_device_state,
+            "phone_app": self.phone_app,
+            "active_error_signature": self.active_error_signature,
             "screen": {
                 "process_name": self.screen.process_name,
                 "category": self.screen.category,
@@ -194,6 +221,7 @@ class SocialDecision:
     reason: str
     coalesced: bool = False
     score: float = 0.0
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass

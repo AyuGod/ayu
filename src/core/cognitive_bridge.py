@@ -200,6 +200,18 @@ class AyuCognitiveBridge:
             delivery=_AyuDeliveryPort(self),
             confirmation=_AyuConfirmationPort(self),
         )
+        self.person_context: Any = None
+        try:
+            from brain.cognitive.memory.person_context import PersonContextTracker
+
+            conn = getattr(self.cognitive, "conn", None)
+            if conn is not None:
+                self.person_context = PersonContextTracker(
+                    conn,
+                    embedder=getattr(self.cognitive, "embedder", None),
+                )
+        except Exception as exc:
+            logger.debug("[CognitiveBridge] PersonContextTracker init skipped: %s", exc)
 
         mgc_dir = (self.workspace_root / ".config" / "mgc") if workspace_root else MGC_DIR
         self.mgc = MgcAdapter.auto(
@@ -225,6 +237,24 @@ class AyuCognitiveBridge:
         self.proactive = self.proactive_adapter.coordinator
         self.situation = self.proactive.situation
         try:
+            sb = getattr(getattr(self.cognitive, "engine", None), "session_baseline", None)
+            if sb is not None and hasattr(self.situation, "bind_session_baseline"):
+                self.situation.bind_session_baseline(sb)
+        except Exception:
+            pass
+        self.doubt_clarifier: Any = None
+        try:
+            from brain.cognitive.doubts import DoubtClarifier
+            self.doubt_clarifier = DoubtClarifier()
+        except Exception:
+            self.doubt_clarifier = None
+        self.vad_analyzer: Any = None
+        try:
+            from brain.cognitive.sensory.vad_worker import AcousticCoherenceAnalyzer
+            self.vad_analyzer = AcousticCoherenceAnalyzer()
+        except Exception:
+            self.vad_analyzer = None
+        try:
             from brain.awareness.proactive.system.runtime_signals import emit_security_alert_signal
             self.cognitive.action_gate.set_security_alert_callback(emit_security_alert_signal)
         except Exception:
@@ -235,6 +265,27 @@ class AyuCognitiveBridge:
         self._lid_name_cache: dict[str, str] = {}
         self._recent_ingress_mirrors: dict[tuple[str, str], dict[str, Any]] = {}
         self._wire_phone_bridge(in_memory=in_memory)
+        if not in_memory:
+            self.restore_open_loops(limit=3)
+
+    def restore_open_loops(self, *, limit: int = 3) -> int:
+        """Load top unresolved ProspectiveMemory intentions into WorkingFocusManager for continuity."""
+        eng = getattr(self.cognitive, "engine", None)
+        prosp = getattr(self.cognitive, "prospective", None)
+        focus = getattr(eng, "focus", None) or getattr(self.cognitive, "focus", None)
+        if prosp is None or focus is None:
+            return 0
+        restored = 0
+        try:
+            items = prosp.get_pending(limit=limit) if hasattr(prosp, "get_pending") else []
+            for it in items[:limit]:
+                content = str(getattr(it, "content", "") or "").strip()
+                if content and hasattr(focus, "push"):
+                    focus.push(content, source="open_loop_restore", salience=0.65)
+                    restored += 1
+        except Exception:
+            pass
+        return restored
 
     def _wire_phone_bridge(self, *, in_memory: bool = False) -> None:
         """Route PhoneBridge notifications into Cognitive/MGC and start AdbPhoneDaemon if enabled."""
@@ -250,6 +301,11 @@ class AyuCognitiveBridge:
                 except Exception:
                     pass
         self.phone_bridge = pb
+        if getattr(self, "situation", None) is not None and hasattr(self.situation, "bind_phone_bridge"):
+            try:
+                self.situation.bind_phone_bridge(pb)
+            except Exception:
+                pass
         if getattr(self, "proactive", None) is not None and hasattr(self.proactive, "communication"):
             try:
                 self.proactive.communication.bind_phone_bridge(pb)
@@ -279,7 +335,7 @@ class AyuCognitiveBridge:
 
             if is_call:
                 try:
-                    from brain.awareness.proactive.contracts import ModalityTier, ProactiveEvent, ProactivePOV
+                    from brain.awareness.proactive.contracts import ModalityTier, ProactiveEvent, ProactivePOV, resolve_max_tier
                     from connections.phone.call_policy import classify_call, record_last_caller
 
                     cls = classify_call(raw_sender, env.text_body or "")
@@ -291,18 +347,16 @@ class AyuCognitiveBridge:
                         )
                         return
 
-                    if raw_sender:
+                    call_age_s = float(meta.get("call_age_s") or 0.0)
+                    is_stale_call = bool(meta.get("is_stale_call", False)) or (call_age_s >= 120.0)
+
+                    if raw_sender and not is_stale_call:
                         record_last_caller(
                             sender_title=raw_sender,
                             text_body=env.text_body or "",
                             app_pkg=env.app_pkg,
                         )
 
-                    tier = (
-                        ModalityTier.URGENT_VOICE_INTERRUPT
-                        if cls.is_priority
-                        else ModalityTier.SOFT_VOICE_NUDGE
-                    )
                     caller = cls.display_name or raw_sender or "Someone"
                     call_dedup_key = f"phone:call:{app_label.lower()}:{caller.lower()}"
                     now_ts = time.time()
@@ -319,34 +373,73 @@ class AyuCognitiveBridge:
                     is_native_dialer = any(
                         tok in env.app_pkg.lower() for tok in ("dialer", "incallui", "telecom")
                     )
-                    call_msg = (
-                        f"{caller} is calling"
-                        if is_native_dialer
-                        else f"{caller} is calling via {app_label}"
-                    )
-                    ev = ProactiveEvent(
-                        pov=ProactivePOV.SYSTEM,
-                        event_type="INCOMING_CALL",
-                        title=f"Incoming {app_label} call",
-                        message=call_msg,
-                        severity=0.92 if cls.is_priority else 0.72,
-                        urgency=0.95 if cls.is_priority else 0.70,
-                        confidence=0.95,
-                        dedup_key=call_dedup_key,
-                        topic="phone_call",
-                        ttl_s=45.0,
-                        requires_breakpoint=False,
-                        min_tier=tier,
-                        max_tier=tier,
-                        metadata={
-                            "app_pkg": env.app_pkg,
-                            "app_label": app_label,
-                            "caller": caller,
-                            "is_incoming_call": True,
-                            "call_category": cls.category,
-                            "is_priority_call": cls.is_priority,
-                        },
-                    )
+                    if is_stale_call:
+                        mins = max(1, int(round(call_age_s / 60.0)))
+                        unit = "minute" if mins == 1 else "minutes"
+                        call_msg = (
+                            f"{caller} was trying to reach you {mins} {unit} ago"
+                            if is_native_dialer
+                            else f"{caller} was trying to reach you on {app_label} {mins} {unit} ago"
+                        )
+                        ev = ProactiveEvent(
+                            pov=ProactivePOV.SYSTEM,
+                            event_type="MISSED_CALL",
+                            title=f"Missed {app_label} call",
+                            message=call_msg,
+                            severity=0.60 if cls.is_priority else 0.45,
+                            urgency=0.55 if cls.is_priority else 0.40,
+                            confidence=0.90,
+                            dedup_key=f"phone:missed_call:{app_label.lower()}:{caller.lower()}",
+                            topic="phone_call",
+                            ttl_s=300.0,
+                            requires_breakpoint=True,
+                            min_tier=ModalityTier.HUD_WHISPER,
+                            max_tier=ModalityTier.SOFT_VOICE_NUDGE,
+                            metadata={
+                                "app_pkg": env.app_pkg,
+                                "app_label": app_label,
+                                "caller": caller,
+                                "is_incoming_call": False,
+                                "is_stale_call": True,
+                                "call_age_s": round(call_age_s, 1),
+                                "call_category": cls.category,
+                                "is_priority_call": cls.is_priority,
+                            },
+                        )
+                    else:
+                        tier = (
+                            ModalityTier.URGENT_VOICE_INTERRUPT
+                            if cls.is_priority
+                            else ModalityTier.SOFT_VOICE_NUDGE
+                        )
+                        call_msg = (
+                            f"{caller} is calling"
+                            if is_native_dialer
+                            else f"{caller} is calling via {app_label}"
+                        )
+                        ev = ProactiveEvent(
+                            pov=ProactivePOV.SYSTEM,
+                            event_type="INCOMING_CALL",
+                            title=f"Incoming {app_label} call",
+                            message=call_msg,
+                            severity=0.92 if cls.is_priority else 0.72,
+                            urgency=0.95 if cls.is_priority else 0.70,
+                            confidence=0.95,
+                            dedup_key=call_dedup_key,
+                            topic="phone_call",
+                            ttl_s=45.0,
+                            requires_breakpoint=False,
+                            min_tier=tier,
+                            max_tier=tier,
+                            metadata={
+                                "app_pkg": env.app_pkg,
+                                "app_label": app_label,
+                                "caller": caller,
+                                "is_incoming_call": True,
+                                "call_category": cls.category,
+                                "is_priority_call": cls.is_priority,
+                            },
+                        )
                     self.proactive.emit_event(ev)
                 except Exception as exc:
                     logger.debug("[CognitiveBridge] Incoming call proactive note: %s", exc)
@@ -356,6 +449,7 @@ class AyuCognitiveBridge:
                 "app_pkg": env.app_pkg,
                 "app_label": app_label,
                 "is_group": env.is_group,
+                "directed": not env.is_group,
                 "is_phone_notification": True,
                 "source": "phone_notification",
                 "raw_sender_title": raw_sender,
@@ -385,7 +479,7 @@ class AyuCognitiveBridge:
 
         def _on_phone_connected(serial: str, transport: str, model: str) -> None:
             try:
-                from brain.awareness.proactive.contracts import ModalityTier, ProactiveEvent, ProactivePOV
+                from brain.awareness.proactive.contracts import ModalityTier, ProactiveEvent, ProactivePOV, resolve_max_tier
 
                 label = model or serial
                 ev = ProactiveEvent(
@@ -393,15 +487,15 @@ class AyuCognitiveBridge:
                     event_type="PHONE_CONNECTED",
                     title="Phone bridge connected",
                     message=f"Phone ({label}) just connected over {transport}; notifications and phone tools are now active.",
-                    severity=0.72,
-                    urgency=0.68,
+                    severity=0.35,
+                    urgency=0.30,
                     confidence=0.95,
                     dedup_key="sys:phone_connected",
                     topic="phone_bridge",
                     ttl_s=120.0,
-                    requires_breakpoint=False,
-                    min_tier=ModalityTier.SOFT_VOICE_NUDGE,
-                    max_tier=ModalityTier.SOFT_VOICE_NUDGE,
+                    requires_breakpoint=True,
+                    min_tier=ModalityTier.ORB_AURA_PULSE,
+                    max_tier=resolve_max_tier("speak_quiet_phone_status", ModalityTier.HUD_WHISPER),
                     metadata={"serial": serial, "transport": transport, "model": model},
                 )
                 self.proactive.emit_event(ev)
@@ -609,6 +703,138 @@ class AyuCognitiveBridge:
             self._lid_name_cache[key] = resolved
         return resolved or None
 
+    def notify_addressee_gate(self, action: str) -> None:
+        """Forward AddresseeGate verdict into SocialPolicyEngine reciprocity tracking."""
+        if getattr(self, "proactive", None) is None:
+            return
+        try:
+            act = str(action or "").upper().strip()
+            if act == "RESPOND":
+                self.proactive.policy.record_user_engagement(True)
+        except Exception:
+            pass
+
+    def process_audio_frame(self, pcm_samples: Any, *, is_remote_audio_active: bool = False) -> float | None:
+        """Feed live mic PCM frames through AcousticCoherenceAnalyzer into SituationEngine."""
+        if getattr(self, "vad_analyzer", None) is None or getattr(self, "situation", None) is None:
+            return None
+        try:
+            snap = self.vad_analyzer.analyze_frame(pcm_samples, is_remote_audio_active=is_remote_audio_active)
+            prob = float(getattr(snap, "speech_probability", 0.0) or 0.0)
+            self.situation.update_voice_state(vad_prob=prob)
+            return prob
+        except Exception:
+            return None
+
+    def _emit_clarification_doubt(self, hint: dict[str, Any], *, platform: str) -> None:
+        """Route ambiguous sender hints through DoubtClarifier into ProactiveCoordinator."""
+        if getattr(self, "proactive", None) is None or not hint.get("needs_clarification"):
+            return
+        try:
+            raw_sender = str(hint.get("raw_sender") or "unknown")
+            cands = [(str(c), 0.75) for c in (hint.get("candidates") or [])]
+            spoken = str(hint.get("hint") or f"Who is '{raw_sender}' on {platform}?")
+            dc = getattr(self, "doubt_clarifier", None)
+            if dc is not None and hasattr(dc, "should_ask"):
+                if not dc.should_ask(raw_sender, entity_type="CONTACT"):
+                    return
+                if hasattr(dc, "build_prompt"):
+                    prompt = dc.build_prompt(raw_sender, candidates=cands, entity_type="CONTACT")
+                    if prompt is not None and getattr(prompt, "spoken_text", ""):
+                        spoken = prompt.spoken_text
+            from brain.awareness.proactive.contracts import ModalityTier, ProactiveEvent, ProactivePOV
+
+            self.proactive.emit_event(
+                ProactiveEvent(
+                    pov=ProactivePOV.MEMORY,
+                    event_type="AMBIGUOUS_SENDER_DOUBT",
+                    title=f"Clarify sender: {raw_sender}",
+                    message=spoken,
+                    severity=0.40,
+                    urgency=0.35,
+                    confidence=0.80,
+                    dedup_key=f"doubt:sender:{platform}:{raw_sender.lower()}",
+                    topic="sender_disambiguation",
+                    ttl_s=600.0,
+                    requires_breakpoint=True,
+                    min_tier=ModalityTier.HUD_WHISPER,
+                    max_tier=ModalityTier.SOFT_VOICE_NUDGE,
+                    metadata={"platform": platform, "raw_sender": raw_sender, "candidates": hint.get("candidates", [])},
+                )
+            )
+        except Exception as exc:
+            logger.debug("[CognitiveBridge] DoubtClarifier emit skipped: %s", exc)
+
+    def _evaluate_person_context(
+        self,
+        *,
+        platform: str,
+        sender_id: str,
+        sender_name: str,
+        text: str,
+        direction: str,
+        ts: Any = None,
+        source_msg_id: str = "",
+    ) -> None:
+        """Run zero-LLM per-person contradiction & drift analysis on normalized MGC turns."""
+        tracker = getattr(self, "person_context", None)
+        if tracker is None or not text.strip():
+            return
+        try:
+            eng = getattr(self.cognitive, "engine", None)
+            book = getattr(eng, "book", None)
+            msg_ts = float(ts) if isinstance(ts, (int, float)) else None
+            anomalies = tracker.observe_message(
+                platform=platform,
+                sender_id=sender_id,
+                sender_name=sender_name,
+                text=text,
+                direction=direction,
+                ts=msg_ts,
+                source_msg_id=source_msg_id,
+                address_book=book,
+            )
+            if not anomalies or getattr(self, "proactive", None) is None:
+                return
+            from brain.awareness.proactive.contracts import ModalityTier, ProactiveEvent, ProactivePOV
+
+            for anom in anomalies[:2]:
+                is_contra = anom.anomaly_type == "PERSON_CONTRADICTION"
+                self.proactive.emit_event(
+                    ProactiveEvent(
+                        pov=ProactivePOV.MEMORY,
+                        event_type=anom.anomaly_type,
+                        title=(
+                            f"Context mismatch: {anom.display_name}"
+                            if is_contra
+                            else f"Behavior shift: {anom.display_name}"
+                        ),
+                        message=anom.format_summary(),
+                        severity=0.72 if is_contra else 0.48,
+                        urgency=0.68 if is_contra else 0.40,
+                        confidence=min(0.95, max(0.55, anom.score)),
+                        dedup_key=f"person:{anom.anomaly_type.lower()}:{anom.person_id}:{int(anom.current_ts // 300)}",
+                        topic="person_context",
+                        ttl_s=1800.0,
+                        requires_breakpoint=True,
+                        min_tier=ModalityTier.HUD_WHISPER,
+                        max_tier=ModalityTier.SOFT_VOICE_NUDGE if is_contra else ModalityTier.HUD_WHISPER,
+                        metadata={
+                            "person_id": anom.person_id,
+                            "display_name": anom.display_name,
+                            "platform": anom.platform,
+                            "past_platform": anom.past_platform,
+                            "past_text": anom.past_text[:200],
+                            "current_text": anom.current_text[:200],
+                            "nli_contradiction": round(anom.nli_contradiction, 3),
+                            "semantic_sim": round(anom.semantic_sim, 3),
+                            "score": round(anom.score, 3),
+                        },
+                    )
+                )
+        except Exception as exc:
+            logger.debug("[CognitiveBridge] PersonContext evaluation note: %s", exc)
+
     def _on_mgc_envelope(self, envelope: dict[str, Any]) -> dict[str, Any]:
         """Forward every normalized MGC message envelope into CognitiveAdapter."""
         try:
@@ -702,8 +928,18 @@ class AyuCognitiveBridge:
                     meta["clarification_hint"] = hint
                     if isinstance(envelope.get("metadata"), dict):
                         envelope["metadata"]["clarification_hint"] = hint
+                    self._emit_clarification_doubt(hint, platform=platform)
 
             res = self.cognitive.on_message(envelope)
+            self._evaluate_person_context(
+                platform=platform,
+                sender_id=sender_id,
+                sender_name=raw_sender,
+                text=str(envelope.get("text") or ""),
+                direction=direction,
+                ts=envelope.get("timestamp"),
+                source_msg_id=str(envelope.get("id") or envelope.get("msg_id") or ""),
+            )
             return res
         except Exception as exc:
             logger.warning("[CognitiveBridge] on_message error: %s", exc, exc_info=True)

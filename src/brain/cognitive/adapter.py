@@ -168,7 +168,17 @@ class CognitiveAdapter:
             watcher=self.watcher,
         )
         # Keep HotIndex unified between M2 EpisodicMemoryManager & AyuEngine
+        self.conn = self.db_conn
         self.episodic.hot = self.engine.hot
+        self.db_flusher: Any = None
+        if db_target and db_target != ":memory:":
+            try:
+                from brain.cognitive.learning.db_flusher import AsyncBatchDatabaseFlusher
+
+                self.db_flusher = AsyncBatchDatabaseFlusher(db_target)
+                self.db_flusher.start()
+            except Exception:
+                self.db_flusher = None
         self.rules = ExplicitUserRules()
         self.expectation_monitor = ExpectationMonitor(
             conn=self.db_conn,
@@ -905,6 +915,11 @@ class CognitiveAdapter:
                 self.engine.stop_pc_monitor()
             except Exception:
                 pass
+            if getattr(self, "db_flusher", None) is not None:
+                try:
+                    self.db_flusher.stop(wait_drain=True)
+                except Exception:
+                    pass
             if self.db_conn:
                 try:
                     self.db_conn.close()

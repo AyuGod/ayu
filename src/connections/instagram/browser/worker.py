@@ -171,6 +171,15 @@ class BrowserInstagramWorker(threading.Thread):
                             pass
                         break
                     else:
+                        if injected_cookies:
+                            try:
+                                self.service._authenticated = True
+                                self.service._invalidated_sessionid = None
+                                if not load_unified_config().get("instagram_browser_authenticated"):
+                                    save_unified_config({"instagram_browser_authenticated": True})
+                            except Exception:
+                                pass
+
                         last_poll_time = 0.0
                         last_story_poll_time = 0.0
                         last_insta_mtime = 0.0
@@ -753,6 +762,9 @@ class BrowserInstagramWorker(threading.Thread):
                     if (["Active now", "Search", "Details", "Seen", "Message...", "New message", "Replies", "Tap and hold to react"].includes(text)) continue;
                     if (/^\d{1,2}:\d{2}\s*(?:AM|PM|am|pm)?$/i.test(text)) continue;
                     if (/^\d+\+?\s+new messages?$/i.test(text)) continue;
+                    if (/^\d+\s*[smhdwy]$/i.test(text)) continue;
+                    if (/^\d+\s*(?:sec|min|hr|hour|day|week|month|year)s?(?:\s+ago)?$/i.test(text)) continue;
+                    if (/^(?:active\s+.*|seen(?:\s+.*)?|sent(?:\s+.*)?|just\s+now|typing\.{0,3})$/i.test(text)) continue;
                     if (/^(?:yesterday|today|monday|tuesday|wednesday|thursday|friday|saturday|sunday)$/i.test(text)) continue;
 
                     const style = window.getComputedStyle(row);
@@ -801,6 +813,9 @@ class BrowserInstagramWorker(threading.Thread):
                     if (["Active now", "Search", "Details", "Seen", "Message...", "New message", "Replies", "Tap and hold to react"].includes(text)) continue;
                     if (/^\d{1,2}:\d{2}\s*(?:AM|PM|am|pm)?$/i.test(text)) continue;
                     if (/^\d+\+?\s+new messages?$/i.test(text)) continue;
+                    if (/^\d+\s*[smhdwy]$/i.test(text)) continue;
+                    if (/^\d+\s*(?:sec|min|hr|hour|day|week|month|year)s?(?:\s+ago)?$/i.test(text)) continue;
+                    if (/^(?:active\s+.*|seen(?:\s+.*)?|sent(?:\s+.*)?|just\s+now|typing\.{0,3})$/i.test(text)) continue;
                     if (/^(?:yesterday|today|monday|tuesday|wednesday|thursday|friday|saturday|sunday)$/i.test(text)) continue;
 
                     const bRect = b.getBoundingClientRect();
@@ -833,6 +848,14 @@ class BrowserInstagramWorker(threading.Thread):
                 if re.match(r"^\d{1,2}:\d{2}\s*(?:AM|PM|am|pm)?$", t, re.IGNORECASE):
                     continue
                 if re.match(r"^\d+\+?\s+new messages?$", t, re.IGNORECASE):
+                    continue
+                if re.match(r"^\d+\s*[smhdwy]$", t, re.IGNORECASE):
+                    continue
+                if re.match(r"^\d+\s*(?:sec|min|hr|hour|day|week|month|year)s?(?:\s+ago)?$", t, re.IGNORECASE):
+                    continue
+                if re.match(r"^(?:active\s+.*|seen(?:\s+.*)?|sent(?:\s+.*)?|just\s+now|typing\.{0,3})$", t, re.IGNORECASE):
+                    continue
+                if re.match(r"^(?:yesterday|today|monday|tuesday|wednesday|thursday|friday|saturday|sunday)$", t, re.IGNORECASE):
                     continue
                 if t.lower() in (
                     "active now",
@@ -1150,7 +1173,8 @@ class BrowserInstagramWorker(threading.Thread):
             ):
                 continue
 
-            needs_inspect = is_baseline_run or (last_msg not in seen_sigs) or is_unread
+            thread_sig = f"{tid}:{last_msg}"
+            needs_inspect = is_baseline_run or (thread_sig not in seen_sigs)
             if not needs_inspect:
                 continue
 
@@ -1168,6 +1192,7 @@ class BrowserInstagramWorker(threading.Thread):
             new_incoming_messages: list[str] = []
             messages_to_record: list[dict[str, Any]] = []
 
+            seen_sigs.add(thread_sig)
             seen_sigs.add(last_msg)
 
             if thread_messages:

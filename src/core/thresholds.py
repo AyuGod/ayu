@@ -146,7 +146,7 @@ DEFAULT_THRESHOLDS: dict[str, dict[str, Any]] = {
     "speech_filters": {
         "arbiter_high_threshold": 0.75,
         "arbiter_low_threshold": 0.45,
-        "default_speaker_similarity_threshold": 0.28,
+        "default_speaker_similarity_threshold": 0.50,
         "intent_high_threshold": 0.75,
         "input_idle_threshold_s": 30.0,
         "input_poll_interval_s": 2.0,

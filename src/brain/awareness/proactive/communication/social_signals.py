@@ -19,6 +19,7 @@ from brain.awareness.proactive.contracts import (
     ProactivePOV,
     SituationSnapshot,
     UserFlowState,
+    resolve_max_tier,
 )
 
 
@@ -191,7 +192,7 @@ class CommunicationSocialSignals:
                 summary = str(rec.get("summary") or rec.get("preview") or "").strip()
                 companion_note = str(rec.get("companion_note") or "").strip()
                 spoken_sender = _format_spoken_sender(str(rec.get("sender") or ""))
-                urgency = float(rec.get("urgency") or 0.7)
+                urgency = float(rec["urgency"]) if rec.get("urgency") is not None else 0.7
                 try:
                     from core.thresholds import get_threshold
 
@@ -217,6 +218,25 @@ class CommunicationSocialSignals:
                     except Exception:
                         pass
                 is_crit = urgency >= crit_th
+                is_group = bool(rec.get("is_group", False))
+                is_directed = bool(rec.get("mentioned", False) or rec.get("directed", not is_group))
+                is_generic_group = is_group and not is_directed
+                low_info = cat == "INFO" and urgency < 0.55
+                clamped_urg = max(0.10, min(0.95, urgency))
+
+                if low_info:
+                    min_tier = ModalityTier.ORB_AURA_PULSE
+                    max_tier = resolve_max_tier("speak_routine_notifications", ModalityTier.HUD_WHISPER)
+                    sev = min(0.50, clamped_urg)
+                elif is_generic_group and not is_crit:
+                    min_tier = ModalityTier.HUD_WHISPER
+                    max_tier = resolve_max_tier("speak_routine_notifications", ModalityTier.HUD_WHISPER)
+                    sev = min(0.55, clamped_urg)
+                else:
+                    min_tier = ModalityTier.HUD_WHISPER if urgency < 0.80 else ModalityTier.SOFT_VOICE_NUDGE
+                    max_tier = ModalityTier.URGENT_VOICE_INTERRUPT if is_crit else ModalityTier.SOFT_VOICE_NUDGE
+                    sev = clamped_urg
+
                 msg_body = f"{summary} — {companion_note}" if companion_note else summary
                 chash = str(rec.get("content_hash") or "").strip()
                 events.append(
@@ -225,15 +245,15 @@ class CommunicationSocialSignals:
                         event_type="INFORMATIVE_MESSAGE_VOICE",
                         title=f"Message from {spoken_sender}",
                         message=msg_body[:260],
-                        severity=max(0.65, min(0.95, urgency)),
-                        urgency=max(0.65, min(0.95, urgency)),
+                        severity=sev,
+                        urgency=clamped_urg,
                         confidence=float(rec.get("confidence") or 0.85),
                         dedup_key=f"comm:inf:{cat}:{chash or summary[:40]}".lower(),
                         topic=f"informative:{cat}".lower(),
                         ttl_s=900.0,
-                        requires_breakpoint=False,
-                        min_tier=ModalityTier.SOFT_VOICE_NUDGE,
-                        max_tier=ModalityTier.URGENT_VOICE_INTERRUPT if is_crit else ModalityTier.SOFT_VOICE_NUDGE,
+                        requires_breakpoint=urgency < 0.80,
+                        min_tier=min_tier,
+                        max_tier=max_tier,
                         metadata={**rec, "spoken_sender": spoken_sender, "companion_note": companion_note},
                         created_at=curr,
                     )

@@ -8,6 +8,7 @@ into natural, emotionally resonant human-companion speech & UI payloads.
 from __future__ import annotations
 
 import uuid
+from pathlib import Path
 from typing import Any
 
 from brain.awareness.proactive.contracts import (
@@ -61,6 +62,28 @@ def _contextual_opener(
             else "Quick thing whenever you have a moment"
         )
     return "Heads-up"
+
+
+_SOUL_DIRECTIVE_CACHE: str | None = None
+
+
+def _load_soul_voice_directive() -> str:
+    """Load concise voice/tone directive from SOUL.md (cached)."""
+    global _SOUL_DIRECTIVE_CACHE
+    if _SOUL_DIRECTIVE_CACHE is not None:
+        return _SOUL_DIRECTIVE_CACHE
+    base = "Composed, calm, high signal-to-noise, zero filler, crisp 1-2 sentence delivery."
+    try:
+        soul_path = Path(__file__).resolve().parents[3] / "memory" / "vault" / "raw" / "SOUL.md"
+        if soul_path.is_file():
+            txt = soul_path.read_text(encoding="utf-8", errors="ignore")
+            if "Zero Filler" in txt and "High signal-to-noise" in txt:
+                _SOUL_DIRECTIVE_CACHE = base
+                return base
+    except Exception:
+        pass
+    _SOUL_DIRECTIVE_CACHE = base
+    return base
 
 
 class CompanionPhrasing:
@@ -125,6 +148,11 @@ class CompanionPhrasing:
             else ""
         )
 
+        no_narration = (
+            " No-Narration rule: speak directly in first/second person; NEVER narrate or state what app, "
+            "window, or file is open unless directly tied to an open commitment or a struggle/break transition."
+        )
+        ev_types = ",".join(dict.fromkeys(e.event_type for e in events))
         has_incoming_call = any(e.event_type == "INCOMING_CALL" for e in events)
         has_informative_voice = any(e.event_type == "INFORMATIVE_MESSAGE_VOICE" for e in events)
         if has_incoming_call:
@@ -135,11 +163,11 @@ class CompanionPhrasing:
             cat = str(meta.get("call_category") or "normal")
             is_pri = bool(meta.get("is_priority_call", False))
             spoken_prompt = (
-                f"[Dynamic Incoming Call Alert for {user_name} (caller={caller}, channel={app_label}, "
+                f"[Incoming Call for {user_name} (caller={caller}, channel={app_label}, "
                 f"priority={is_pri}, category={cat}, tone={tone})]: "
-                f"Inform {user_name} naturally and dynamically in 1 short conversational sentence "
-                "(varying your wording like a real human companion in their natural language/vibe, "
-                "never using a rigid template). Mention who is calling and where if relevant."
+                f"Tell {user_name} directly in 1 short conversational sentence "
+                "(varying your wording naturally, no rigid template). Mention who is calling and where if relevant."
+                f"{no_narration}"
             )
         elif has_informative_voice:
             inf_items = []
@@ -148,24 +176,31 @@ class CompanionPhrasing:
                     s_name = str(e.metadata.get("spoken_sender") or "someone")
                     summ = str(e.metadata.get("summary") or e.message)
                     note = str(e.metadata.get("companion_note") or "")
-                    item = f"{s_name}: {summ}" + (f" (companion advice: {note})" if note else "")
+                    item = f"{s_name}: {summ}" + (f" (note: {note})" if note else "")
                     inf_items.append(item)
                 else:
                     inf_items.append(f"{e.title} — {e.message}")
             inf_bullets = "; ".join(inf_items)
             spoken_prompt = (
-                f"[Proactive Companion Message Alert for {user_name} (tone={tone})]: {inf_bullets}. "
-                f"Speak naturally from your own side to {user_name} in 1-2 conversational sentences like a loyal human companion "
-                f"(e.g., '{user_name}, Farhan is asking about taking the keys as he is going to college — you should quickly take them'). "
-                "Include all helpful context, add a brief caring suggestion from your side, and do NOT mention the messaging app/platform unless relevant."
+                f"[Direct Message Context for {user_name} (events={ev_types}, tone={tone})]: {inf_bullets}. "
+                f"Speak directly in first/second person to {user_name} in 1-2 natural sentences "
+                "(no third-person summarizer framing, do not mention the messaging app unless relevant)."
+                f"{no_narration}{coalesce_guard}"
             )
         elif eff_tier >= ModalityTier.URGENT_VOICE_INTERRUPT:
             spoken_prompt = (
-                f"[Calm Direct Companion Notice for {user_name} (tone={tone}){commit_hint}]: {bullets}. "
-                f"Alert the user calmly, crisply, and clearly in 1 sentence without robotic tags.{coalesce_guard}"
+                f"[Direct Urgent Context for {user_name} (events={ev_types}, tone={tone}){commit_hint}]: {bullets}. "
+                f"Tell {user_name} directly and calmly in 1 crisp sentence without robotic tags."
+                f"{no_narration}{coalesce_guard}"
             )
         else:
             stance_hint = affect.care_stance.value if affect is not None else "WARM_PRESENCE"
+            soul_cue = _load_soul_voice_directive()
+            wit_cue = " Light, dry composed wit allowed." if stance_hint == "CURIOUS_COMPANION" else ""
+            prep_ev = next((e for e in events if e.event_type == "SPECULATIVE_PREP_READY"), None)
+            prep_hint = ""
+            if prep_ev is not None and isinstance(prep_ev.metadata, dict) and prep_ev.metadata.get("draft_reply"):
+                prep_hint = " Present the pre-drafted reply naturally and ask if you should send it."
             tone_cue = ""
             try:
                 from speech.tone import ToneEngine
@@ -175,9 +210,11 @@ class CompanionPhrasing:
             except Exception:
                 pass
             spoken_prompt = (
-                f"[Natural Human Companion Check-in for {user_name} ({opener} | tone={tone}, stance={stance_hint}{tone_cue}){commit_hint}]: "
-                f"{bullets}. Share warmly in 1-2 natural conversational sentences like a thoughtful human friend; "
-                f"never sound robotic or repeat system headers.{coalesce_guard}"
+                f"[Direct Companion Context for {user_name} (events={ev_types}, opener={opener}, tone={tone}, stance={stance_hint}{tone_cue}){commit_hint}]: "
+                f"{bullets}. Persona: {soul_cue}{wit_cue}{prep_hint} "
+                f"Speak directly to {user_name} in 1-2 natural first/second-person sentences; "
+                f"never repeat system headers or third-person narration."
+                f"{no_narration}{coalesce_guard}"
             )
 
         try:
@@ -190,6 +227,7 @@ class CompanionPhrasing:
 
         meta: dict[str, Any] = {
             "coalesced": decision.coalesced,
+            "sequential_drain": bool((decision.metadata or {}).get("sequential_drain", False)),
             "reason": decision.reason,
             "intervenability": round(sit.intervenability, 3),
             "score": round(decision.score, 3),

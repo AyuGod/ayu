@@ -166,3 +166,7 @@ def get_phone_platform_regex(*, map_path: Path | None = None) -> re.Pattern[str]
 def get_non_chat_noise_regex(*, map_path: Path | None = None) -> re.Pattern[str]:
     return _get_compiled(map_path)["noise_rx"]
 
+
+def get_messaging_packages(*, map_path: Path | None = None) -> frozenset[str]:
+    return frozenset(_get_compiled(map_path)["pkg_to_channel"].keys())
+

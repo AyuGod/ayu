@@ -44,8 +44,58 @@ _IGNORED_NOTIF_PKGS: frozenset[str] = frozenset({
 })
 
 _RE_NOTIF_RECORD = re.compile(r"NotificationRecord\([^)]*?pkg=([^\s)]+)[^)]*?key=([^\s)]+)")
-_RE_TITLE = re.compile(r"android\.title=(?:String\s*\()?([^\r\n)]+)")
-_RE_TEXT = re.compile(r"android\.text=(?:String\s*\()?([^\r\n)]+)")
+_RE_TITLE = re.compile(r"android\.title=(?:(?:(?:Spannable|Spanned)?String|CharSequence)\s*(\()?)?([^\r\n]+)")
+_RE_TEXT = re.compile(r"android\.text=(?:(?:(?:Spannable|Spanned)?String|CharSequence)\s*(\()?)?([^\r\n]+)")
+_RE_GROUP_CONV = re.compile(r"(?:android\.isGroupConversation|isGroupConversation)\s*=\s*true", re.IGNORECASE)
+_RE_CONV_TITLE = re.compile(r"android\.conversationTitle=(?:(?:(?:Spannable|Spanned)?String|CharSequence)\s*(\()?)?([^\r\n]+)")
+_RE_NOTIF_WHEN = re.compile(r"\bwhen=(\d{10,16})(?:/\d+)?\b")
+
+
+def _extract_notification_when_s(block: str) -> float | None:
+    """Extract Android notification `when` timestamp in epoch seconds."""
+    m = _RE_NOTIF_WHEN.search(block)
+    if not m:
+        return None
+    try:
+        raw_val = float(m.group(1))
+        return raw_val / 1000.0 if raw_val >= 1e12 else raw_val
+    except ValueError:
+        return None
+
+
+def _extract_android_field(pattern: re.Pattern[str], block: str) -> str:
+    m = pattern.search(block)
+    if not m:
+        return ""
+    has_paren = bool(m.group(1))
+    val = m.group(2).strip()
+    if has_paren and val.endswith(")"):
+        val = val[:-1].strip()
+    return val
+_RE_SENDER_PREFIX = re.compile(r"^([A-Za-z][A-Za-z0-9 _.-]{1,28}):\s+\S")
+_NON_GROUP_PREFIXES: frozenset[str] = frozenset({
+    "note", "subject", "re", "fwd", "fw", "otp", "code", "alert", "reminder", "time", "date", "status",
+})
+
+_EXTRA_ALLOWED_NOTIF_PKGS: frozenset[str] = frozenset({
+    # SMS / RCS
+    "com.google.android.apps.messaging",
+    "com.android.mms",
+    "com.samsung.android.messaging",
+    "com.oneplus.mms",
+    "com.miui.mms",
+    # Dialer / Phone
+    "com.google.android.dialer",
+    "com.android.dialer",
+    "com.samsung.android.dialer",
+    "com.android.incallui",
+    "com.samsung.android.incallui",
+    "com.android.server.telecom",
+    # Calendar
+    "com.google.android.calendar",
+    "com.samsung.android.calendar",
+    "com.android.calendar",
+})
 _RE_MDNS_ENDPOINT = re.compile(r"_adb-tls-connect\._tcp\s+([^\s:]+:\d+)")
 _RE_WLAN_IP = re.compile(r"\bsrc\s+(\d{1,3}(?:\.\d{1,3}){3})\b")
 _RE_CALL_CATEGORY = re.compile(r"\bcategory=call\b", re.IGNORECASE)
@@ -130,25 +180,70 @@ def is_incoming_call_notification(pkg: str, title: str, body: str, raw_block: st
     if raw_block and (
         _RE_CALL_CATEGORY.search(raw_block)
         or _RE_CALL_STYLE.search(raw_block)
-        or _RE_FULLSCREEN_INTENT.search(raw_block)
     ):
         return True
+    if raw_block and _RE_FULLSCREEN_INTENT.search(raw_block):
+        # fullScreenIntent is also used by alarms (DeskClock) and OEM updaters;
+        # only treat it as a call when it comes from a dialer/messaging/VoIP app.
+        if pkg in _get_allowed_notif_pkgs() and not re.search(r"\bcategory=(?:alarm|reminder|sys|status)\b", raw_block, re.IGNORECASE):
+            return True
     combined = f"{title} {body}".strip()
-    if combined and _RE_CALL_TEXT.search(combined):
+    if combined and _RE_CALL_TEXT.search(combined) and pkg in _get_allowed_notif_pkgs():
         return True
     return False
 
 
-def parse_dumpsys_notifications_detailed(raw: str) -> dict[str, tuple[str, str, str, bool]]:
+def _get_allowed_notif_pkgs() -> frozenset[str]:
+    try:
+        from connections.social_map import get_messaging_packages
+
+        return get_messaging_packages() | _EXTRA_ALLOWED_NOTIF_PKGS
+    except Exception:
+        return _EXTRA_ALLOWED_NOTIF_PKGS | frozenset({
+            "com.whatsapp",
+            "com.whatsapp.w4b",
+            "com.instagram.android",
+            "org.telegram.messenger",
+            "com.discord",
+            "com.Slack",
+            "com.google.android.gm",
+            "com.microsoft.office.outlook",
+            "org.thoughtcrime.securesms",
+            "com.microsoft.teams",
+            "com.facebook.orca",
+        })
+
+
+def is_group_conversation_notification(pkg: str, title: str, body: str, raw_block: str = "") -> bool:
+    """Detect Android group conversations from MessagingStyle/conversationTitle/Sender: Message cues."""
+    if raw_block:
+        if _RE_GROUP_CONV.search(raw_block):
+            return True
+        conv_t = _extract_android_field(_RE_CONV_TITLE, raw_block).lower()
+        if conv_t and conv_t not in ("null", "none"):
+            return True
+    t_clean = (title or "").strip()
+    if re.search(r"\(\d+\s+messages?\)", t_clean, re.IGNORECASE):
+        return True
+    bm = _RE_SENDER_PREFIX.match((body or "").strip())
+    if bm:
+        prefix = bm.group(1).strip()
+        if prefix.lower() not in _NON_GROUP_PREFIXES and prefix.lower() != t_clean.lower():
+            return True
+    return False
+
+
+def parse_dumpsys_notifications_with_when(raw: str) -> dict[str, tuple[str, str, str, bool, bool, float | None]]:
     """
     Parse `adb shell dumpsys notification --noredact` into
-    `{key: (pkg, title, text, is_incoming_call)}`.
-    Skips system UI noise and empty notifications.
+    `{key: (pkg, title, text, is_incoming_call, is_group, when_s)}`.
+    Drops non-messaging/email/calendar/call packages completely.
     """
     if not raw:
         return {}
 
-    results: dict[str, tuple[str, str, str, bool]] = {}
+    allowed_pkgs = _get_allowed_notif_pkgs()
+    results: dict[str, tuple[str, str, str, bool, bool, float | None]] = {}
     matches = list(_RE_NOTIF_RECORD.finditer(raw))
     for i, m in enumerate(matches):
         pkg = m.group(1).strip()
@@ -159,19 +254,45 @@ def parse_dumpsys_notifications_detailed(raw: str) -> dict[str, tuple[str, str, 
         end = matches[i + 1].start() if (i + 1) < len(matches) else min(len(raw), start + 2500)
         block = raw[start:end]
 
-        t_m = _RE_TITLE.search(block)
-        x_m = _RE_TEXT.search(block)
-        title = t_m.group(1).strip().rstrip(")") if t_m else ""
-        body = x_m.group(1).strip().rstrip(")") if x_m else ""
+        title = _extract_android_field(_RE_TITLE, block)
+        body = _extract_android_field(_RE_TEXT, block)
         if not title and not body:
             continue
         if title.lower() in ("null", "none") and body.lower() in ("null", "none"):
             continue
         is_call = is_incoming_call_notification(pkg, title, body, block)
+        if not is_call and pkg not in allowed_pkgs:
+            continue
         if _is_non_chat_noise(pkg, title, body, is_call):
             continue
-        results[key] = (pkg, title[:180], body[:600], is_call)
+        is_group = False if is_call else is_group_conversation_notification(pkg, title, body, block)
+        when_s = _extract_notification_when_s(block)
+        results[key] = (pkg, title[:180], body[:600], is_call, is_group, when_s)
     return results
+
+
+def parse_dumpsys_notifications_rich(raw: str) -> dict[str, tuple[str, str, str, bool, bool]]:
+    """
+    Parse `adb shell dumpsys notification --noredact` into
+    `{key: (pkg, title, text, is_incoming_call, is_group)}`.
+    Drops non-messaging/email/calendar/call packages completely.
+    """
+    return {
+        k: (pkg, title, body, is_call, is_group)
+        for k, (pkg, title, body, is_call, is_group, _when_s) in parse_dumpsys_notifications_with_when(raw).items()
+    }
+
+
+def parse_dumpsys_notifications_detailed(raw: str) -> dict[str, tuple[str, str, str, bool]]:
+    """
+    Parse `adb shell dumpsys notification --noredact` into
+    `{key: (pkg, title, text, is_incoming_call)}`.
+    Skips system UI noise, non-messaging packages, and empty notifications.
+    """
+    return {
+        k: (pkg, title, body, is_call)
+        for k, (pkg, title, body, is_call, _is_group) in parse_dumpsys_notifications_rich(raw).items()
+    }
 
 
 def parse_dumpsys_notifications(raw: str) -> dict[str, tuple[str, str, str]]:
@@ -323,6 +444,8 @@ class AdbPhoneDaemon:
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
         self._active_serial: str | None = None
+        self._last_disconnect_ts: dict[str, float] = {}
+        self._model_cache: dict[str, str] = {}
         self._tcpip_promoted_serials: set[str] = set()
         self._active_notifs: dict[str, tuple[str, str, str]] = {}
         self._seen_store_path: Path | None = Path(seen_store_path) if seen_store_path else None
@@ -482,12 +605,20 @@ class AdbPhoneDaemon:
                     screen_on = wm.group(1).lower() == "awake"
             fg_pkg = ""
             page_hint = ""
+            media_active = False
             if screen_on:
                 w_res = self._run_adb("-s", serial, "shell", "dumpsys", "window", "displays", timeout=2.0)
                 if w_res and w_res.returncode == 0 and w_res.stdout:
                     fm = _RE_CURRENT_FOCUS.search(w_res.stdout)
                     if fm:
                         fg_pkg = fm.group(1).strip()
+                # Mask sensitive apps (banking, password managers, authenticators)
+                low_pkg = fg_pkg.lower()
+                if any(tok in low_pkg for tok in ("bank", "paytm", "phonepe", "gpay", "upi", "1password", "bitwarden", "keepass", "authenticator")):
+                    fg_pkg = "SENSITIVE"
+                m_res = self._run_adb("-s", serial, "shell", "dumpsys", "media_session", timeout=2.0)
+                if m_res and m_res.returncode == 0 and m_res.stdout:
+                    media_active = "state=PlaybackState {state=3" in m_res.stdout or "active=true" in m_res.stdout.lower()
                 if fg_pkg in _get_browser_pkgs():
                     try:
                         from core.thresholds import get_threshold
@@ -525,6 +656,7 @@ class AdbPhoneDaemon:
                 screen_on=screen_on,
                 foreground_pkg=fg_pkg,
                 page_hint=page_hint,
+                media_active=media_active,
             )
         except Exception:
             pass
@@ -533,33 +665,39 @@ class AdbPhoneDaemon:
         res = self._run_adb("-s", serial, "shell", "dumpsys", "notification", "--noredact", timeout=6.0)
         if res is None or res.returncode != 0:
             return
-        detailed = parse_dumpsys_notifications_detailed(res.stdout)
-        current = {k: (pkg, title, body) for k, (pkg, title, body, _c) in detailed.items()}
+        detailed = parse_dumpsys_notifications_with_when(res.stdout)
+        current = {k: (pkg, title, body) for k, (pkg, title, body, _c, _g, _w) in detailed.items()}
         prev = self._active_notifs
         now = time.time()
         cutoff = now - self._seen_ttl_s
         seen_dirty = False
 
         # New notifications -> POSTED (skip already-seen content hashes across reconnects/restarts)
-        for key, (pkg, title, body, is_call) in detailed.items():
+        for key, (pkg, title, body, is_call, is_group, when_s) in detailed.items():
             if key not in prev:
+                call_age_s = max(0.0, now - when_s) if (when_s is not None and 0.0 <= (now - when_s) < 86400.0 * 7) else 0.0
+                is_stale_call = bool(is_call and call_age_s >= 120.0)
                 chash = self._notif_hash(pkg, title, body)
-                effective_cutoff = (now - 45.0) if is_call else cutoff
+                effective_cutoff = (now - 45.0) if (is_call and not is_stale_call) else cutoff
                 if self._seen_hashes.get(chash, 0.0) >= effective_cutoff:
                     continue
-                if not is_call:
+                if not is_call or is_stale_call:
                     self._seen_hashes[chash] = now
                     seen_dirty = True
                 else:
                     self._seen_hashes[chash] = now
+                notif_meta: dict[str, Any] = {"is_incoming_call": is_call}
+                if is_call and when_s is not None:
+                    notif_meta["call_age_s"] = round(call_age_s, 1)
+                    notif_meta["is_stale_call"] = is_stale_call
                 self.phone_bridge.ingest_envelope({
                     "app_pkg": pkg,
                     "sender_title": title,
                     "text_body": body,
                     "thread_key": key,
-                    "is_group": False,
+                    "is_group": is_group,
                     "action_taken": "POSTED",
-                    "metadata": {"is_incoming_call": is_call},
+                    "metadata": notif_meta,
                 })
 
         if seen_dirty:
@@ -579,42 +717,84 @@ class AdbPhoneDaemon:
 
         self._active_notifs = current
 
+    @staticmethod
+    def _device_identity(serial: str) -> str:
+        """Normalize Wi-Fi ADB `ip:ephemeral_port` to `ip` so port rotations share identity."""
+        s = (serial or "").strip()
+        if ":" in s:
+            host, _port = s.rsplit(":", 1)
+            if host:
+                return host
+        return s
+
+    def _get_cached_model(self, serial: str) -> str:
+        dev_id = self._device_identity(serial)
+        cached = self._model_cache.get(dev_id) or self._model_cache.get(serial)
+        if cached:
+            return cached
+        m_res = self._run_adb("-s", serial, "shell", "getprop", "ro.product.model", timeout=2.5)
+        model = m_res.stdout.strip() if (m_res and m_res.returncode == 0 and m_res.stdout) else ""
+        if model:
+            self._model_cache[dev_id] = model
+            self._model_cache[serial] = model
+        return model
+
+    def _handle_online_serial(self, serial: str, now_m: float | None = None) -> bool:
+        """Update active serial and fire `on_connect` only after >=120s true offline hysteresis."""
+        curr_m = time.monotonic() if now_m is None else now_m
+        prev_serial = self._active_serial
+        dev_id = self._device_identity(serial)
+        prev_id = self._device_identity(prev_serial) if prev_serial else ""
+        was_offline = prev_serial is None
+        same_lan_ip = bool(prev_id and prev_id == dev_id)
+        if prev_serial != serial:
+            logger.info("[AdbPhoneDaemon] Phone bridge ONLINE (%s)", serial)
+        self._active_serial = serial
+        if not (was_offline and callable(self._on_connect)):
+            return False
+        if same_lan_ip:
+            return False
+        last_off = self._last_disconnect_ts.get(dev_id)
+        if last_off is not None and (curr_m - last_off) < 120.0:
+            return False
+        if (curr_m - self._last_connect_notify_ts) < 120.0 and self._last_connect_notify_ts > 0.0:
+            return False
+        self._last_connect_notify_ts = curr_m
+        transport = "Wi-Fi" if ":" in serial else "USB"
+        model = self._get_cached_model(serial)
+        try:
+            self._on_connect(serial, transport, model)
+            return True
+        except Exception:
+            return False
+
+    def _handle_offline(self, now_m: float | None = None) -> None:
+        if self._active_serial is not None:
+            curr_m = time.monotonic() if now_m is None else now_m
+            dev_id = self._device_identity(self._active_serial)
+            if dev_id:
+                self._last_disconnect_ts[dev_id] = curr_m
+            logger.info("[AdbPhoneDaemon] Phone out of range; bridge standby.")
+            self._active_serial = None
+            self._active_notifs.clear()
+            if self.phone_bridge.coverage_monitor is not None:
+                self.phone_bridge.coverage_monitor.mark_degraded("android_adb", detail="out_of_range")
+
     def _run_loop(self) -> None:
         backoff_s = 5.0
         while not self._stop_event.is_set():
             try:
                 serial = self._connect_if_in_range()
                 if serial:
-                    was_offline = self._active_serial is None
-                    if self._active_serial != serial:
-                        logger.info("[AdbPhoneDaemon] Phone bridge ONLINE (%s)", serial)
-                    self._active_serial = serial
+                    self._handle_online_serial(serial)
                     backoff_s = 5.0
-                    if was_offline and callable(self._on_connect):
-                        now_m = time.monotonic()
-                        if (now_m - self._last_connect_notify_ts) >= 60.0:
-                            self._last_connect_notify_ts = now_m
-                            transport = "Wi-Fi" if ":" in serial else "USB"
-                            model = ""
-                            m_res = self._run_adb("-s", serial, "shell", "getprop", "ro.product.model", timeout=2.5)
-                            if m_res and m_res.returncode == 0:
-                                model = m_res.stdout.strip()
-                            try:
-                                self._on_connect(serial, transport, model)
-                            except Exception:
-                                pass
                     if self.phone_bridge.coverage_monitor is not None:
                         self.phone_bridge.coverage_monitor.record_heartbeat("android_adb")
                     self._poll_notifications_once(serial)
                     self._poll_phone_presence(serial)
                     self._stop_event.wait(self.poll_sec)
                 else:
-                    if self._active_serial is not None:
-                        logger.info("[AdbPhoneDaemon] Phone out of range; bridge standby.")
-                        self._active_serial = None
-                        self._active_notifs.clear()
-                        if self.phone_bridge.coverage_monitor is not None:
-                            self.phone_bridge.coverage_monitor.mark_degraded("android_adb", detail="out_of_range")
+                    self._handle_offline()
                     self._stop_event.wait(backoff_s)
                     backoff_s = min(15.0, backoff_s * 1.25)
             except Exception as exc:

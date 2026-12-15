@@ -63,6 +63,7 @@ class ProactiveAdapter:
         self._bg_running = False
         self._bg_thread: threading.Thread | None = None
         self._pending_voice_turns: deque[CompanionTurn] = deque(maxlen=16)
+        self._last_seq_turn_done_ts: float = 0.0
         self.coordinator.add_listener(self._dispatch_turn)
 
     @classmethod
@@ -156,13 +157,24 @@ class ProactiveAdapter:
                 return
 
             def _poll_and_dequeue() -> CompanionTurn | None:
+                try:
+                    from core.thresholds import get_threshold
+
+                    seq_gap_s = float(get_threshold("proactive_social", "return_sequence_gap_s", 3.5))
+                except Exception:
+                    seq_gap_s = 3.5
                 with self._lock:
                     if not self._pending_voice_turns:
                         turns = self.tick()
                         for turn in turns:
                             if turn.tier >= ModalityTier.SOFT_VOICE_NUDGE:
                                 self._pending_voice_turns.append(turn)
-                    return self._pending_voice_turns.popleft() if self._pending_voice_turns else None
+                    if not self._pending_voice_turns:
+                        return None
+                    head = self._pending_voice_turns[0]
+                    if head.metadata.get("sequential_drain") and (time.time() - self._last_seq_turn_done_ts) < seq_gap_s:
+                        return None
+                    return self._pending_voice_turns.popleft()
 
             next_turn = await asyncio.to_thread(_poll_and_dequeue)
 
@@ -173,6 +185,7 @@ class ProactiveAdapter:
                         res = send_fn(next_turn.spoken_prompt)
                         if asyncio.iscoroutine(res):
                             await res
+                        self._last_seq_turn_done_ts = time.time()
                         self.sync_voice_state(ai_turn_completed=True)
                     except Exception as exc:
                         logger.debug("[ProactiveAdapter] Engine speech send note: %s", exc)

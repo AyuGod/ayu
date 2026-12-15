@@ -123,10 +123,19 @@ class SpeechAddresseePipeline:
         # Step-2 / Step-8 Gate-2 NN shadow & telemetry runtime
         self._nn_session_id = f"sess_{int(time.time())}"
         self._nn_proto_seeded = False
+        try:
+            from core.settings import get_setting
+
+            save_nn_audio = bool(get_setting("speech_filters", "nn_telemetry_save_audio", True))
+            max_nn_clips = int(get_setting("speech_filters", "nn_telemetry_max_clips", 500))
+        except Exception:
+            save_nn_audio = True
+            max_nn_clips = 500
         self.nn_telemetry = TurnTelemetryLogger(
             log_path=str(tel_dir / "nn_turns.jsonl"),
             clips_dir=str(tel_dir / "clips"),
-            save_audio=True,
+            save_audio=save_nn_audio,
+            max_clips=max_nn_clips,
         )
         nn_model_path = tel_dir / "addressee_model.npz"
         nn_model = None
@@ -168,11 +177,19 @@ class SpeechAddresseePipeline:
             ArbiterResult with decision (RESPOND, OFFER_CONFIRMATION, SILENCE),
             matched_voice_id, and telemetry payload.
         """
+        biometric_enabled = True
+        try:
+            from core.settings import get_setting
+
+            biometric_enabled = bool(get_setting("speech_filters", "speaker_verification_enabled", True))
+        except Exception:
+            pass
+
         # Fast Gate 0A: Explicit Wake Word ('Hey Jarvis' / 'A.Y.U')
         # Gate 1 (Speaker Verification) is a hard veto even on wake word when enrolled.
         if wake_word_detected:
             matched_voice: str | None = None
-            if self.speaker_verifier.is_enrolled:
+            if biometric_enabled and self.speaker_verifier.is_enrolled:
                 if samples is None or len(samples) < 400:
                     return ArbiterResult(
                         decision=ArbiterDecisionType.SILENCE,
@@ -241,8 +258,7 @@ class SpeechAddresseePipeline:
         sv_details: dict[str, Any] = {}
         bg_voice_detected = False
         bg_voice_details: dict[str, Any] = {}
-        is_enrolled = self.speaker_verifier.is_enrolled
-        is_interlocutor = getattr(soft_eval, "interlocutor_penalty", False) is True
+        is_enrolled = bool(biometric_enabled and self.speaker_verifier.is_enrolled)
         if is_enrolled:
             if samples is not None and len(samples) >= 400:
                 is_match, similarity, matched_voice_id = self.speaker_verifier.verify_speaker(
@@ -274,12 +290,6 @@ class SpeechAddresseePipeline:
 
         # Pillar 4: Three-Way Confirmation Arbiter
         dynamic_th = self.speaker_verifier.get_voice_threshold(matched_voice_id or best_candidate_voice_id)
-        clean_registered_voice = bool(
-            is_enrolled
-            and is_match
-            and not bg_voice_detected
-            and not is_interlocutor
-        )
         metadata = {
             "intent_type": intent_res.intent_type,
             "actionability": intent_res.actionability,
@@ -293,7 +303,6 @@ class SpeechAddresseePipeline:
             "best_candidate_voice_id": best_candidate_voice_id,
             "bg_voice_detected": bg_voice_detected,
             "bg_voice_details": bg_voice_details,
-            "clean_registered_voice": clean_registered_voice,
             "dynamic_threshold": dynamic_th,
             "speaker_z": sv_details.get("speaker_z"),
             "p_owner": sv_details.get("p_owner"),
@@ -408,7 +417,7 @@ class SpeechAddresseePipeline:
         try:
             e5_emb: np.ndarray | None = None
             sem = getattr(self.intent_classifier, "semantic_engine", None)
-            embedder = getattr(sem, "embedder", sem) if sem is not None else None
+            embedder = getattr(sem, "_embedder", getattr(sem, "embedder", sem)) if sem is not None else None
             sem_to_ai = intent_score
             if embedder is not None and getattr(embedder, "is_available", False):
                 if not self._nn_proto_seeded and hasattr(embedder, "embed_batch"):

@@ -7,6 +7,7 @@
     <!-- WebGL 2 Flight Recorder & Overseer Sentinel -->
     <script type="module" src="/.overseer/webgl_sentinel.js"></script>
     <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="ayu.css">
     <link rel="stylesheet" href="/chat/chat.css">
 </head>
 <body>
@@ -77,12 +78,55 @@
                     <div class="hud-section">
                         <div class="section-label">
                             <span>Engine Core</span>
-                            <span class="brand-badge" id="badge-engine">orb.ts</span>
+                            <span class="brand-badge" id="badge-engine">ayu.tsx</span>
                         </div>
                         <div class="btn-group" id="engine-group">
-                            <button class="btn-group-btn" data-engine="orb.js">orb.js</button>
+                            <button class="btn-group-btn active" data-engine="ayu.tsx">ayu.tsx</button>
+                            <button class="btn-group-btn" data-engine="orb.ts">orb.ts</button>
                             <button class="btn-group-btn" data-engine="orbremastered.js">orbremastered.js</button>
-                            <button class="btn-group-btn active" data-engine="orb.ts">orb.ts</button>
+                            <button class="btn-group-btn" data-engine="orb.js">orb.js</button>
+                        </div>
+                    </div>
+
+                    <!-- Helios Dyson-Iris Core (ayu.tsx) Tunables -->
+                    <div class="hud-section" id="ayu-tunables-section">
+                        <div class="section-label">
+                            <span>Helios Core (ayu.tsx)</span>
+                            <span class="brand-badge">DEFAULT</span>
+                        </div>
+                        <div class="btn-group" id="ayu-theme-group">
+                            <button class="btn-group-btn active" data-ayu-theme="0">Helios</button>
+                            <button class="btn-group-btn" data-ayu-theme="1">Pulsar</button>
+                            <button class="btn-group-btn" data-ayu-theme="2">Magnetar</button>
+                            <button class="btn-group-btn" data-ayu-theme="3">Nova</button>
+                        </div>
+                        <div class="slider-row" style="margin-top: 10px;">
+                            <div class="slider-header">
+                                <span>Exploded View Zoom</span>
+                                <span class="slider-val" id="val-ayu-explode">0%</span>
+                            </div>
+                            <input type="range" id="ctrl-ayu-explode" min="0" max="1" step="0.01" value="0">
+                        </div>
+                        <div class="slider-row">
+                            <div class="slider-header">
+                                <span>3D Hex &amp; Words Density</span>
+                                <span class="slider-val" id="val-ayu-density">68%</span>
+                            </div>
+                            <input type="range" id="ctrl-ayu-density" min="0.05" max="1" step="0.01" value="0.68">
+                        </div>
+                        <div class="audio-actions" style="margin-top: 8px;">
+                            <button class="mini-action-btn" id="btn-ayu-explode">
+                                <span>🧩</span> Explode
+                            </button>
+                            <button class="mini-action-btn" id="btn-ayu-mic">
+                                <span>🎙️</span> Voice Live
+                            </button>
+                            <button class="mini-action-btn" id="btn-ayu-cam">
+                                <span>📷</span> Hand Cam
+                            </button>
+                            <button class="mini-action-btn" id="btn-ayu-reset">
+                                <span>↺</span> Reset
+                            </button>
                         </div>
                     </div>
 
@@ -447,7 +491,10 @@
                     </div>
                     <div class="tree-field-row">
                         <span class="tree-field-label">Biometric Access</span>
-                        <span class="tree-info-text green">Verified (Operator ayu)</span>
+                        <div style="display:flex;align-items:center;gap:8px;">
+                            <span id="biometric-status-text" class="tree-info-text green">Enforced</span>
+                            <label class="switch"><input type="checkbox" id="toggle-biometric-access" checked><span class="slider-round"></span></label>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -514,6 +561,7 @@
     <!-- Scripts (Wired with modern TypeScript / ES modules) -->
     <script src="orb.legacy.js"></script>
     <script type="module" src="orb.js"></script>
+    <script type="module" src="ayu.bundle.js"></script>
     <script type="module" src="/chat/chat.js"></script>
     <script type="module" src="script.js"></script>
 </body>

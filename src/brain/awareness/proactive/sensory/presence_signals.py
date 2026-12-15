@@ -17,6 +17,7 @@ from brain.awareness.proactive.contracts import (
     ProactivePOV,
     SituationSnapshot,
     UserFlowState,
+    resolve_max_tier,
 )
 from brain.awareness.proactive.hooks.user_and_focus_hooks import safe_get_study_status
 
@@ -30,8 +31,12 @@ class SensoryPresenceSignals:
         self._last_return_emit: float = 0.0
         self._last_victory_emit: float = 0.0
         self._peak_frustration_seen: float = 0.0
+        self._peak_frustration_driver: str = "none"
+        self._peak_frustration_app: str = ""
         self._last_poll_ts: float = 0.0
         self._last_study_alert: str = ""
+        self._away_started_ts: float | None = None
+        self._max_away_idle_s: float = 0.0
 
     def poll(self, sit: SituationSnapshot, now: float | None = None) -> list[ProactiveEvent]:
         curr = time.time() if now is None else now
@@ -39,7 +44,22 @@ class SensoryPresenceSignals:
         dt = max(0.0, curr - self._last_poll_ts) if self._last_poll_ts else 0.0
         self._last_poll_ts = curr
         decay = math.exp(-dt / 900.0) if dt > 0 else 1.0
-        self._peak_frustration_seen = max(self._peak_frustration_seen * decay, sit.frustration_score)
+        decayed_peak = self._peak_frustration_seen * decay
+        if sit.frustration_score >= decayed_peak:
+            self._peak_frustration_seen = sit.frustration_score
+            drv = str(getattr(sit, "frustration_driver", "none") or "none")
+            if drv != "none":
+                self._peak_frustration_driver = drv
+            proc = str(getattr(getattr(sit, "screen", None), "process_name", "") or "").strip()
+            if proc:
+                self._peak_frustration_app = proc
+        else:
+            self._peak_frustration_seen = decayed_peak
+
+        if sit.flow_state == UserFlowState.AWAY:
+            if self._away_started_ts is None:
+                self._away_started_ts = curr
+            self._max_away_idle_s = max(self._max_away_idle_s, float(getattr(sit, "idle_s", 0.0) or 0.0))
 
         # 1. Return-from-away warm check-in (only once per AFK gap)
         if (
@@ -47,23 +67,43 @@ class SensoryPresenceSignals:
             and self._last_flow == UserFlowState.AWAY
             and (curr - self._last_return_emit) > 600.0
         ):
+            away_dur = max(
+                float(getattr(sit, "away_duration_s", 0.0) or 0.0),
+                self._max_away_idle_s,
+                (curr - self._away_started_ts) if self._away_started_ts is not None else 0.0,
+            )
+            long_away = away_dur >= 300.0
+            self._away_started_ts = None
+            self._max_away_idle_s = 0.0
             self._last_return_emit = curr
             events.append(
                 ProactiveEvent(
                     pov=ProactivePOV.SENSORY,
                     event_type="USER_RETURNED_PRESENCE",
                     title="Welcome back",
-                    message="You're back at the desk; ready whenever you want a quick catch-up.",
-                    severity=0.30,
-                    urgency=0.35,
+                    message=(
+                        "Welcome back — you were away for a bit; ready whenever you want a quick catch-up."
+                        if long_away
+                        else "You're back at the desk; ready whenever you want a quick catch-up."
+                    ),
+                    severity=0.45 if long_away else 0.30,
+                    urgency=0.40 if long_away else 0.35,
                     confidence=0.85,
                     ttl_s=120.0,
                     requires_breakpoint=False,
-                    min_tier=ModalityTier.SILENT_RECORD,
-                    max_tier=ModalityTier.ORB_AURA_PULSE,
+                    min_tier=ModalityTier.HUD_WHISPER if long_away else ModalityTier.SILENT_RECORD,
+                    max_tier=(
+                        ModalityTier.SOFT_VOICE_NUDGE
+                        if long_away
+                        else resolve_max_tier("speak_short_afk_return", ModalityTier.ORB_AURA_PULSE)
+                    ),
+                    metadata={"away_duration_s": round(away_dur, 1)},
                     created_at=curr,
                 )
             )
+        elif sit.flow_state not in (UserFlowState.AWAY, UserFlowState.RETURNED_FROM_AWAY):
+            self._away_started_ts = None
+            self._max_away_idle_s = 0.0
 
         # 2. Multi-signal frustration / stress empathy check-in
         try:
@@ -140,20 +180,45 @@ class SensoryPresenceSignals:
             and (curr - self._last_victory_emit) > 1800.0
         ):
             self._last_victory_emit = curr
+            peak_val = round(self._peak_frustration_seen, 3)
+            peak_drv = self._peak_frustration_driver
+            peak_app = self._peak_frustration_app
             self._peak_frustration_seen = 0.0
+            self._peak_frustration_driver = "none"
+            self._peak_frustration_app = ""
+
+            app_suffix = f" in {peak_app}" if peak_app else ""
+            if peak_drv == "error_loop":
+                vic_msg = f"Looks like that error loop{app_suffix} finally settled down."
+            elif peak_drv == "ping_pong":
+                vic_msg = f"Looks like the window bouncing{app_suffix} finally eased up."
+            elif peak_drv == "input_agitation":
+                vic_msg = f"Looks like things smoothed out{app_suffix} after that frustrating edit stretch."
+            elif peak_drv in ("vocal_stress", "negative_text"):
+                vic_msg = "Sounds like things eased up after that rough stretch."
+            elif peak_drv == "fatigue_strain":
+                vic_msg = "Looks like the strain eased up cleanly."
+            else:
+                vic_msg = f"Looks like things settled down cleanly{app_suffix} after that intense stretch."
+
             events.append(
                 ProactiveEvent(
                     pov=ProactivePOV.SENSORY,
                     event_type="VICTORY_MILESTONE",
                     title="Smooth recovery",
-                    message="Looks like things settled down cleanly after that intense stretch.",
+                    message=vic_msg,
                     severity=0.38,
                     urgency=0.25,
                     confidence=0.78,
                     ttl_s=240.0,
                     requires_breakpoint=True,
                     min_tier=ModalityTier.ORB_AURA_PULSE,
-                    max_tier=ModalityTier.HUD_WHISPER,
+                    max_tier=ModalityTier.SOFT_VOICE_NUDGE,
+                    metadata={
+                        "peak_frustration": peak_val,
+                        "peak_driver": peak_drv,
+                        "peak_app": peak_app,
+                    },
                     created_at=curr,
                 )
             )

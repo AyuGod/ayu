@@ -73,9 +73,12 @@ class SituationEngine:
         self._last_window_change_ts: float = 0.0
         self._window_switch_times: deque[float] = deque(maxlen=40)
         self._prev_idle_s: float = 0.0
+        self._away_started_ts: float | None = None
+        self._last_away_duration_s: float = 0.0
         self._work_session_start_ts: float | None = None
         self._last_active_ts: float = time.time()
         self._returned_until_ts: float = 0.0
+        self._returned_from_hold_until_ts: float = 0.0
         self._visual_breakpoint_until_ts: float = 0.0
         self._last_visual_delta: int = 0
         self._prev_in_call: bool = False
@@ -87,6 +90,19 @@ class SituationEngine:
         self._latest_snapshot: SituationSnapshot | None = None
         self.mood_engine = UserMoodEngine()
         self._cognitive_state_mgr: Any | None = None
+        self._phone_bridge: Any | None = None
+        self._session_baseline: Any | None = None
+        try:
+            from brain.cognitive.sensory.screen_glimpse import ScreenGlimpseReader
+
+            self._screen_glimpse: Any | None = ScreenGlimpseReader()
+        except Exception:
+            self._screen_glimpse = None
+
+    def bind_screen_glimpse(self, reader: Any) -> None:
+        """Bind a custom ScreenGlimpseReader (or test double)."""
+        with self._lock:
+            self._screen_glimpse = reader
 
     # ── External Live Hooks ──────────────────────────────────────────────────
 
@@ -94,6 +110,16 @@ class SituationEngine:
         """Bind `CognitiveStateManager` so live PAD mood updates sync directly into cognitive."""
         with self._lock:
             self._cognitive_state_mgr = state_manager
+
+    def bind_phone_bridge(self, phone_bridge: Any) -> None:
+        """Bind `PhoneBridge` so live phone screen/app/media state fuses into cross-device presence."""
+        with self._lock:
+            self._phone_bridge = phone_bridge
+
+    def bind_session_baseline(self, baseline: Any) -> None:
+        """Bind `SessionBaseline` for personalized circadian silence/activity forecasting."""
+        with self._lock:
+            self._session_baseline = baseline
 
     def notify_user_text(self, text: str, *, now: float | None = None) -> None:
         """Feed user chat or voice transcript text into the PAD mood engine."""
@@ -255,16 +281,39 @@ class SituationEngine:
             self._prev_in_call = bool(hw.call)
 
             # Track AFK -> returned & continuous active focus work
+            try:
+                from core.thresholds import get_threshold
+
+                hold_s = float(get_threshold("proactive_social", "unresponsive_hold_s", 60.0))
+            except Exception:
+                hold_s = 60.0
             idle_s = float(hw.idle_s)
+            if idle_s >= 300.0 and self._away_started_ts is None:
+                self._away_started_ts = curr - idle_s
+            if self._prev_idle_s >= hold_s and idle_s < 5.0:
+                self._returned_from_hold_until_ts = curr + 30.0
             if self._prev_idle_s >= 300.0 and idle_s < 5.0:
+                away_dur = self._prev_idle_s
+                if self._away_started_ts is not None:
+                    away_dur = max(away_dur, curr - self._away_started_ts)
+                self._last_away_duration_s = away_dur
+                self._away_started_ts = None
                 self._returned_until_ts = curr + 30.0
                 self._work_session_start_ts = curr
             elif idle_s >= 180.0:
                 self._work_session_start_ts = None
             elif self._work_session_start_ts is None and idle_s < 30.0:
                 self._work_session_start_ts = curr
+            if idle_s < 300.0 and curr > self._returned_until_ts:
+                self._away_started_ts = None
+                self._last_away_duration_s = 0.0
+            if idle_s >= hold_s:
+                self._returned_from_hold_until_ts = 0.0
             self._prev_idle_s = idle_s
             continuous_work_s = (curr - self._work_session_start_ts) if self._work_session_start_ts else 0.0
+            dwell_s = (curr - self._last_window_change_ts) if self._last_window_change_ts > 0.0 else 0.0
+            unresponsive_hold = idle_s >= hold_s and float(hw.vad) < 0.30 and not self._ai_speaking
+            just_returned_from_hold = curr <= self._returned_from_hold_until_ts and not unresponsive_hold
 
             mood_snap = self._compute_frustration(
                 curr,
@@ -364,6 +413,40 @@ class SituationEngine:
 
             sec_since_turn = (curr - self._last_ai_turn_ts) if self._last_ai_turn_ts > 0 else 999.0
 
+            # Fuse live phone presence into cross-device state
+            cross_state = "PC_ACTIVE" if idle_s < 12.0 else ("AWAY" if idle_s >= 300.0 else "PC_IDLE")
+            phone_app = ""
+            if self._phone_bridge is not None and hasattr(self._phone_bridge, "get_phone_presence"):
+                try:
+                    pp = self._phone_bridge.get_phone_presence(max_age_s=20.0, now=curr) or {}
+                    if pp.get("fresh") and pp.get("screen_on"):
+                        phone_app = str(pp.get("platform") or pp.get("foreground_pkg") or "")
+                        if pp.get("media_active") and idle_s >= 12.0:
+                            cross_state = "PHONE_MEDIA"
+                        elif idle_s < 12.0:
+                            cross_state = "CROSS_DEVICE_MULTITASK"
+                        else:
+                            cross_state = "PHONE_BREAK"
+                except Exception:
+                    pass
+            elif flow == UserFlowState.DEEP_FLOW:
+                cross_state = "PC_DEEP"
+
+            active_err_sig = ""
+            if self._screen_glimpse is not None and not is_sens:
+                try:
+                    gl = self._screen_glimpse.maybe_glimpse(
+                        process_name=screen.process_name,
+                        is_sensitive=is_sens,
+                        dwell_s=dwell_s,
+                        frustration_score=frustration,
+                        now=curr,
+                    )
+                    if gl is not None and gl.error_signature:
+                        active_err_sig = gl.error_signature
+                except Exception:
+                    pass
+
             snap = SituationSnapshot(
                 timestamp=curr,
                 flow_state=flow,
@@ -387,8 +470,19 @@ class SituationEngine:
                 mood_label=mood_snap.mood_label,
                 pad_affect=(mood_snap.pleasure, mood_snap.arousal, mood_snap.dominance),
                 continuous_work_s=continuous_work_s,
+                away_duration_s=(
+                    self._last_away_duration_s
+                    if flow == UserFlowState.RETURNED_FROM_AWAY
+                    else (max(idle_s, curr - self._away_started_ts) if flow == UserFlowState.AWAY and self._away_started_ts is not None else 0.0)
+                ),
+                dwell_s=dwell_s,
+                unresponsive_hold=unresponsive_hold,
+                just_returned_from_hold=just_returned_from_hold,
                 seconds_since_last_ai_turn=sec_since_turn,
                 study_active=bool(study.get("active", False)),
+                cross_device_state=cross_state,
+                phone_app=phone_app,
+                active_error_signature=active_err_sig,
                 screen=screen,
             )
             self._latest_snapshot = snap

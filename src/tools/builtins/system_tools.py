@@ -428,13 +428,33 @@ def execute_call_assistant(
                 "success": True,
             }
 
+        if action not in ("screen", "answer"):
+            return {
+                "status": "error",
+                "success": False,
+                "error": f"Unknown call_assistant action '{action}'.",
+            }
+
         ui = ctx.get("ui")
         session_engine = ctx.get("session_engine")
         speak_fn = getattr(session_engine, "speak", None) if session_engine else None
 
         from actions.call_assistant import find_active_or_incoming_call
         inc = find_active_or_incoming_call(app_filter=app)
-        event_payload: dict[str, Any] = dict(inc or {})
+        if not inc:
+            target_desc = f" on {app}" if app else ""
+            msg = (
+                f"No active or incoming call detected{target_desc}. "
+                "Call proxy was not started. (If you meant to ring your phone to locate it, use phone_adb(action='ring_phone').)"
+            )
+            return {
+                "status": "no_call",
+                "output": msg,
+                "incoming_call": False,
+                "success": False,
+            }
+
+        event_payload: dict[str, Any] = dict(inc)
         if app:
             event_payload["app"] = app
         if caller:
@@ -695,9 +715,10 @@ _SYSTEM_TOOLS = (
         {
             "name": "call_assistant",
             "description": (
-                "[PRIMARY ACTION] Autonomously answers, screens, takes over, or ends live incoming or active voice/video calls "
+                "[PRIMARY ACTION] Autonomously answers, screens, takes over, or ends LIVE incoming or active voice/video calls ONLY "
                 "(Discord, WhatsApp, Google Meet, Telegram, Teams, Phone Link, Zoom, Skype, and browser web calls). "
-                "Use action='answer' (or 'screen') whenever the user says 'incoming call', 'call aa raha hai', 'pick up', 'answer', or mentions an incoming call (e.g. from Discord, WhatsApp). "
+                "Use action='answer' (or 'screen') ONLY when there is an actual incoming or active call (e.g., 'incoming call', 'call aa raha hai', 'pick up the call', 'answer the call'). "
+                "Do NOT use this to ring, buzz, or locate the user's phone (e.g., 'ring my phone', 'ring on my phone', 'find my phone') — use phone_adb(action='ring_phone') instead. "
                 "Use action='check' or 'status' to verify if a call is currently incoming or ringing. "
                 "Use action='take_over' when operator intervenes. "
                 "Use action='hang_up' to conclude and disconnect."

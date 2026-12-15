@@ -15,6 +15,7 @@ from brain.awareness.proactive.contracts import (
     ProactiveEvent,
     ProactivePOV,
     SituationSnapshot,
+    resolve_max_tier,
 )
 from brain.awareness.proactive.hooks.globe_weather_hooks import (
     fetch_approaching_satellites,
@@ -145,7 +146,7 @@ class EnvironmentalWorldSignals:
                         ttl_s=900.0,
                         requires_breakpoint=True,
                         min_tier=ModalityTier.ORB_AURA_PULSE,
-                        max_tier=ModalityTier.HUD_WHISPER,
+                        max_tier=resolve_max_tier("speak_ambient_world_cues", ModalityTier.HUD_WHISPER),
                         metadata=top,
                         created_at=curr,
                     )

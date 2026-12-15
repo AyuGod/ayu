@@ -1154,14 +1154,39 @@ class TurnTelemetryLogger:
         log_path: str = ".telemetry/nn_turns.jsonl",
         clips_dir: str = ".telemetry/clips",
         save_audio: bool = True,
+        max_clips: int = 500,
     ):
         self.log_path = log_path
         self.clips_dir = clips_dir
         self.save_audio = bool(save_audio)
+        self.max_clips = max(0, int(max_clips))
         if os.path.dirname(self.log_path):
             os.makedirs(os.path.dirname(self.log_path), exist_ok=True)
         if self.save_audio:
             os.makedirs(self.clips_dir, exist_ok=True)
+
+    def _prune_old_clips(self) -> None:
+        if self.max_clips <= 0 or not os.path.isdir(self.clips_dir):
+            return
+        try:
+            clips: list[tuple[float, str]] = []
+            with os.scandir(self.clips_dir) as it:
+                for entry in it:
+                    if entry.is_file() and entry.name.endswith(".wav"):
+                        try:
+                            clips.append((entry.stat().st_mtime, entry.path))
+                        except OSError:
+                            pass
+            if len(clips) <= self.max_clips:
+                return
+            clips.sort(key=lambda item: item[0])
+            for _, old_path in clips[: len(clips) - self.max_clips]:
+                try:
+                    os.unlink(old_path)
+                except OSError:
+                    pass
+        except Exception:
+            pass
 
     def _write_wav(self, turn_id: str, audio: np.ndarray, sr: int = 16000) -> str:
         x = np.asarray(audio, dtype=np.float64).reshape(-1)
@@ -1177,6 +1202,7 @@ class TurnTelemetryLogger:
             wf.setsampwidth(2)
             wf.setframerate(int(sr))
             wf.writeframes(pcm16.tobytes())
+        self._prune_old_clips()
         return wav_path
 
     def log_turn(

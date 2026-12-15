@@ -30,6 +30,8 @@ from brain.awareness.proactive.environmental import EnvironmentalWorldSignals
 from brain.awareness.proactive.hooks.cognitive_hooks import SensorEvent, get_event_spine
 from brain.awareness.proactive.hooks.user_and_focus_hooks import safe_get_user_name
 from brain.awareness.proactive.memory import MemoryCognitiveSignals
+from brain.awareness.proactive.memory.curiosity_signals import CuriositySignalProducer
+from brain.awareness.proactive.memory.speculative_prep import SpeculativePrepEngine
 from brain.awareness.proactive.preference_tuner import PreferenceAutoTuner
 from brain.awareness.proactive.reasoning import PreSpeechReasoner
 from brain.awareness.proactive.sensory import SensoryPresenceSignals
@@ -87,6 +89,8 @@ class ProactiveCoordinator:
         self.sensory = SensoryPresenceSignals()
         self.communication = CommunicationSocialSignals()
         self.memory = MemoryCognitiveSignals(cognitive_adapter=cognitive_adapter)
+        self.curiosity = CuriositySignalProducer(cognitive_adapter=cognitive_adapter)
+        self.speculative_prep = SpeculativePrepEngine(cognitive_adapter=cognitive_adapter)
         self.system = SystemRuntimeSignals()
         self.environmental = EnvironmentalWorldSignals()
         self.temporal = TemporalRhythmSignals(routine_store=self.routine_store)
@@ -131,6 +135,8 @@ class ProactiveCoordinator:
 
     def bind_cognitive(self, cognitive_adapter: Any) -> None:
         self.memory.bind_cognitive(cognitive_adapter)
+        self.curiosity.bind_cognitive(cognitive_adapter)
+        self.speculative_prep.bind_cognitive(cognitive_adapter)
         self._bind_cognitive_state_from_adapter(cognitive_adapter)
 
     def add_listener(self, callback: Callable[[CompanionTurn], Any]) -> None:
@@ -342,6 +348,8 @@ class ProactiveCoordinator:
         if _pro_on("social_alerts_enabled"):
             candidates.extend(self.communication.poll(sit, now=curr))
         candidates.extend(self.memory.poll(sit, now=curr))
+        candidates.extend(self.curiosity.poll(sit, now=curr))
+        candidates.extend(self.speculative_prep.poll(sit, now=curr))
         if _pro_on("system_resource_alerts_enabled"):
             candidates.extend(self.system.poll(sit, now=curr))
         if _pro_on("environmental_alerts_enabled"):

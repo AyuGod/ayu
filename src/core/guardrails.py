@@ -42,7 +42,7 @@ THRESHOLD_BOUNDS: dict[str, dict[str, tuple[float | int, float | int]]] = {
         "morning_end_hour": (7, 13),
     },
     "proactive_system": {
-        "ram_warn_pct": (75.0, 96.0),
+        "ram_warn_pct": (75.0, 95.0),
         "ram_crit_pct": (85.0, 99.0),
         "ram_warn_cooldown_s": (60.0, 1800.0),
         "ram_crit_cooldown_s": (30.0, 900.0),
@@ -115,6 +115,19 @@ def sanitize_thresholds_dict(data: dict[str, Any]) -> dict[str, Any]:
             out[sec] = {k: clamp_threshold(sec, k, v) for k, v in vals.items()}
         else:
             out[sec] = vals
+    psys = out.get("proactive_system")
+    if isinstance(psys, dict) and "ram_warn_pct" in psys and "ram_crit_pct" in psys:
+        try:
+            warn_v = float(psys["ram_warn_pct"])
+            crit_v = float(psys["ram_crit_pct"])
+            if crit_v < warn_v + 2.0:
+                crit_hi = float(THRESHOLD_BOUNDS["proactive_system"]["ram_crit_pct"][1])
+                warn_lo = float(THRESHOLD_BOUNDS["proactive_system"]["ram_warn_pct"][0])
+                psys["ram_crit_pct"] = round(min(crit_hi, warn_v + 2.0), 4)
+                if float(psys["ram_crit_pct"]) < warn_v + 2.0:
+                    psys["ram_warn_pct"] = round(max(warn_lo, float(psys["ram_crit_pct"]) - 2.0), 4)
+        except (TypeError, ValueError):
+            pass
     return out
 
 
@@ -189,24 +202,37 @@ def evaluate_voice_guardrail(
     """
     veto_cls = str(getattr(sit, "veto_class", "NONE") or "NONE").upper()
     flow = getattr(getattr(sit, "flow_state", None), "value", str(getattr(sit, "flow_state", "")))
+    speak_in_hard_veto = False
+    speak_in_absolute_veto = False
     try:
         from core.settings import get_setting
 
         if not bool(get_setting("proactive", "voice_enabled", True)):
             return False, "VOICE_DISABLED_IN_SETTINGS"
+        speak_in_hard_veto = bool(get_setting("proactive", "speak_in_hard_veto", False))
+        speak_in_absolute_veto = bool(get_setting("proactive", "speak_in_absolute_veto", False))
     except Exception:
         pass
     if getattr(sit, "ai_speaking", False):
         return False, "AI_SPEAKING"
     if flow == "AWAY":
         return False, "USER_AWAY"
-    if veto_cls == "ABSOLUTE" or getattr(sit, "screen_share", False) or getattr(sit, "password_focus", False):
+    if (
+        (veto_cls == "ABSOLUTE" or getattr(sit, "screen_share", False) or getattr(sit, "password_focus", False))
+        and not speak_in_absolute_veto
+    ):
         return False, "ABSOLUTE_PRIVACY_LOCK"
     if flow == "SPEAKING_OR_LISTENING":
         return False, "USER_SPEAKING_OR_LISTENING"
     if is_critical:
         return True, "CRITICAL_BYPASS"
-    if getattr(sit, "in_call", False) or getattr(sit, "dnd", False) or veto_cls != "NONE" or flow == "HARD_VETO":
+    if (
+        (getattr(sit, "in_call", False) or getattr(sit, "dnd", False) or veto_cls != "NONE" or flow == "HARD_VETO")
+        and not (
+            (veto_cls == "ABSOLUTE" and speak_in_absolute_veto)
+            or (veto_cls != "ABSOLUTE" and speak_in_hard_veto)
+        )
+    ):
         return False, "HARD_VETO_CALL_OR_DND"
     if getattr(sit, "focus_mode", False):
         return False, "FOCUS_MODE_ACTIVE"

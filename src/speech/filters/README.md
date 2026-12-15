@@ -1,69 +1,174 @@
 # Speech Addressee & Speaker Filtering (`src/speech/filters`)
 
-## 1. What We Are Trying to Achieve
-
-A.Y.U. runs an **always-on, full-duplex voice assistant** (via `LiveSessionEngine` in [`../frontend_engine.py`](../frontend_engine.py)). Because the microphone is open in a real room—where other people may speak, media/TV audio may play, and the user frequently talks to family/friends in **English, Hindi, and Romanized Hinglish**—this module must solve **two hard gates** before A.Y.U. responds or executes tools:
-
-1. **Speaker Ownership (Who is speaking?)**
-   - Accept speech **only** from enrolled authorized speaker(s) (e.g., `Boss` in `.voiceprints/`).
-   - Strictly reject unenrolled voices (roommates, family, background speakers, TV/YouTube audio) and mixed/overlapping turns where a second speaker chimes in.
-2. **Addressee Detection (Are they talking to A.Y.U. or to a third person?)**
-   - Distinguish **device-directed speech** (commands, queries, follow-ups meant for A.Y.U.) from **human-directed speech** (talking to someone else in the room, phone calls, thinking aloud), **even when spoken by the enrolled user**.
-   - Avoid both failure modes:
-     - **False Accept (Interruption):** A.Y.U. butts into a human conversation.
-     - **False Reject (Ignored):** A.Y.U. ignores a legitimate request from the owner.
+This package implements A.Y.U.'s **two-gate voice attention & speaker security pipeline** for an always-on, full-duplex microphone in a real room (supporting **English, Hindi, and Romanized Hinglish**).
 
 ---
 
-## 2. Current Architecture (5-Pillar Pipeline)
+## 1. How Everything Works
 
-All components are orchestrated by `SpeechAddresseePipeline` in [`__init__.py`](__init__.py) and invoked at turn boundaries by `LiveSessionEngine._evaluate_addressee_turn()` in [`../frontend_engine.py`](../frontend_engine.py).
+```mermaid
+flowchart TD
+    M["16 kHz Mic Audio + Silero VAD"] --> G0["Gate1-PreRoll (frontend_engine.py)"]
+    G0 -->|"0.85s / 1.5s / 0.30s on end"| SV["Gate 1: SpeakerVerifier (CAM++ + AS-Norm + QMF)"]
+    SV -->|"Reject (non-owner / TV)"| DROP["Drop locally (0 bytes sent to cloud)"]
+    SV -->|"Match (Boss)"| CLOUD["Stream buffered audio to Gemini Live"]
+    CLOUD -->|"Turn boundary + transcript"| G2["Gate 2: SpeechAddresseePipeline"]
+    G2 -->|"Current: Heuristic + E5 + SoftCues + Arbiter"| DEC{"RESPOND / OFFER_CONFIRMATION / SILENCE"}
+    G2 -->|"Shadow / Log-Only"| NN["nn.py (TurnTelemetryLogger + AddresseeRuntime)"]
+```
 
-| Pillar | Module | Role |
+### Gate 1 — **Who is speaking?** ([`speaker_verifier.py`](speaker_verifier.py) & [`../frontend_engine.py`](../frontend_engine.py))
+1. **Local Pre-Roll Gate (`Gate1-PreRoll`):** `LiveSessionEngine._forward_audio_chunk()` buffers mic audio locally and checks `SpeakerVerifier` at `0.85s` and `1.5s` (or `0.30s` on short speech end) **before** streaming to Gemini Live. Non-owner voices and TV audio are dropped locally with `0 bytes` sent to the cloud.
+2. **CAM++ 512-d Neural Embeddings:** Extracts 80-bin Kaldi log-mel filterbank features after single-pass Silero VAD silence trimming and runs `voxceleb_CAM2B_LM.onnx`.
+3. **Frozen EMA by Default:** `allow_ema_adaptation=False` prevents live turns from drifting `.voiceprints/Boss.npz`.
+4. **Symmetric AS-Norm (`speaker_z`):** Compares raw centroid cosine similarity against the top-20 closest speakers in `.voiceprints/cohort_embeddings.npz`.
+5. **Quality Measure Function (`QmfScorer`):** Fuses `[cosine_sim, speaker_z, log1p(voiced_duration_s), snr_db / 20.0]` into a calibrated probability `p_owner` (`>= 0.65`) with duration-aware cosine floors (`0.45` for `>= 1.2s`, `0.34` for `< 1.2s`). When no cohort is loaded, falls back to duration/SNR-adjusted cosine thresholding.
+6. **Background Purity Check:** `analyze_speaker_purity()` checks `0.8s` sliding windows to catch a second person talking mid-turn (`bg_voice_detected`).
+
+### Gate 2 — **Talking to A.Y.U. or a third person?**
+1. **Current Live Decision ([`__init__.py`](__init__.py), [`intent_classifier.py`](intent_classifier.py), [`semantic_intent.py`](semantic_intent.py), [`soft_cues.py`](soft_cues.py), [`confirmation_arbiter.py`](confirmation_arbiter.py)):**
+   - Combines `ContentIntentClassifier` (structural cues + `DynamicAddresseeModel` Naive Bayes + `SemanticAddresseeEngine` via `multilingual-e5-small`), `SoftCuesEngine` (assistant name, attention lease, `input_monitor.py` keyboard/mouse activity, interlocutor alternation), and `ConfirmationArbiter` (`RESPOND`, `OFFER_CONFIRMATION`, or `SILENCE`).
+2. **Neural Gate-2 Pipeline ([`nn.py`](nn.py), [`label_gui.py`](label_gui.py)):**
+   - `TurnTelemetryLogger` records **22 language-agnostic/contextual features** + **384-d E5 embedding** + **last 3 dialogue turns** + **16 kHz WAV clip** (`.telemetry/nn_turns.jsonl` & `.telemetry/clips/`) on every Gate-1-passed turn.
+   - `AddresseeModel` trains a **5-MLP bagged ensemble** with **out-of-fold character n-gram & supervised E5 probes** and **temperature scaling**.
+
+### Module Map
+
+| File | Purpose |
+| :--- | :--- |
+| [`__init__.py`](__init__.py) | `SpeechAddresseePipeline` orchestrator + `nn.py` shadow/log-only hook |
+| [`speaker_verifier.py`](speaker_verifier.py) | Gate 1 biometrics: CAM++ ONNX, AS-Norm, `QmfScorer`, `analyze_speaker_purity()` |
+| [`confirmation_arbiter.py`](confirmation_arbiter.py) | 3-way fusion (`RESPOND`, `OFFER_CONFIRMATION`, `SILENCE`) |
+| [`intent_classifier.py`](intent_classifier.py) | `ContentIntentClassifier` & `AdaptiveIntentClassifier` |
+| [`semantic_intent.py`](semantic_intent.py) | `multilingual-e5-small` ONNX (`E5OnnxEmbedder` + `SemanticAddresseeEngine`) |
+| [`dynamic_model.py`](dynamic_model.py) | Pure-NumPy char/word n-gram Naive Bayes & tool-domain vocabulary |
+| [`soft_cues.py`](soft_cues.py) | Name mention, attention lease, workstation & interlocutor cues |
+| [`input_monitor.py`](input_monitor.py) | Windows `GetLastInputInfo()` keyboard/mouse activity monitor |
+| [`telemetry.py`](telemetry.py) | `addressee_events.jsonl`, `ambient_speech.jsonl`, & threshold auto-calibration |
+| [`nn.py`](nn.py) | Gate-2 neural network, `TurnTelemetryLogger`, `AddresseeRuntime`, & CLI |
+| [`label_gui.py`](label_gui.py) | PySide6 GUI for labeling `.telemetry/nn_turns.jsonl` & blind relabel checks |
+| [`enroll_cli.py`](enroll_cli.py) | CLI for voice enrollment, verification, AS-Norm cohort, & QMF fitting |
+| [`enroll_gui.py`](enroll_gui.py) | PySide6 Voice Biometrics Studio (enroll, test, cohort import, metrics) |
+
+---
+
+## 2. How to Set Up Your Voice (Gate 1)
+
+### Step A — Enroll Your Voice (`Boss.npz`)
+**Option 1 (GUI):**
+```powershell
+.\.venv\Scripts\python.exe -m src.speech.filters.enroll_gui
+```
+* Open **Register Voice**, enter Voice ID `Boss`, and record **5–8 varied utterances** (quiet, normal, slightly noisy, near/far, English & Hinglish).
+
+**Option 2 (CLI):**
+```powershell
+.\.venv\Scripts\python.exe -m src.speech.filters.enroll_cli enroll --id Boss --samples 5 --duration 3.0
+```
+
+### Step B — Populate the AS-Norm Cohort (Recommended)
+Record **15–30 non-owner clips** (TV, YouTube, other people) through your actual mic so `speaker_z` normalizes room/mic acoustics:
+* **In GUI:** Test another voice/TV in **Test Verification**, then click **"Add Last Test Clip to AS-Norm Cohort (Non-Owner)"** (or import a folder via **Calibration & Telemetry → Import AS-Norm Cohort Folder...**).
+* **In CLI:**
+  ```powershell
+  .\.venv\Scripts\python.exe -m src.speech.filters.enroll_cli cohort-record --count 20 --duration 2.5
+  # or from a folder of .wav/.npy files:
+  .\.venv\Scripts\python.exe -m src.speech.filters.enroll_cli cohort-import --dir path\to\non_owner_clips
+  ```
+  *(Note: `add_cohort_sample()` automatically rejects clips matching `Boss` and deduplicates near-identical clips.)*
+
+### Step C — Optional: Fit QMF Weights to Your Mic
+Once you have folders of labeled owner clips and impostor clips:
+```powershell
+.\.venv\Scripts\python.exe -m src.speech.filters.enroll_cli qmf-fit --owner-dir path\to\owner_wavs --impostor-dir path\to\impostor_wavs --voice-id Boss
+```
+This saves `.voiceprints/qmf_weights.json` and prints accuracy, FAR, and FRR.
+
+---
+
+## 3. How to Train the Gate-2 Neural Network (`nn.py`)
+
+### Step 1 — Collect Real Turns (`log_only` mode)
+Just use A.Y.U. normally. Every Gate-1-passed turn automatically logs its 22 features, 384-d E5 embedding, last 3 turns, and 16 kHz WAV clip to `src/speech/filters/.telemetry/nn_turns.jsonl` and `.telemetry/clips/`.
+
+Verify log integrity anytime:
+```powershell
+.\.venv\Scripts\python.exe -m src.speech.filters.nn verify-log --log src/speech/filters/.telemetry/nn_turns.jsonl
+```
+
+### Step 2 — Label Turns with `label_gui.py`
+Label **1,500+ turns** (ideally 3,000+) across varied room situations (alone, TV on, family/friends talking, Hinglish, short follow-ups):
+```powershell
+.\.venv\Scripts\python.exe -m src.speech.filters.label_gui --in src/speech/filters/.telemetry/nn_turns.jsonl --out src/speech/filters/.telemetry/labeled_turns.jsonl
+```
+* **Keyboard shortcuts:** `1` = `TO_AI`, `2` = `TO_HUMAN`, `3` = `UNSURE`, `Space` = Replay WAV, `S` = Skip, `Z` / `Backspace` = Undo.
+* **Quality check (Cohen's $\kappa \ge 0.80$):** Blindly relabel 100 random turns:
+  ```powershell
+  .\.venv\Scripts\python.exe -m src.speech.filters.label_gui --in src/speech/filters/.telemetry/labeled_turns.jsonl --out src/speech/filters/.telemetry/relabel_pass2.jsonl --relabel-sample 100
+  ```
+
+### Step 3 — Train `addressee_model.npz`
+```powershell
+.\.venv\Scripts\python.exe -m src.speech.filters.nn train --data src/speech/filters/.telemetry/labeled_turns.jsonl --out src/speech/filters/.telemetry/addressee_model.npz
+```
+When `.telemetry/addressee_model.npz` exists, `SpeechAddresseePipeline` automatically loads it in **`shadow` mode** on startup (predicts and logs `disagreed` alongside the old arbiter without changing live behavior).
+
+### Step 4 — Evaluate Shadow Mode & Graduate
+After 1–2 weeks in shadow mode, label disagreements and check if `nn.py` beats the old arbiter:
+```powershell
+.\.venv\Scripts\python.exe -m src.speech.filters.nn shadow --data src/speech/filters/.telemetry/labeled_turns.jsonl
+```
+Rollout modes supported by `AddresseeRuntime`: `log_only` → `shadow` → `confirm_only` → `full` (plus `wake_word_only` kill switch).
+
+---
+
+## 4. All CLI Flags & Configuration Reference
+
+### A. `enroll_cli.py` (`python -m src.speech.filters.enroll_cli <subcommand>`)
+
+| Subcommand | Flags | Description |
 | :--- | :--- | :--- |
-| **0. Fast Gates** | [`__init__.py`](__init__.py) | Wake-word bypass (`RESPOND` immediately) and VAD silence shield (`SILENCE` if `vad_confirmed=False`). |
-| **1. Speaker Biometrics** | [`speaker_verifier.py`](speaker_verifier.py) | Extracts 512-dim embeddings via `voxceleb_CAM2B_LM.onnx` (80-bin Kaldi log-mel fbank + Silero VAD silence trimming, or CMN filterbank fallback). Compares against `.voiceprints/{voice_id}.npz` (centroid + `anchor_embedding` + `sample_embeddings` prototype bank) and runs sliding-window `analyze_speaker_purity()` for background-speaker detection. |
-| **2. Soft Cues** | [`soft_cues.py`](soft_cues.py) | Adds/subtracts contextual modifiers: assistant name mention (`+0.35`), 18s conversational attention lease (`+0.25` decaying), workstation keyboard/mouse activity via [`input_monitor.py`](input_monitor.py) (`+0.15`), and rapid interlocutor alternation (`-0.30`). |
-| **3. Intent & Addressee** | [`intent_classifier.py`](intent_classifier.py), [`semantic_intent.py`](semantic_intent.py), [`dynamic_model.py`](dynamic_model.py) | Combines structural cues (`?`, file paths), user-override lexicon ([`intent_classifier.map`](intent_classifier.map)), NumPy Naive Bayes (`DynamicAddresseeModel`), and `multilingual-e5-small` ONNX (`SemanticAddresseeEngine` with `TO_AI` vs `TO_HUMAN` contrastive prototypes, tool-domain index, episodic k-NN memory, and logistic head). |
-| **4. Decision Arbiter** | [`confirmation_arbiter.py`](confirmation_arbiter.py) | Fuses biometrics, intent, and soft cues into a 3-way decision: `RESPOND`, `OFFER_CONFIRMATION` (silent visual pulse), or `SILENCE`. |
-| **5. Telemetry & Calibration** | [`telemetry.py`](telemetry.py) | Logs turns to `.telemetry/addressee_events.jsonl`, auto-tunes arbiter thresholds (`.telemetry/arbiter_thresholds.json`), and retrains classifier/head weights from implicit/explicit feedback. |
-| **Enrollment Tools** | [`enroll_cli.py`](enroll_cli.py), [`enroll_gui.py`](enroll_gui.py) | CLI and PySide6 GUI for recording voiceprints, testing similarity, and inspecting telemetry. |
+| `enroll` | `--id` *(required)*, `--samples` *(default `5`)*, `--duration` *(default `3.0`)* | Record & enroll a voiceprint |
+| `list` | *(none)* | List all enrolled voices & thresholds |
+| `test` | `--duration` *(default `3.0`)* | Record a test clip & print match / similarity / QMF |
+| `remove` | `--id` *(required)* | Delete a specific voiceprint |
+| `reset` | *(none)* | Delete all enrolled voiceprints |
+| `calibrate` | *(none)* | Print telemetry & calibration metrics |
+| `cohort-import` | `--dir` *(required)*, `--chunk-s` *(default `2.5`)* | Import `.wav`/`.npy` non-owner clips into AS-Norm cohort |
+| `cohort-record` | `--count` *(default `10`)*, `--duration` *(default `2.5`)* | Record non-owner/TV clips into AS-Norm cohort |
+| `qmf-fit` | `--owner-dir` *(req)*, `--impostor-dir` *(req)*, `--voice-id` *(default `Boss`)* | Fit `.voiceprints/qmf_weights.json` |
+| `gui` | *(none)* | Launch `enroll_gui.py` |
 
----
+### B. `label_gui.py` (`python -m src.speech.filters.label_gui` or `python src/speech/filters/label_gui.py`)
 
-## 3. Current Failure Modes (Why It Is Failing in Practice)
+| Flag | Default | Description |
+| :--- | :--- | :--- |
+| `--in` | *(required)* | Input JSONL (e.g. `.telemetry/nn_turns.jsonl`) |
+| `--out` | *(required)* | Output labeled JSONL |
+| `--relabel-sample` | `0` | Sample N already-labeled turns blindly to compute Cohen's $\kappa$ |
+| `--seed` | `42` | Random seed for blind relabel sampling |
 
-Inspection of the current code and `.telemetry/` state reveals specific structural causes behind both symptoms:
+### C. `nn.py` (`python -m src.speech.filters.nn <subcommand>`)
 
-### Problem A: Other voices are detected as the enrolled user (`Boss`)
-1. **Over-permissive dynamic threshold (`0.38`)**: In [`speaker_verifier.py`](speaker_verifier.py), ONNX enrollment clamps `dynamic_th` to `[0.37, 0.46]` (`min_floor=0.37`, `max_ceil=0.46`, `margin=0.19`). `.voiceprints/Boss.npz` currently has `threshold = 0.38`. Same-gender or similar-mic voices routinely score `0.38–0.50` cosine similarity on CAM++ embeddings.
-2. **Prototype-bank top-2 pooling inflates impostor scores**: `verify_speaker()` computes `top2_proto` over 15 stored prototypes (including `0.65s` sub-windows) and weights it `0.65` for `<1.2s` utterances. A stranger only needs to resemble any two short vowel/phoneme slices to clear `0.38`.
-3. **Self-poisoning EMA drift (`samples_count = 155`)**: `update_enrollment()` blends accepted live turns (`alpha=0.08`) into `embedding` whenever similarity `>= 0.55`. Over 155 updates, ambient noise, room reverb, and borderline false-accepts pull the centroid away from the clean anchor.
-4. **18-second active-lease bypass ([`__init__.py`](__init__.py))**: While `soft_eval.lease_active` is `True` (18s after any `RESPOND`), utterances `<1.0s` get an extra `-0.06` threshold drop (down to `0.32`), and missing/short audio (`<400` samples) is auto-accepted as `is_match=True`.
+| Subcommand | Flags & Defaults | Description |
+| :--- | :--- | :--- |
+| `gradcheck` | *(none)* | Numerical finite-difference backprop check |
+| `demo` | `--n` (`6000`), `--seed` (`0`), `--members` (`5`), `--out` (`""`) | Synthetic benchmark & smoke test |
+| `verify-log` | `--log` *(required)* | Verify all logged turns reconstruct identical 22-dim vectors |
+| `train` | `--data` *(req)*, `--out` (`addressee_model.npz`), `--members` (`5`), `--hidden` (`"64,32"`), `--dropout` (`0.15`), `--wd` (`1e-3`), `--lr` (`3e-3`), `--epochs` (`400`), `--patience` (`40`), `--no-ngram`, `--no-e5`, `--seed` (`0`), `--max-far` (`0.02`), `--max-frr` (`0.03`) | Train linear baseline + 5-MLP ensemble + temperature calibration |
+| `eval` | `--model` *(req)*, `--data` *(req)*, `--compare` (`""`) | Evaluate model on test JSONL (optional rollback comparison) |
+| `predict` | `--model` *(req)*, `--json` *(req)*, `--transcript` (`""`) | Single-turn prediction from JSON feature dict |
+| `kappa` | `file_a` `file_b` *(positional)* | Compute Cohen's $\kappa$ between two labeled JSONL files |
+| `shadow` | `--data` *(req)* | Compare `nn_decision` vs `old_arbiter_decision` on disagreements |
 
-### Problem B: Cannot distinguish talking to AI vs. talking to a third person
-1. **"Option A" arbiter short-circuit ([`confirmation_arbiter.py`](confirmation_arbiter.py))**:
-   ```python
-   if clean_registered_voice and peer_penalty < 0.20 and not third_person_directed and soft_adjustment >= -0.05:
-       raw_composite = max(self.high_threshold, 0.78, ...)
-   ```
-   When the enrolled user speaks cleanly without a second voice, **the arbiter forces `RESPOND` (`>= 0.78`) and ignores `intent_score`**, unless the classifier explicitly flags `peer_penalty >= 0.20` or `third_person_directed=True`. Telemetry confirms turns with `intent_score=0.305` and `soft=0.0` still triggered `RESPOND`.
-2. **Isolated-text bi-encoder ambiguity**: `multilingual-e5-small` (`SemanticAddresseeEngine`) compares single-sentence embeddings against ~28 `TO_AI` vs ~25 `TO_HUMAN` seed sentences. Utterances like *"Check karo"*, *"Aap dekh paoge na?"*, or *"Wait a second"* are lexically identical whether spoken to a person or to an AI.
-3. **Long lease + lowered arbiter thresholds**: An 18s attention lease (`lease_duration=18.0`) plus auto-calibrated `.telemetry/arbiter_thresholds.json` (`high_threshold=0.62`, `low_threshold=0.35`) keeps the assistant biased toward `RESPOND` long after a turn ends.
-
----
-
-## 4. Recommended Alternative Approaches (For Redesign / Architecture Review)
-
-If redesigning `src/speech/filters` from first principles:
-
-1. **Speaker Verification → Cohort / AS-Norm + Streaming Window Gate**
-   - **AS-Norm (Adaptive Score Normalization):** Score incoming audio against `Boss` *and* a background cohort of 20–50 negative speaker embeddings, thresholding the z-score rather than raw cosine similarity.
-   - **Freeze or strictly gate voiceprint adaptation:** Disable automatic EMA drift on live turns (or require explicit user confirmation + high similarity `>= 0.75` + zero background energy).
-   - **Remove lease-based biometric relaxation:** Never lower the speaker threshold or auto-verify missing audio because an attention lease is active.
-2. **Addressee Detection → Context-Aware Judge + Multimodal Signals**
-   - **Eliminate the `clean_registered_voice` bypass:** Speaker identity must *gate* who is allowed to command A.Y.U., never *prove* they are talking to A.Y.U.
-   - **Conversation-Aware Cross-Encoder / Fast LLM Judge:** Instead of isolated E5 cosine prototypes, pass the last 3–5 dialogue turns + active app/screen context + current transcript to a fast classifier (local small LLM / cross-encoder or `FAST`-tier Gemini Flash-Lite) returning `TO_AI | TO_HUMAN | AMBIGUOUS`.
-   - **Multimodal Gaze / Head-Pose Gate (Optional):** Use `mediapipe` / `opencv-python` (already in [`pyproject.toml`](../../../pyproject.toml)) to check whether the user is facing the monitor/camera vs. turned toward someone else in the room.
-   - **Tighter Engagement State Machine:** Replace the 18s soft lease with a strict `IDLE → ENGAGED` (5–8s) state machine that immediately drops back to `IDLE` if a second speaker or human-directed turn is detected.
-
+### D. Runtime Settings & Thresholds
+* **Settings (`src/core/settings.py` → `.config/config/ai/settings.json` under `speech_filters`):**
+  * `addressee_gate_enabled` (`true`) — Master switch for the addressee gate & pre-roll buffer
+  * `speaker_verification_enabled` (`true`) — Enable biometric Gate 1
+  * `wake_word_enabled` (`true`) — Enable local wake-word detector
+  * `semantic_zero_keyword_mode` (`true`) — Use `multilingual-e5-small` + NLI instead of static word lists
+  * `nn_telemetry_save_audio` (`true`) — Save 16 kHz WAV clips to `.telemetry/clips/` for `label_gui.py`
+  * `nn_telemetry_max_clips` (`500`, `0` = unlimited) — Max WAV clips retained in `.telemetry/clips/`
+* **Thresholds (`src/core/thresholds.py` → `.config/config/ai/thresholds.json` under `speech_filters`):**
+  * `default_speaker_similarity_threshold` (`0.50`)
+  * `arbiter_high_threshold` (`0.75`) / `arbiter_low_threshold` (`0.45`) *(note: overridden by `.telemetry/arbiter_thresholds.json` if present)*

@@ -21,8 +21,9 @@ async def execute_instagram_mcp(
 ) -> dict[str, Any]:
     """Executes an Instagram action via instagram_action dispatcher."""
     speak = None
-    chromium_path = Path(os.getenv("LOCALAPPDATA", "")) / "ms-playwright" / "chromium-1248" / "chrome-win64" / "chrome.exe"
-    if not chromium_path.is_file():
+    ms_pw_dir = Path(os.getenv("LOCALAPPDATA", "")) / "ms-playwright"
+    has_chromium = any(ms_pw_dir.glob("chromium-*/chrome-win64/chrome.exe"))
+    if not has_chromium:
         logger.info("[Social:instagram_mcp] Chromium not found, installing Playwright browsers.")
         try:
             result = subprocess.run(

@@ -37,9 +37,12 @@ from core.config import (
     INSTA_LOG_PATH as LOG_PATH,
     INSTA_SESSION_PATH as SESSION_PATH,
     INSTA_STORY_CACHE_PATH as STORY_CACHE_PATH,
+    LOGS_DIR,
     PROJECT_ROOT as BASE_DIR,
     ROOT_INSTA_DB_PATH,
 )
+
+MCP_LOG_PATH: Path = LOGS_DIR / "instagram-mcp.log"
 
 INSTA_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 CACHE_INS_DIR: Path = INSTA_CACHE_DIR
@@ -70,7 +73,7 @@ DEFAULT_UNIFIED_CONFIG: dict[str, Any] = {
     "notify_overlay": True,
     "speak_alert": True,
     "manual_check_pending": False,
-    "browser_ig": "camoufox",
+    "browser_ig": "chromium",
     "aliases": {},
 }
 
@@ -103,11 +106,13 @@ def ig_log(msg: str) -> None:
             target_stream.flush()
         except Exception:
             pass
-    try:
-        with open(LOG_PATH, "a", encoding="utf-8") as f:
-            f.write(entry + "\n")
-    except Exception:
-        pass
+    for log_target in (LOG_PATH, MCP_LOG_PATH):
+        try:
+            log_target.parent.mkdir(parents=True, exist_ok=True)
+            with open(log_target, "a", encoding="utf-8") as f:
+                f.write(entry + "\n")
+        except Exception:
+            pass
 
 
 def load_unified_config() -> dict[str, Any]:

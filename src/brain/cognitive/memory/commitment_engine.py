@@ -657,7 +657,7 @@ class CommitmentLedger:
                 candidates=("DONE", "DEFERRED", "DELEGATED", "RECEIPT_ACK"),
                 vec=vec,
             )
-            if sim >= 0.10 and margin >= 0.02:
+            if sim >= 0.45 and margin >= 0.10:
                 if lbl == "DONE" and (a.primary == Label.PARTIAL or margin >= 0.04):
                     a = OutgoingAnalysis(Label.DONE, False, False, "", "", True)
                 elif a.primary == Label.PARTIAL:

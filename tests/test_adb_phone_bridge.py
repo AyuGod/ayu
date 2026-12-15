@@ -461,3 +461,106 @@ def test_manage_call_priority_tool_clarification_and_add(tmp_path: Path, monkeyp
     res_spam = asyncio.run(execute_manage_call_priority(action="block_spam", name="+91 99112 23344"))
     assert res_spam["success"] is True
     assert ev.classify("+919911223344", "Incoming call").is_spam is True
+
+
+def test_phone_adb_ring_phone_plays_audible_alert() -> None:
+    calls: list[tuple[str, ...]] = []
+
+    def _fake_run(adb_bin: str, serial: str, *args: str, timeout: float = 8.0) -> SimpleNamespace:
+        calls.append(args)
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    async def _fast_sleep(_sec: float) -> None:
+        return None
+
+    async def _run() -> None:
+        with (
+            patch("tools.builtins.phone_adb_tool.resolve_adb_binary", return_value="adb"),
+            patch("tools.builtins.phone_adb_tool._get_first_online_serial", return_value="192.168.1.50:5555"),
+            patch("tools.builtins.phone_adb_tool._run_adb_safe", side_effect=_fake_run),
+            patch("tools.builtins.phone_adb_tool.asyncio.sleep", side_effect=_fast_sleep),
+        ):
+            res = await execute_phone_adb({"action": "ring_phone", "confirmed": True})
+            assert res["success"] is True
+            assert ("shell", "input", "keyevent", "224") in calls
+            assert ("shell", "cmd", "media_session", "volume", "--stream", "2", "--set", "15") in calls
+            assert ("shell", "cmd", "media_session", "volume", "--stream", "5", "--set", "15") in calls
+            assert ("shell", "cmd", "vibrator_manager", "synced", "-f", "-B", "waveform", "400", "200", "400", "200", "400") in calls
+            notif_pings = [c for c in calls if len(c) >= 4 and c[:4] == ("shell", "cmd", "notification", "post")]
+            assert len(notif_pings) == 2
+
+    asyncio.run(_run())
+
+
+def test_call_assistant_screen_guards_when_no_call() -> None:
+    from tools.builtins.system_tools import execute_call_assistant
+
+    with (
+        patch("actions.call_assistant.find_active_or_incoming_call", return_value=None),
+        patch("actions.call_assistant.start_call_proxy") as mock_start,
+    ):
+        res = execute_call_assistant({"action": "screen"})
+        assert res["success"] is False
+        assert res["status"] == "no_call"
+        assert res["incoming_call"] is False
+        mock_start.assert_not_called()
+
+
+def test_parse_dumpsys_notifications_with_when_extracts_timestamp() -> None:
+    from connections.phone.daemon import parse_dumpsys_notifications_with_when
+
+    raw = """
+      NotificationRecord(0x222 pkg=com.whatsapp user=UserHandle{0} id=23 tag=null key=0|com.whatsapp|23|null|10127)
+        when=1797311400236/1797311400236
+        extras={
+          android.title=String (Kiran💗)
+          android.text=String (Incoming voice call)
+        }
+        category=call
+    """
+    parsed = parse_dumpsys_notifications_with_when(raw)
+    pkg, title, body, is_call, is_group, when_s = parsed["0|com.whatsapp|23|null|10127"]
+    assert pkg == "com.whatsapp"
+    assert title == "Kiran💗"
+    assert body == "Incoming voice call"
+    assert is_call is True
+    assert is_group is False
+    assert when_s is not None
+    assert abs(when_s - 1797311400.236) < 0.01
+
+
+def test_cognitive_bridge_formats_stale_call_as_missed_call(tmp_path: Path, monkeypatch: Any) -> None:
+    import json
+    from connections.phone import call_policy
+    from core.cognitive_bridge import AyuCognitiveBridge
+
+    cfg_path = tmp_path / "calls.json"
+    cfg_path.write_text(
+        json.dumps({
+            "categories": {"family": [{"name": "Wife", "aliases": ["Kiran💗"], "numbers": []}], "friends": [], "business": [], "others": []},
+            "spam": {},
+        }),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(call_policy, "_default_evaluator", call_policy.CallPolicyEvaluator(cfg_path))
+
+    bridge = AyuCognitiveBridge(in_memory=True)
+    emitted: list[Any] = []
+    bridge.proactive.emit_event = lambda ev: emitted.append(ev)  # type: ignore[method-assign]
+
+    bridge.phone_bridge.ingest_envelope({
+        "app_pkg": "com.whatsapp",
+        "sender_title": "Kiran💗",
+        "text_body": "Incoming voice call",
+        "thread_key": "0|com.whatsapp|23|null|10127",
+        "action_taken": "POSTED",
+        "metadata": {"is_incoming_call": True, "is_stale_call": True, "call_age_s": 960.0},
+    })
+
+    assert len(emitted) == 1
+    ev = emitted[0]
+    assert ev.event_type == "MISSED_CALL"
+    assert ev.message == "Kiran💗 was trying to reach you on Whatsapp 16 minutes ago"
+    assert ev.metadata["is_stale_call"] is True
+    assert ev.metadata["is_incoming_call"] is False
+

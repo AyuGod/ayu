@@ -308,6 +308,42 @@ CREATE TABLE IF NOT EXISTS audit_log (
   tainted INTEGER DEFAULT 0,
   detail TEXT
 );
+
+-- 12. Per-Person Cross-Platform Identity & Claim Ledger (MGC Contradiction & Drift)
+CREATE TABLE IF NOT EXISTS persons (
+  person_id TEXT PRIMARY KEY,
+  display_name TEXT NOT NULL,
+  importance REAL NOT NULL DEFAULT 0.5,
+  reply_lat_count INTEGER NOT NULL DEFAULT 0,
+  reply_lat_mean_s REAL NOT NULL DEFAULT 0.0,
+  reply_lat_m2 REAL NOT NULL DEFAULT 0.0,
+  last_msg_ts REAL,
+  last_msg_direction TEXT
+);
+
+CREATE TABLE IF NOT EXISTS person_aliases (
+  platform TEXT NOT NULL,
+  handle TEXT NOT NULL,
+  person_id TEXT NOT NULL REFERENCES persons(person_id) ON DELETE CASCADE,
+  confidence REAL NOT NULL DEFAULT 1.0,
+  PRIMARY KEY (platform, handle)
+);
+CREATE INDEX IF NOT EXISTS idx_person_aliases_pid ON person_aliases(person_id);
+
+CREATE TABLE IF NOT EXISTS person_claims (
+  claim_id TEXT PRIMARY KEY,
+  person_id TEXT NOT NULL REFERENCES persons(person_id) ON DELETE CASCADE,
+  platform TEXT NOT NULL,
+  direction TEXT NOT NULL,
+  text TEXT NOT NULL,
+  claim_type TEXT NOT NULL DEFAULT 'FACT',
+  embedding BLOB,
+  valid_from REAL NOT NULL,
+  valid_to REAL,
+  source_msg_id TEXT DEFAULT '',
+  created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_person_claims_pid_ts ON person_claims(person_id, created_at DESC);
 """
 
 

@@ -39,10 +39,17 @@ class SystemRuntimeSignals:
         except Exception:
             def_rw, def_rc, def_bw = 92.0, 95.0, 15
         self.ram_warn_pct = def_rw if ram_warn_pct is None else float(ram_warn_pct)
-        self.ram_crit_pct = def_rc if ram_crit_pct is None else float(ram_crit_pct)
+        self.ram_crit_pct = max(
+            self.ram_warn_pct + 2.0,
+            def_rc if ram_crit_pct is None else float(ram_crit_pct),
+        )
         self.battery_warn_pct = def_bw if battery_warn_pct is None else int(battery_warn_pct)
-        self._last_ram_alert: float = 0.0
-        self._last_ram_crit_alert: float = 0.0
+        self._last_ram_alert: float = -1e9
+        self._last_ram_crit_alert: float = -1e9
+        self._ram_crit_streak: int = 0
+        self._ram_crit_since: float | None = None
+        self._ram_warn_latched: bool = False
+        self._ram_crit_latched: bool = False
         self._last_bat_alert: float = 0.0
         self._manual_queue: list[ProactiveEvent] = []
         global _ACTIVE_RUNTIME_SIGNALS
@@ -108,29 +115,74 @@ class SystemRuntimeSignals:
         try:
             vmem = psutil.virtual_memory()
             ram_pct = float(vmem.percent)
-            if ram_pct >= self.ram_crit_pct and (curr - self._last_ram_crit_alert) > ram_crit_cd:
-                self._last_ram_crit_alert = curr
-                self._last_ram_alert = curr
-                events.append(
-                    ProactiveEvent(
-                        pov=ProactivePOV.SYSTEM,
-                        event_type="HOST_RESOURCE_CRITICAL",
-                        title=f"PC critical memory pressure at {ram_pct:.0f}%",
-                        message=f"PC RAM is critically high at {ram_pct:.1f}% — close heavy PC apps or browser tabs soon to avoid a freeze.",
-                        severity=0.86,
-                        urgency=0.92,
-                        confidence=0.98,
-                        dedup_key="sys:ram_critical",
-                        ttl_s=300.0,
-                        requires_breakpoint=False,
-                        allow_coalesce=True,
-                        min_tier=ModalityTier.HUD_WHISPER,
-                        max_tier=ModalityTier.URGENT_VOICE_INTERRUPT,
-                        created_at=curr,
+            hysteresis_floor = self.ram_warn_pct - 4.0
+            if ram_pct < hysteresis_floor:
+                self._ram_warn_latched = False
+                self._ram_crit_latched = False
+                self._ram_crit_streak = 0
+                self._ram_crit_since = None
+            elif ram_pct < self.ram_crit_pct:
+                self._ram_crit_streak = 0
+                self._ram_crit_since = None
+
+            if ram_pct >= self.ram_crit_pct:
+                self._ram_crit_streak += 1
+                if self._ram_crit_since is None:
+                    self._ram_crit_since = curr
+                sustained = self._ram_crit_streak >= 3 or (curr - self._ram_crit_since) >= 30.0
+                crit_ready = (not self._ram_crit_latched) or (curr - self._last_ram_crit_alert) > ram_crit_cd
+                if sustained and crit_ready:
+                    self._last_ram_crit_alert = curr
+                    self._last_ram_alert = curr
+                    self._ram_crit_latched = True
+                    self._ram_warn_latched = True
+                    events.append(
+                        ProactiveEvent(
+                            pov=ProactivePOV.SYSTEM,
+                            event_type="HOST_RESOURCE_CRITICAL",
+                            title=f"PC critical memory pressure at {ram_pct:.0f}%",
+                            message=f"PC RAM is critically high at {ram_pct:.1f}% — close heavy PC apps or browser tabs soon to avoid a freeze.",
+                            severity=0.86,
+                            urgency=0.92,
+                            confidence=0.98,
+                            dedup_key="sys:ram_critical",
+                            ttl_s=300.0,
+                            requires_breakpoint=False,
+                            allow_coalesce=True,
+                            min_tier=ModalityTier.HUD_WHISPER,
+                            max_tier=ModalityTier.URGENT_VOICE_INTERRUPT,
+                            created_at=curr,
+                        )
                     )
-                )
-            elif ram_pct >= self.ram_warn_pct and (curr - self._last_ram_alert) > ram_warn_cd:
+                elif (
+                    not self._ram_warn_latched
+                    and (curr - self._last_ram_alert) > ram_warn_cd
+                ):
+                    self._last_ram_alert = curr
+                    self._ram_warn_latched = True
+                    events.append(
+                        ProactiveEvent(
+                            pov=ProactivePOV.SYSTEM,
+                            event_type="HOST_RESOURCE_CRITICAL",
+                            title=f"PC memory pressure at {ram_pct:.0f}%",
+                            message=f"PC RAM is at {ram_pct:.1f}% usage; closing unused PC tabs or heavy jobs may help.",
+                            severity=0.78,
+                            urgency=0.72,
+                            confidence=0.96,
+                            dedup_key="sys:ram_high",
+                            ttl_s=600.0,
+                            requires_breakpoint=True,
+                            min_tier=ModalityTier.HUD_WHISPER,
+                            max_tier=ModalityTier.SOFT_VOICE_NUDGE,
+                            created_at=curr,
+                        )
+                    )
+            elif (
+                ram_pct >= self.ram_warn_pct
+                and (not self._ram_warn_latched or (curr - self._last_ram_alert) > ram_warn_cd)
+            ):
                 self._last_ram_alert = curr
+                self._ram_warn_latched = True
                 events.append(
                     ProactiveEvent(
                         pov=ProactivePOV.SYSTEM,

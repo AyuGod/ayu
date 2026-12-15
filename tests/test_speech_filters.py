@@ -693,6 +693,33 @@ def test_asnorm_and_gate1_preroll_buffer():
         assert engine._gate1_turn_rejected is True
 
 
+def test_gate1_preroll_preserves_mid_utterance_pauses():
+    """Verifies brief unvoiced/pause frames mid-utterance are preserved in Gate-1 pre-roll."""
+    from src.speech.frontend_engine import LiveSessionEngine
+
+    engine = LiveSessionEngine(ui=lambda *a, **kw: None)
+    engine._is_gate1_preroll_active = lambda: True
+    if engine._addressee_pipeline is None:
+        return
+    engine._addressee_pipeline.speaker_verifier.verify_speaker = lambda *a, **kw: (True, 0.85, "Boss")
+
+    voiced = (np.ones(1600, dtype=np.int16) * 500)
+    pause = np.zeros(1600, dtype=np.int16)
+    v_raw = voiced.tobytes()
+    p_raw = pause.tobytes()
+
+    # 3 voiced frames (0.3s) + 1 brief unvoiced/pause frame + 2 voiced frames (0.5s total)
+    for _ in range(3):
+        engine._forward_audio_chunk(v_raw, voiced, has_vocal_speech=True)
+    engine._forward_audio_chunk(p_raw, pause, has_vocal_speech=False)
+    for _ in range(2):
+        engine._forward_audio_chunk(v_raw, voiced, has_vocal_speech=True)
+
+    assert len(engine._gate1_preroll_buffer) == 6
+    assert engine._flush_gate1_preroll_if_verified(force_short=True) is True
+    assert engine.out_queue.qsize() == 6
+
+
 def test_qmf_scorer_and_signal_quality():
     """Verifies signal quality estimation, QMF duration/SNR compensation, and custom fitting."""
     from src.speech.filters.speaker_verifier import QmfScorer, _estimate_signal_quality

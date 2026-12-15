@@ -163,14 +163,34 @@ class OnnxNliClassifier:
         *,
         max_length: int = 192,
     ) -> list[float]:
-        """Return P(entailment) = exp(e) / (exp(e) + exp(c)) for each hypothesis."""
+        """Return P(entailment) for each hypothesis."""
+        return self._score_label_probs(premise, hypotheses, label_idx=self._entail_idx, max_length=max_length)
+
+    def score_contradiction(
+        self,
+        premise: str,
+        hypotheses: Sequence[str],
+        *,
+        max_length: int = 192,
+    ) -> list[float]:
+        """Return P(contradiction) for each hypothesis against the premise."""
+        return self._score_label_probs(premise, hypotheses, label_idx=self._contra_idx, max_length=max_length)
+
+    def _score_label_probs(
+        self,
+        premise: str,
+        hypotheses: Sequence[str],
+        *,
+        label_idx: int,
+        max_length: int = 192,
+    ) -> list[float]:
         text = (premise or "").strip()
         hyps = [str(h or "").strip() for h in hypotheses]
         if not text or not hyps:
             return [0.0 for _ in hyps]
 
         h_digest = hashlib.sha256(
-            f"{self.precision}|{max_length}|{text}|{'||'.join(hyps)}".encode("utf-8", errors="ignore")
+            f"{self.precision}|{label_idx}|{max_length}|{text}|{'||'.join(hyps)}".encode("utf-8", errors="ignore")
         ).hexdigest()[:24]
         with self._cache_lock:
             cached = self._cache.get(h_digest)
@@ -196,7 +216,7 @@ class OnnxNliClassifier:
         logits_f = logits_f - np.max(logits_f, axis=1, keepdims=True)
         exp_all = np.exp(logits_f)
         probs_3 = exp_all / np.sum(exp_all, axis=1, keepdims=True)
-        probs = probs_3[:, self._entail_idx].tolist()
+        probs = probs_3[:, label_idx].tolist()
         out = [float(p) for p in probs]
 
         with self._cache_lock:

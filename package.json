@@ -1,6 +1,7 @@
 {
   "scripts": {
-    "build:dash": "npx -p typescript tsc -p src/dashboard.ts",
+    "build:dash": "npx -p typescript tsc -p src/dashboard.ts && npx vite build --config src/dashboard.ts/vite.ayu.config.mjs",
+    "build:ayu": "npx vite build --config src/dashboard.ts/vite.ayu.config.mjs",
     "watch:dash": "npx -p typescript tsc -p src/dashboard.ts --watch"
   },
   "dependencies": {

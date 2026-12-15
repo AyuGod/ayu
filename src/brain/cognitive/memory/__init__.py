@@ -23,6 +23,7 @@ from brain.cognitive.memory.episodic import (
 from brain.cognitive.memory.epistemic_graph import EpistemicKnowledgeGraph, KGEdge, KGNode
 from brain.cognitive.memory.focus import WorkingFocusManager, WorkingMemoryItem
 from brain.cognitive.memory.hybrid_retrieval import HybridAssociativeRetriever, RetrievedMemoryItem
+from brain.cognitive.memory.person_context import PersonAnomaly, PersonContextTracker
 from brain.cognitive.memory.prospective import Intention, ProspectiveMemoryManager
 from brain.cognitive.memory.schema import init_database
 from brain.cognitive.memory.semantic import SemanticFact, SemanticMemoryManager
@@ -53,4 +54,6 @@ __all__ = [
     "SplitStateCommitmentEngine",
     "DurableJournal",
     "SessionBaseline",
+    "PersonContextTracker",
+    "PersonAnomaly",
 ]

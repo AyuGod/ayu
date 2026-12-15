@@ -20,7 +20,7 @@ from ..config import (
     load_unified_config,
     save_unified_config,
 )
-from ..utils import kill_browser_processes, speak_native
+from ..utils import clear_browser_profile_cache, kill_browser_processes, speak_native
 from .captcha import solve_text_captcha_with_gemini
 from .totp import generate_totp_code
 from .two_factor import fetch_hermes_whatsapp_2fa_code
@@ -32,33 +32,46 @@ _login_completed_event = threading.Event()
 
 def _human_type(element: Any, text: str) -> None:
     """
-    Simulates authentic human typing cadence with randomized inter-keystroke intervals,
-    natural variance, and micro-pauses at punctuation to defeat anti-bot heuristics.
+    Types text into a Playwright/Camoufox input element with human-like cadence,
+    then verifies `input_value()` matches `text` (falling back to `fill()` if
+    special characters like '@' or React label re-renders scrambled the input).
     """
     try:
         element.click()
     except Exception:
         pass
-    time.sleep(random.uniform(0.18, 0.35))
+    time.sleep(random.uniform(0.15, 0.28))
 
-    for idx, ch in enumerate(text):
-        char_delay = int(random.uniform(65, 165))
+    try:
+        element.fill("")
+    except Exception:
+        pass
+
+    try:
+        element.press_sequentially(text, delay=random.randint(60, 125))
+    except Exception:
         try:
-            element.press_sequentially(ch, delay=char_delay)
+            element.type(text, delay=random.randint(60, 125))
         except Exception:
-            try:
-                element.type(ch, delay=char_delay)
-            except Exception:
-                element.fill(text)
-                return
+            element.fill(text)
+            return
 
-        # Micro-hesitation at special symbols or naturally after a few characters
-        if ch in ("@", ".", "_", "-", "+", "!", "$") or (
-            idx > 0 and idx % 4 == 0 and random.random() < 0.22
-        ):
-            time.sleep(random.uniform(0.12, 0.25))
-        else:
-            time.sleep(random.uniform(0.02, 0.06))
+    # Verify the controlled React input actually received the exact string
+    try:
+        actual = element.input_value()
+    except Exception:
+        actual = text
+
+    if actual != text:
+        ig_log(
+            f"Input value mismatch after sequential typing (len {len(actual)} vs {len(text)}); "
+            "falling back to atomic fill()."
+        )
+        try:
+            element.fill("")
+            element.fill(text)
+        except Exception:
+            pass
 
 
 def _launch_browser_login_impl(headless: bool = False) -> bool:
@@ -102,6 +115,7 @@ def _launch_browser_login_impl(headless: bool = False) -> bool:
 
     current_identifier_index = 0
     last_retry_time = 0.0
+    cache_cleared_retry = False
 
     raw_password = str(cfg.get("instagram_account_password", "")).strip()
     if raw_password.startswith("YOUR_"):
@@ -411,6 +425,43 @@ def _launch_browser_login_impl(headless: bool = False) -> bool:
                                         f"Submitted Instagram login form using {next_type}: {next_val}"
                                     )
                                     page.wait_for_timeout(3500)
+                            elif (
+                                password_typed
+                                and not cache_cleared_retry
+                                and (time.time() - last_retry_time) > 4.0
+                            ):
+                                cache_cleared_retry = True
+                                ig_log(
+                                    f"Instagram showed '{err_text}' after trying credentials. Clearing browser cache/cookies and trying again..."
+                                )
+                                speak_native(
+                                    f"Instagram is showing {err_text}. I am clearing the browser cache now and trying again."
+                                )
+                                try:
+                                    ctx.clear_cookies()
+                                except Exception:
+                                    pass
+                                try:
+                                    page.evaluate(
+                                        "() => { try { localStorage.clear(); sessionStorage.clear(); } catch(e) {} }"
+                                    )
+                                except Exception:
+                                    pass
+                                clear_browser_profile_cache(
+                                    BROWSER_PROFILE_DIR, include_http_cache=True
+                                )
+                                current_identifier_index = 0
+                                password_typed = False
+                                last_retry_time = time.time()
+                                try:
+                                    page.goto(
+                                        "https://www.instagram.com/accounts/login/",
+                                        timeout=20000,
+                                        wait_until="domcontentloaded",
+                                    )
+                                    page.wait_for_timeout(2000)
+                                except Exception:
+                                    pass
                 except Exception:
                     pass
 

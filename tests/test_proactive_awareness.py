@@ -505,8 +505,8 @@ def test_ram_warning_waits_for_breakpoint_and_95_speaks_immediately(tmp_path):
     ).mount(speak=spoken.append)
 
     t0 = 1_700_030_000.0
-    # 1. 93% RAM while ACTIVE_TASK -> held in staging (waits for TASK_BREAKPOINT / IDLE_PRESENT)
-    with patch("brain.awareness.proactive.system.runtime_signals.psutil.virtual_memory", return_value=SimpleNamespace(percent=93.0)):
+    # 1. 94.5% RAM while ACTIVE_TASK -> held in staging (waits for TASK_BREAKPOINT / IDLE_PRESENT)
+    with patch("brain.awareness.proactive.system.runtime_signals.psutil.virtual_memory", return_value=SimpleNamespace(percent=94.5)):
         turns_active = pro.coordinator.step(
             now=t0,
             hw_override=HwSnapshot(valid=True, ts=t0, idle_s=0.5),
@@ -517,7 +517,7 @@ def test_ram_warning_waits_for_breakpoint_and_95_speaks_immediately(tmp_path):
     assert pro.coordinator.policy.get_staging_count() == 1
 
     # Switch to TASK_BREAKPOINT -> staged RAM warning releases and speaks
-    with patch("brain.awareness.proactive.system.runtime_signals.psutil.virtual_memory", return_value=SimpleNamespace(percent=93.0)):
+    with patch("brain.awareness.proactive.system.runtime_signals.psutil.virtual_memory", return_value=SimpleNamespace(percent=94.5)):
         turns_bp = pro.coordinator.step(
             now=t0 + 4,
             hw_override=HwSnapshot(valid=True, ts=t0 + 4, idle_s=3.5),
@@ -529,11 +529,23 @@ def test_ram_warning_waits_for_breakpoint_and_95_speaks_immediately(tmp_path):
     assert turns_bp[0].tier >= ModalityTier.SOFT_VOICE_NUDGE
     assert len(spoken) == 1
 
-    # 2. 95.5% RAM -> bypasses 92% cooldown and speaks during ACTIVE_TASK (when no HARD_VETO & past voice gap)
-    with patch("brain.awareness.proactive.system.runtime_signals.psutil.virtual_memory", return_value=SimpleNamespace(percent=95.5)):
-        turns_crit = pro.coordinator.step(
+    # 2. 98.5% RAM sustained for 3 consecutive polls -> bypasses cooldown and speaks during ACTIVE_TASK
+    with patch("brain.awareness.proactive.system.runtime_signals.psutil.virtual_memory", return_value=SimpleNamespace(percent=98.5)):
+        pro.coordinator.step(
             now=t0 + 60,
             hw_override=HwSnapshot(valid=True, ts=t0 + 60, idle_s=0.5),
+            window_override={"process_name": "code.exe", "category": "DEVELOPMENT", "title": "main.py"},
+            study_override={"active": False},
+        )
+        pro.coordinator.step(
+            now=t0 + 70,
+            hw_override=HwSnapshot(valid=True, ts=t0 + 70, idle_s=0.5),
+            window_override={"process_name": "code.exe", "category": "DEVELOPMENT", "title": "main.py"},
+            study_override={"active": False},
+        )
+        turns_crit = pro.coordinator.step(
+            now=t0 + 80,
+            hw_override=HwSnapshot(valid=True, ts=t0 + 80, idle_s=0.5),
             window_override={"process_name": "code.exe", "category": "DEVELOPMENT", "title": "main.py"},
             study_override={"active": False},
         )
@@ -868,7 +880,7 @@ def test_central_thresholds_config_and_hot_reload(tmp_path) -> None:
     from core.guardrails import evaluate_voice_guardrail, is_irreversible_action
 
     cfg_path.write_text(json.dumps({"proactive_system": {"ram_warn_pct": 999.0}}), encoding="utf-8")
-    assert get_threshold("proactive_system", "ram_warn_pct", path=cfg_path) == 96.0
+    assert get_threshold("proactive_system", "ram_warn_pct", path=cfg_path) == 95.0
     ok_abs, reason_abs = evaluate_voice_guardrail(SimpleNamespace(veto_class="ABSOLUTE", screen_share=True))
     assert not ok_abs and reason_abs == "ABSOLUTE_PRIVACY_LOCK"
     assert isinstance(is_irreversible_action("delete_file"), bool)
@@ -1007,3 +1019,472 @@ def test_zero_keyword_intent_and_nli_tiebreaker(tmp_path, monkeypatch) -> None:
     res_tp = clf.classify_intent("tell him later", has_active_task_lease=True)
     assert res_tp.is_device_directed is False
     assert res_tp.third_person_directed is True
+
+
+def test_proactive_speaking_pipeline_production_fixes(tmp_path) -> None:
+    """Verify presence tiering, RAM hysteresis/bounds, ADB filtering/hysteresis, INFO routing, memory guards & No-Narration."""
+    import json
+    from types import SimpleNamespace
+    from brain.awareness.proactive.communication.social_signals import CommunicationSocialSignals
+    from brain.awareness.proactive.contracts import ModalityTier, ProactiveEvent, ProactivePOV, SituationSnapshot, SocialDecision, UserFlowState
+    from brain.awareness.proactive.delivery.companion_phrasing import CompanionPhrasing
+    from brain.awareness.proactive.memory.cognitive_signals import MemoryCognitiveSignals
+    from brain.awareness.proactive.sensory.presence_signals import SensoryPresenceSignals
+    from brain.awareness.proactive.system.runtime_signals import SystemRuntimeSignals
+    from connections.phone.daemon import AdbPhoneDaemon, parse_dumpsys_notifications_detailed, parse_dumpsys_notifications_rich
+    from connections.phone.phone_bridge import PhoneBridge
+    from core.guardrails import sanitize_thresholds_dict
+
+    # 1. Presence tiers: VICTORY_MILESTONE -> SOFT_VOICE_NUDGE; USER_RETURNED_PRESENCE >= 1800s -> SOFT_VOICE_NUDGE
+    pres = SensoryPresenceSignals()
+    t0 = 1_700_100_000.0
+    def _sit(flow: UserFlowState, idle: float = 0.5, frust: float = 0.0, away_dur: float = 0.0) -> SituationSnapshot:
+        return SituationSnapshot(
+            timestamp=t0, flow_state=flow, veto_class="NONE", r_soft=0.8, r_effective=0.8,
+            intervenability=0.8, timing_action="ACT_NOW", recommended_delay_s=0.0,
+            idle_s=idle, vad_prob=0.0, in_call=False, screen_share=False, dnd=False,
+            password_focus=False, ai_speaking=False, focus_mode=False,
+            frustration_score=frust, away_duration_s=away_dur,
+        )
+
+    pres.poll(
+        SituationSnapshot(
+            timestamp=t0, flow_state=UserFlowState.ACTIVE_TASK, veto_class="NONE", r_soft=0.8, r_effective=0.8,
+            intervenability=0.8, timing_action="ACT_NOW", recommended_delay_s=0.0,
+            idle_s=0.5, vad_prob=0.0, in_call=False, screen_share=False, dnd=False,
+            password_focus=False, ai_speaking=False, focus_mode=False,
+            frustration_score=0.70, frustration_driver="error_loop",
+            screen=SimpleNamespace(process_name="Code.exe"),
+        ),
+        now=t0,
+    )
+    vic_evs = pres.poll(_sit(UserFlowState.TASK_BREAKPOINT, frust=0.10), now=t0 + 10)
+    vic = next(e for e in vic_evs if e.event_type == "VICTORY_MILESTONE")
+    assert vic.max_tier == ModalityTier.SOFT_VOICE_NUDGE
+    assert "error loop" in vic.message and "Code.exe" in vic.message
+    assert vic.metadata.get("peak_driver") == "error_loop"
+
+    pres.poll(_sit(UserFlowState.AWAY, idle=120.0), now=t0 + 100)
+    short_ret = pres.poll(_sit(UserFlowState.RETURNED_FROM_AWAY, idle=1.0, away_dur=120.0), now=t0 + 220)
+    assert short_ret[0].max_tier == ModalityTier.ORB_AURA_PULSE
+
+    pres2 = SensoryPresenceSignals()
+    pres2.poll(_sit(UserFlowState.AWAY, idle=350.0), now=t0)
+    long_ret = pres2.poll(_sit(UserFlowState.RETURNED_FROM_AWAY, idle=1.0, away_dur=350.0), now=t0 + 360)
+    assert long_ret[0].max_tier == ModalityTier.SOFT_VOICE_NUDGE
+
+    # 2. RAM guardrails invariant & sustained-spike + hysteresis
+    san = sanitize_thresholds_dict({"proactive_system": {"ram_warn_pct": 95.0, "ram_crit_pct": 94.0}})
+    assert san["proactive_system"]["ram_warn_pct"] <= 95.0
+    assert san["proactive_system"]["ram_crit_pct"] >= san["proactive_system"]["ram_warn_pct"] + 2.0
+
+    rt = SystemRuntimeSignals(ram_warn_pct=94.0, ram_crit_pct=98.0)
+    sit_ok = _sit(UserFlowState.ACTIVE_TASK)
+    with patch("brain.awareness.proactive.system.runtime_signals.psutil.virtual_memory", return_value=SimpleNamespace(percent=98.5)):
+        e1 = rt.poll(sit_ok, now=t0 + 10)
+        e2 = rt.poll(sit_ok, now=t0 + 20)
+        assert all(e.urgency < 0.90 for e in e1)
+        assert all(e.urgency < 0.90 for e in e2)
+        e3 = rt.poll(sit_ok, now=t0 + 30)
+        assert any(e.severity >= 0.86 and e.urgency >= 0.90 for e in e3)
+    # Stays at 95% (above warn=94, above hysteresis=90) -> suppressed
+    with patch("brain.awareness.proactive.system.runtime_signals.psutil.virtual_memory", return_value=SimpleNamespace(percent=95.0)):
+        assert rt.poll(sit_ok, now=t0 + 40) == []
+
+    # 3. ADB non-messaging drop, SpannableString strip, group detection, & 120s reconnect hysteresis
+    raw_adb = (
+        "NotificationRecord(0x1: pkg=com.google.android.youtube user=0 id=1 tag=null key=0|yt|1):\n"
+        "  android.title=SpannableString (New video uploaded)\n"
+        "  android.text=CharSequence (Watch now)\n"
+        "NotificationRecord(0x2: pkg=com.facebook.katana user=0 id=2 tag=null key=0|fb|2):\n"
+        "  android.title=String (Suggested for you)\n"
+        "  android.text=String (Check out this reel)\n"
+        "NotificationRecord(0x3: pkg=com.whatsapp user=0 id=3 tag=null key=0|wa|3):\n"
+        "  android.isGroupConversation=true\n"
+        "  android.title=SpannableString (Project Team)\n"
+        "  android.text=SpannedString (Alice: Deploy is ready)\n"
+    )
+    detailed = parse_dumpsys_notifications_detailed(raw_adb)
+    assert list(detailed.keys()) == ["0|wa|3"]
+    assert detailed["0|wa|3"][1] == "Project Team"
+    assert detailed["0|wa|3"][2] == "Alice: Deploy is ready"
+    rich = parse_dumpsys_notifications_rich(raw_adb)
+    assert rich["0|wa|3"][4] is True  # is_group detected
+
+    connect_calls = []
+    daemon = AdbPhoneDaemon(PhoneBridge(), adb_path="adb", on_connect=lambda s, tr, m: connect_calls.append((s, tr, m)))
+    daemon._model_cache["192.168.1.50"] = "Pixel 8"
+    assert daemon._handle_online_serial("192.168.1.50:37001", now_m=100.0) is True
+    assert connect_calls[-1] == ("192.168.1.50:37001", "Wi-Fi", "Pixel 8")
+    # Ephemeral port change on same LAN IP suppressed
+    assert daemon._handle_online_serial("192.168.1.50:41234", now_m=105.0) is False
+    # Brief drop < 120s suppressed
+    daemon._handle_offline(now_m=110.0)
+    assert daemon._handle_online_serial("192.168.1.50:41235", now_m=150.0) is False
+    # True offline >= 120s fires again
+    daemon._handle_offline(now_m=200.0)
+    assert daemon._handle_online_serial("192.168.1.50:5555", now_m=330.0) is True
+
+    # 4. INFO routing: low-urgency INFO not inflated, generic group capped at HUD_WHISPER
+    log_file = tmp_path / "inf_test.jsonl"
+    sig = CommunicationSocialSignals(informative_log_path=log_file)
+    with open(log_file, "w", encoding="utf-8") as fh:
+        fh.write(json.dumps({"ts": t0, "is_informative": True, "category": "INFO", "urgency": 0.40, "sender": "Dev", "platform": "whatsapp", "summary": "FYI update", "content_hash": "h1"}) + "\n")
+        fh.write(json.dumps({"ts": t0, "is_informative": True, "category": "REQUEST", "urgency": 0.72, "sender": "Team", "platform": "whatsapp", "summary": "Anyone free?", "is_group": True, "directed": False, "content_hash": "h2"}) + "\n")
+    inf_evs = sig.poll(_sit(UserFlowState.ACTIVE_TASK, idle=1.0), now=t0 + 1)
+    assert len(inf_evs) == 2
+    assert inf_evs[0].severity <= 0.50 and inf_evs[0].max_tier == ModalityTier.HUD_WHISPER and inf_evs[0].requires_breakpoint is True
+    assert inf_evs[1].max_tier == ModalityTier.HUD_WHISPER and inf_evs[1].requires_breakpoint is True
+
+    # 5. MemoryCognitiveSignals: numeric counterparty suppressed if due_conf < 0.70, TestUser filtered & score >= 0.80
+    mock_cog = SimpleNamespace(
+        expectation_monitor=SimpleNamespace(
+            check_overdue_expectations=lambda now=None: [
+                SimpleNamespace(commitment_id="c1", counterparty="199548643356806", title="Hinglish", is_overdue=True, slack_hours=-1.0, due_conf=0.55)
+            ],
+            commitment_engine=SimpleNamespace(items={}),
+        ),
+        embedder=SimpleNamespace(embed=lambda q, mode="query": [0.1, 0.2]),
+        retriever=SimpleNamespace(
+            retrieve_context=lambda **kw: [
+                SimpleNamespace(score=0.90, content="TestUser: Live test ingress turn", actor="TestUser"),
+                SimpleNamespace(score=0.75, content="Earlier note below 0.80", actor="Boss"),
+            ]
+        ),
+    )
+    mem_sig = MemoryCognitiveSignals(mock_cog)
+    sit_doc = _sit(UserFlowState.IDLE_PRESENT)
+    sit_doc.screen.active_document = "design_spec.md"
+    assert mem_sig.poll(sit_doc, now=t0) == []
+
+    # 6. CompanionPhrasing includes No-Narration directive
+    dec = SocialDecision(
+        action="DELIVER",
+        tier=ModalityTier.SOFT_VOICE_NUDGE,
+        events=[ProactiveEvent(pov=ProactivePOV.SENSORY, event_type="VICTORY_MILESTONE", title="Smooth recovery", message="Settled cleanly.")],
+        coalesced=False,
+        reason="ok",
+        score=0.70,
+    )
+    turn = CompanionPhrasing.render(dec, _sit(UserFlowState.TASK_BREAKPOINT), user_name="Boss")
+    assert "No-Narration rule" in turn.spoken_prompt
+
+
+def test_proactive_edge_cases_paren_hysteresis_and_zero_urgency(tmp_path) -> None:
+    """Verify inner-paren Android fields, RAM hysteresis unlatching, and zero-urgency preservation."""
+    import json
+    from types import SimpleNamespace
+    from unittest.mock import patch
+
+    from brain.awareness.proactive.communication.social_signals import CommunicationSocialSignals
+    from brain.awareness.proactive.contracts import ModalityTier, ScreenContext, SituationSnapshot, UserFlowState
+    from brain.awareness.proactive.system.runtime_signals import SystemRuntimeSignals
+    from connections.phone.daemon import parse_dumpsys_notifications_detailed
+
+    # 1. Inner parentheses in Android SpannableString / CharSequence
+    raw_adb = (
+        "NotificationRecord(0x1: pkg=com.whatsapp user=0 id=1 tag=null key=0|wa|99):\n"
+        "  android.title=SpannableString(Meeting (Urgent))\n"
+        "  android.text=CharSequence(Call me (ASAP))\n"
+    )
+    detailed = parse_dumpsys_notifications_detailed(raw_adb)
+    assert detailed["0|wa|99"][1] == "Meeting (Urgent)"
+    assert detailed["0|wa|99"][2] == "Call me (ASAP)"
+
+    # 2. Zero urgency is not inflated to 0.7
+    t0 = 1_700_040_000.0
+    log_file = tmp_path / "inf_zero.jsonl"
+    sig = CommunicationSocialSignals(informative_log_path=log_file)
+    log_file.write_text(
+        json.dumps({
+            "ts": t0,
+            "is_informative": True,
+            "category": "INFO",
+            "urgency": 0.0,
+            "sender": "Dev",
+            "platform": "whatsapp",
+            "summary": "Low prio",
+            "content_hash": "hz0",
+        }) + "\n",
+        encoding="utf-8",
+    )
+    sit_active = SituationSnapshot(
+        timestamp=t0, flow_state=UserFlowState.ACTIVE_TASK, veto_class="NONE", r_soft=0.8, r_effective=0.8,
+        intervenability=0.8, timing_action="ACT_NOW", recommended_delay_s=0.0,
+        idle_s=1.0, vad_prob=0.0, in_call=False, screen_share=False, dnd=False,
+        password_focus=False, ai_speaking=False, focus_mode=False, screen=ScreenContext(),
+    )
+    evs = sig.poll(sit_active, now=t0 + 1)
+    assert len(evs) == 1
+    assert evs[0].urgency == 0.10
+    assert evs[0].max_tier == ModalityTier.HUD_WHISPER
+
+    # 3. RAM hysteresis unlatches below ram_warn_pct - 4.0 and works at small timestamps
+    rt = SystemRuntimeSignals(ram_warn_pct=94.0, ram_crit_pct=98.0)
+    with patch("brain.awareness.proactive.system.runtime_signals.psutil.virtual_memory", return_value=SimpleNamespace(percent=95.0)):
+        w1 = rt.poll(sit_active, now=10.0)
+        assert len(w1) == 1 and w1[0].severity < 0.85
+    # Drop below 90% -> unlatches
+    with patch("brain.awareness.proactive.system.runtime_signals.psutil.virtual_memory", return_value=SimpleNamespace(percent=89.0)):
+        assert rt.poll(sit_active, now=15.0) == []
+    # Rise back to 95% within cooldown -> unlatched, so warns again
+    with patch("brain.awareness.proactive.system.runtime_signals.psutil.virtual_memory", return_value=SimpleNamespace(percent=95.0)):
+        w2 = rt.poll(sit_active, now=20.0)
+        assert len(w2) == 1
+
+
+def test_unresponsive_1m_hold_5m_return_and_sequential_delivery(tmp_path) -> None:
+    """Verify 1m unresponsive hold, 5+ min USER_RETURNED_PRESENCE, and sequential non-coalesced release."""
+    from brain.awareness.proactive.contracts import ModalityTier, ProactiveEvent, ProactivePOV, UserFlowState
+    from brain.awareness.proactive.hooks.cognitive_hooks import HwSnapshot
+    from brain.awareness.proactive.sensory.presence_signals import SensoryPresenceSignals
+    from brain.awareness.proactive.situation import SituationEngine
+    from brain.awareness.proactive.social_policy import SocialPolicyEngine
+
+    t0 = 1_700_050_000.0
+    sit_eng = SituationEngine()
+    policy = SocialPolicyEngine(min_voice_gap_s=70.0)
+
+    # 1. Idle >= 60s -> unresponsive_hold=True, holds normal/urgent speeches without expiring TTL
+    snap_idle_1m = sit_eng.evaluate(
+        now=t0,
+        hw_override=HwSnapshot(valid=True, ts=t0, idle_s=65.0),
+        window_override={"process_name": "code.exe", "category": "DEVELOPMENT", "title": "app.py"},
+        study_override={"active": False},
+    )
+    assert snap_idle_1m.unresponsive_hold is True
+    assert snap_idle_1m.just_returned_from_hold is False
+
+    ev1 = ProactiveEvent(
+        pov=ProactivePOV.COMMUNICATION,
+        event_type="SOCIAL_MESSAGE_DELIVERY",
+        title="Msg 1",
+        message="Hey, check this",
+        severity=0.72,
+        urgency=0.75,
+        ttl_s=120.0,
+        min_tier=ModalityTier.HUD_WHISPER,
+        max_tier=ModalityTier.SOFT_VOICE_NUDGE,
+        created_at=t0,
+    )
+    ev2 = ProactiveEvent(
+        pov=ProactivePOV.MEMORY,
+        event_type="COMMITMENT_DUE_SOON",
+        title="Task 2",
+        message="Send report",
+        severity=0.65,
+        urgency=0.70,
+        ttl_s=120.0,
+        min_tier=ModalityTier.HUD_WHISPER,
+        max_tier=ModalityTier.SOFT_VOICE_NUDGE,
+        created_at=t0 + 1,
+    )
+    policy.stage_event(ev1, now=t0)
+    policy.stage_event(ev2, now=t0 + 1)
+
+    # Still held during 1m+ idle (even after 200s, TTL is paused/extended)
+    snap_idle_3m = sit_eng.evaluate(
+        now=t0 + 200.0,
+        hw_override=HwSnapshot(valid=True, ts=t0 + 200.0, idle_s=265.0),
+        window_override={"process_name": "code.exe", "category": "DEVELOPMENT", "title": "app.py"},
+        study_override={"active": False},
+    )
+    assert snap_idle_3m.unresponsive_hold is True
+    assert policy.evaluate_staging(snap_idle_3m, now=t0 + 200.0) == []
+    assert policy.get_staging_count() == 2
+
+    # Critical INCOMING_CALL (>=0.90) still bypasses 1m hold
+    call_ev = ProactiveEvent(
+        pov=ProactivePOV.COMMUNICATION,
+        event_type="INCOMING_CALL",
+        title="Incoming call",
+        message="Mom calling",
+        severity=0.95,
+        urgency=0.95,
+        min_tier=ModalityTier.URGENT_VOICE_INTERRUPT,
+        max_tier=ModalityTier.URGENT_VOICE_INTERRUPT,
+        created_at=t0 + 205.0,
+    )
+    policy.stage_event(call_ev, now=t0 + 205.0)
+    call_decs = policy.evaluate_staging(snap_idle_3m, now=t0 + 205.0)
+    assert len(call_decs) == 1 and call_decs[0].events[0].event_type == "INCOMING_CALL"
+
+    # 2. User returns via keyboard/mouse (idle_s drops from 265s -> 1s) after voice gap -> sequential one-by-one release!
+    snap_ret = sit_eng.evaluate(
+        now=t0 + 280.0,
+        hw_override=HwSnapshot(valid=True, ts=t0 + 280.0, idle_s=1.0),
+        window_override={"process_name": "code.exe", "category": "DEVELOPMENT", "title": "app.py"},
+        study_override={"active": False},
+    )
+    assert snap_ret.unresponsive_hold is False
+    assert snap_ret.just_returned_from_hold is True
+
+    ret_decs = policy.evaluate_staging(snap_ret, now=t0 + 280.0)
+    assert len(ret_decs) == 2
+    assert all(d.coalesced is False for d in ret_decs)
+    assert all(d.metadata.get("sequential_drain") is True for d in ret_decs)
+    assert all(len(d.events) == 1 for d in ret_decs)
+
+    # 3. USER_RETURNED_PRESENCE promotes to SOFT_VOICE_NUDGE at 5+ min (305s) and stays ORB_AURA_PULSE at 2 min (120s)
+    pres = SensoryPresenceSignals()
+    snap_away_5m = sit_eng.evaluate(
+        now=t0 + 600.0,
+        hw_override=HwSnapshot(valid=True, ts=t0 + 600.0, idle_s=310.0),
+        window_override={"process_name": "code.exe", "category": "DEVELOPMENT", "title": "app.py"},
+        study_override={"active": False},
+    )
+    assert snap_away_5m.flow_state == UserFlowState.AWAY
+    assert pres.poll(snap_away_5m, now=t0 + 600.0) == []
+
+    snap_ret_5m = sit_eng.evaluate(
+        now=t0 + 605.0,
+        hw_override=HwSnapshot(valid=True, ts=t0 + 605.0, idle_s=1.0),
+        window_override={"process_name": "code.exe", "category": "DEVELOPMENT", "title": "app.py"},
+        study_override={"active": False},
+    )
+    assert snap_ret_5m.flow_state == UserFlowState.RETURNED_FROM_AWAY
+    ret_evs = pres.poll(snap_ret_5m, now=t0 + 605.0)
+    assert len(ret_evs) == 1
+    assert ret_evs[0].event_type == "USER_RETURNED_PRESENCE"
+    assert ret_evs[0].max_tier == ModalityTier.SOFT_VOICE_NUDGE
+
+    # 4. DeskClock / AppUpdate with fullScreenIntent must NOT be misclassified as INCOMING_CALL
+    from connections.phone.daemon import parse_dumpsys_notifications_rich
+
+    raw_alarm_and_update = (
+        "NotificationRecord(0x1: pkg=com.google.android.deskclock user=0 id=1 tag=null key=0|com.google.android.deskclock|1|null|1):\n"
+        "  android.title=String (Time's up)\n"
+        "  android.text=String (Timer)\n"
+        "  fullScreenIntent=PendingIntent{abc}\n"
+        "NotificationRecord(0x2: pkg=com.transsion.appupdate user=0 id=2 tag=null key=0|com.transsion.appupdate|2|null|2):\n"
+        "  android.title=String (1 apps waiting for updates)\n"
+        "  android.text=String (Tap to update)\n"
+        "  fullScreenIntent=PendingIntent{def}\n"
+    )
+    assert parse_dumpsys_notifications_rich(raw_alarm_and_update) == {}
+
+
+def test_customizable_tier3_promotion_and_context_demotion_overrides(monkeypatch) -> None:
+    """Verify Tier 1-2 -> Tier 3 promotion and context demotion overrides via proactive settings."""
+    from brain.awareness.proactive.contracts import (
+        ModalityTier,
+        ProactiveEvent,
+        ProactivePOV,
+        SituationSnapshot,
+        UserFlowState,
+        resolve_max_tier,
+    )
+    from brain.awareness.proactive.sensory.presence_signals import SensoryPresenceSignals
+    from brain.awareness.proactive.social_policy import SocialPolicyEngine
+
+    overrides: dict[str, bool] = {}
+
+    def _fake_get_setting(section: str, key: str, default=None):
+        if section == "proactive" and key == "voice_enabled":
+            return True
+        if section == "proactive" and key in overrides:
+            return overrides[key]
+        return default
+
+    monkeypatch.setattr("core.settings.get_setting", _fake_get_setting)
+
+    def _make_sit(**kw):
+        defaults = dict(
+            timestamp=1_700_050_000.0,
+            flow_state=UserFlowState.TASK_BREAKPOINT,
+            veto_class="NONE",
+            r_soft=0.80,
+            r_effective=0.80,
+            intervenability=0.80,
+            timing_action="DELIVER_NOW",
+            recommended_delay_s=0.0,
+            idle_s=0.0,
+            vad_prob=0.0,
+            in_call=False,
+            screen_share=False,
+            dnd=False,
+            password_focus=False,
+            ai_speaking=False,
+            focus_mode=False,
+        )
+        defaults.update(kw)
+        return SituationSnapshot(**defaults)
+
+    # 1. resolve_max_tier helper
+    assert resolve_max_tier("speak_ambient_world_cues", ModalityTier.HUD_WHISPER) == ModalityTier.HUD_WHISPER
+    overrides["speak_ambient_world_cues"] = True
+    assert resolve_max_tier("speak_ambient_world_cues", ModalityTier.HUD_WHISPER) == ModalityTier.SOFT_VOICE_NUDGE
+
+    # 2. Short AFK return (< 300s) promotes to Tier 3 when speak_short_afk_return=True
+    pres = SensoryPresenceSignals()
+    t0 = 1_700_050_000.0
+    away_sit = _make_sit(timestamp=t0, flow_state=UserFlowState.AWAY, idle_s=90.0)
+    ret_sit = _make_sit(timestamp=t0 + 5.0, flow_state=UserFlowState.RETURNED_FROM_AWAY, idle_s=0.0)
+
+    pres.poll(away_sit, now=t0)
+    evs_default = pres.poll(ret_sit, now=t0 + 5.0)
+    assert len(evs_default) == 1
+    assert evs_default[0].max_tier == ModalityTier.ORB_AURA_PULSE
+
+    pres2 = SensoryPresenceSignals()
+    overrides["speak_short_afk_return"] = True
+    pres2.poll(away_sit, now=t0)
+    evs_promoted = pres2.poll(ret_sit, now=t0 + 5.0)
+    assert len(evs_promoted) == 1
+    assert evs_promoted[0].max_tier == ModalityTier.SOFT_VOICE_NUDGE
+
+    # 3. Context demotion overrides in SocialPolicyEngine
+    policy = SocialPolicyEngine()
+    ev = ProactiveEvent(
+        pov=ProactivePOV.SYSTEM,
+        event_type="HOST_RESOURCE_CRITICAL",
+        title="RAM high",
+        message="RAM at 90%",
+        severity=0.60,
+        urgency=0.65,
+        min_tier=ModalityTier.HUD_WHISPER,
+        max_tier=ModalityTier.SOFT_VOICE_NUDGE,
+    )
+
+    deep_sit = _make_sit(
+        timestamp=t0,
+        flow_state=UserFlowState.DEEP_FLOW,
+        veto_class="NONE",
+        intervenability=0.70,
+    )
+    assert policy._select_tier(ev, deep_sit, now=t0) == ModalityTier.HUD_WHISPER
+    overrides["speak_in_deep_flow"] = True
+    assert policy._select_tier(ev, deep_sit, now=t0) == ModalityTier.SOFT_VOICE_NUDGE
+
+    hard_sit = _make_sit(
+        timestamp=t0,
+        flow_state=UserFlowState.HARD_VETO,
+        veto_class="HARD",
+        in_call=True,
+        intervenability=0.0,
+    )
+    assert policy._select_tier(ev, hard_sit, now=t0) == ModalityTier.HUD_WHISPER
+    overrides["speak_in_hard_veto"] = True
+    assert policy._select_tier(ev, hard_sit, now=t0) == ModalityTier.SOFT_VOICE_NUDGE
+
+    # ai_speaking=True must still prevent speaking over itself
+    ai_speaking_sit = _make_sit(
+        timestamp=t0,
+        flow_state=UserFlowState.HARD_VETO,
+        veto_class="HARD",
+        ai_speaking=True,
+        intervenability=0.0,
+    )
+    assert policy._select_tier(ev, ai_speaking_sit, now=t0) == ModalityTier.HUD_WHISPER
+
+    abs_sit = _make_sit(
+        timestamp=t0,
+        flow_state=UserFlowState.HARD_VETO,
+        veto_class="ABSOLUTE",
+        dnd=True,
+        intervenability=0.0,
+    )
+    assert policy._select_tier(ev, abs_sit, now=t0) == ModalityTier.HUD_WHISPER
+    overrides["speak_in_absolute_veto"] = True
+    assert policy._select_tier(ev, abs_sit, now=t0) == ModalityTier.SOFT_VOICE_NUDGE
+

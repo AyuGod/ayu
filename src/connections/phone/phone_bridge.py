@@ -167,18 +167,27 @@ class PhoneBridge:
         screen_on: bool,
         foreground_pkg: str = "",
         page_hint: str = "",
+        media_active: bool = False,
         now: float | None = None,
     ) -> None:
         self._phone_screen_on = bool(screen_on)
         self._phone_foreground_pkg = (foreground_pkg or "").strip()
         self._phone_page_hint = (page_hint or "").strip().lower()
+        self._phone_media_active = bool(media_active)
         self._phone_presence_ts = float(now if now is not None else time.time())
 
     def get_phone_presence(self, max_age_s: float = 15.0, now: float | None = None) -> dict[str, Any]:
         curr = float(now if now is not None else time.time())
         fresh = self._phone_presence_ts > 0.0 and (curr - self._phone_presence_ts) <= max_age_s
         if not fresh:
-            return {"fresh": False, "screen_on": False, "foreground_pkg": "", "platform": "", "logged_out": False}
+            return {
+                "fresh": False,
+                "screen_on": False,
+                "foreground_pkg": "",
+                "platform": "",
+                "logged_out": False,
+                "media_active": False,
+            }
         pkg = self._phone_foreground_pkg
         hint = self._phone_page_hint
         logged_out = ":login_screen" in hint
@@ -196,6 +205,7 @@ class PhoneBridge:
             "platform": plat,
             "page_hint": hint,
             "logged_out": logged_out,
+            "media_active": getattr(self, "_phone_media_active", False),
         }
 
     def was_recently_handled_on_phone(

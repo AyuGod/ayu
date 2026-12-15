@@ -1,0 +1,510 @@
+/* Offline Tailwind-parity & layout integration styles for ayu.tsx (Helios Dyson-Iris Core) */
+
+.ayu-root {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: #03050a;
+    color: #f1f5f9;
+    user-select: none;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+.ayu-root *,
+.ayu-root *::before,
+.ayu-root *::after {
+    box-sizing: border-box;
+}
+
+/* Embedding adjustments so ayu.tsx HUD never collides with Dashboard's .brand (top-left) or .hud-dock-zone (top-right) */
+.ayu-root .ayu-header {
+    padding-top: 54px;
+    padding-right: 124px;
+}
+
+.ayu-root.ayu-hud-hidden .ayu-header,
+.ayu-root.ayu-hud-hidden .ayu-footer,
+.ayu-root.ayu-hud-hidden .ayu-controls-drawer {
+    opacity: 0;
+    pointer-events: none;
+}
+
+/* Position & Layout */
+.ayu-root .relative { position: relative; }
+.ayu-root .absolute { position: absolute; }
+.ayu-root .fixed { position: fixed; }
+.ayu-root .inset-0 { inset: 0; }
+.ayu-root .top-0 { top: 0; }
+.ayu-root .left-0 { left: 0; }
+.ayu-root .right-0 { right: 0; }
+.ayu-root .top-20 { top: 5rem; }
+.ayu-root .bottom-4 { bottom: 1rem; }
+.ayu-root .bottom-24 { bottom: 6rem; }
+.ayu-root .right-4 { right: 1rem; }
+.ayu-root .left-1\/2 { left: 50%; }
+.ayu-root .-translate-x-1\/2 { transform: translateX(-50%); }
+
+.ayu-root .w-full { width: 100%; }
+.ayu-root .h-screen { height: 100vh; }
+.ayu-root .h-full { height: 100%; }
+.ayu-root .w-0 { width: 0; }
+.ayu-root .h-0 { height: 0; }
+.ayu-root .w-36 { width: 9rem; }
+.ayu-root .h-24 { height: 6rem; }
+.ayu-root .w-2\.5 { width: 0.625rem; }
+.ayu-root .h-2\.5 { height: 0.625rem; }
+.ayu-root .w-3 { width: 0.75rem; }
+.ayu-root .h-3 { height: 0.75rem; }
+.ayu-root .w-3\.5 { width: 0.875rem; }
+.ayu-root .h-3\.5 { height: 0.875rem; }
+.ayu-root .w-4 { width: 1rem; }
+.ayu-root .h-4 { height: 1rem; }
+.ayu-root .w-10 { width: 2.5rem; }
+.ayu-root .h-1\.5 { height: 0.375rem; }
+.ayu-root .max-w-md { max-width: 28rem; }
+.ayu-root .max-w-xs { max-width: 20rem; }
+.ayu-root .max-w-xl { max-width: 36rem; }
+.ayu-root .max-w-\[90px\] { max-width: 90px; }
+.ayu-root .w-\[calc\(100vw-2rem\)\] { width: calc(100vw - 2rem); }
+.ayu-root .shrink-0 { flex-shrink: 0; }
+.ayu-root .overflow-hidden { overflow: hidden; }
+
+/* Flex & Grid */
+.ayu-root .flex { display: flex; }
+.ayu-root .inline-flex { display: inline-flex; }
+.ayu-root .flex-col { flex-direction: column; }
+.ayu-root .flex-wrap { flex-wrap: wrap; }
+.ayu-root .items-start { align-items: flex-start; }
+.ayu-root .items-center { align-items: center; }
+.ayu-root .justify-between { justify-content: space-between; }
+.ayu-root .justify-center { justify-content: center; }
+.ayu-root .grid { display: grid; }
+.ayu-root .grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ayu-root .gap-1\.5 { gap: 0.375rem; }
+.ayu-root .gap-2 { gap: 0.5rem; }
+.ayu-root .gap-2\.5 { gap: 0.625rem; }
+.ayu-root .gap-3 { gap: 0.75rem; }
+.ayu-root .space-y-1 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.25rem; }
+.ayu-root .space-y-1\.5 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.375rem; }
+.ayu-root .space-y-2 > :not([hidden]) ~ :not([hidden]) { margin-top: 0.5rem; }
+.ayu-root .space-y-4 > :not([hidden]) ~ :not([hidden]) { margin-top: 1rem; }
+
+/* Z-index & Pointer */
+.ayu-root .z-20 { z-index: 20; }
+.ayu-root .z-30 { z-index: 30; }
+.ayu-root .pointer-events-none { pointer-events: none; }
+.ayu-root .pointer-events-auto { pointer-events: auto; }
+.ayu-root .cursor-pointer { cursor: pointer; }
+.ayu-root .cursor-grab { cursor: grab; }
+.ayu-root .active\:cursor-grabbing:active { cursor: grabbing; }
+.ayu-root .select-none { user-select: none; }
+
+/* Typography */
+.ayu-root .font-sans { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", Roboto, sans-serif; }
+.ayu-root .font-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; }
+.ayu-root .text-\[10px\] { font-size: 10px; line-height: 1.3; }
+.ayu-root .text-\[11px\] { font-size: 11px; line-height: 1.35; }
+.ayu-root .text-xs { font-size: 0.75rem; line-height: 1rem; }
+.ayu-root .text-sm { font-size: 0.875rem; line-height: 1.25rem; }
+.ayu-root .font-medium { font-weight: 500; }
+.ayu-root .font-semibold { font-weight: 600; }
+.ayu-root .tracking-wider { letter-spacing: 0.05em; }
+.ayu-root .tracking-wide { letter-spacing: 0.025em; }
+.ayu-root .uppercase { text-transform: uppercase; }
+.ayu-root .text-left { text-align: left; }
+.ayu-root .text-center { text-align: center; }
+.ayu-root .text-right { text-align: right; }
+.ayu-root .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Colors & Backgrounds */
+.ayu-root .bg-\[\#03050a\] { background-color: #03050a; }
+.ayu-root .bg-slate-950\/65 { background-color: rgba(2, 6, 23, 0.65); }
+.ayu-root .bg-slate-950\/75 { background-color: rgba(2, 6, 23, 0.75); }
+.ayu-root .bg-slate-950\/80 { background-color: rgba(2, 6, 23, 0.8); }
+.ayu-root .bg-slate-950\/85 { background-color: rgba(2, 6, 23, 0.85); }
+.ayu-root .bg-slate-950\/90 { background-color: rgba(2, 6, 23, 0.9); }
+.ayu-root .bg-slate-900\/90 { background-color: rgba(15, 23, 42, 0.9); }
+.ayu-root .bg-slate-800 { background-color: #1e293b; }
+.ayu-root .bg-white\/5 { background-color: rgba(255, 255, 255, 0.05); }
+.ayu-root .bg-white\/10 { background-color: rgba(255, 255, 255, 0.1); }
+.ayu-root .bg-white\/15 { background-color: rgba(255, 255, 255, 0.15); }
+.ayu-root .bg-white\/\[0\.03\] { background-color: rgba(255, 255, 255, 0.03); }
+.ayu-root .hover\:bg-white\/10:hover { background-color: rgba(255, 255, 255, 0.1); }
+.ayu-root .bg-amber-500\/20 { background-color: rgba(245, 158, 11, 0.2); }
+.ayu-root .bg-emerald-500\/20 { background-color: rgba(16, 185, 129, 0.2); }
+.ayu-root .bg-sky-500\/20 { background-color: rgba(14, 165, 233, 0.2); }
+
+.ayu-root .text-slate-100 { color: #f1f5f9; }
+.ayu-root .text-slate-200 { color: #e2e8f0; }
+.ayu-root .text-slate-300 { color: #cbd5e1; }
+.ayu-root .text-slate-300\/90 { color: rgba(203, 213, 225, 0.9); }
+.ayu-root .text-slate-400 { color: #94a3b8; }
+.ayu-root .text-slate-950 { color: #020617; }
+.ayu-root .text-white { color: #ffffff; }
+.ayu-root .text-white\/95 { color: rgba(255, 255, 255, 0.95); }
+.ayu-root .hover\:text-white:hover { color: #ffffff; }
+.ayu-root .text-amber-200 { color: #fde68a; }
+.ayu-root .text-amber-300 { color: #fcd34d; }
+.ayu-root .text-amber-400 { color: #fbbf24; }
+.ayu-root .text-sky-200 { color: #bae6fd; }
+.ayu-root .text-sky-300 { color: #7dd3fc; }
+.ayu-root .text-sky-400 { color: #38bdf8; }
+.ayu-root .text-emerald-200 { color: #a7f3d0; }
+.ayu-root .text-emerald-300 { color: #6ee7b7; }
+.ayu-root .text-emerald-400 { color: #34d399; }
+
+.ayu-root .accent-amber-400 { accent-color: #fbbf24; }
+.ayu-root .accent-sky-400 { accent-color: #38bdf8; }
+
+/* Borders, Radius, Shadows & Blur */
+.ayu-root .border { border: 1px solid rgba(255, 255, 255, 0.1); }
+.ayu-root .border-b { border-bottom: 1px solid rgba(255, 255, 255, 0.1); }
+.ayu-root .border-white\/10 { border-color: rgba(255, 255, 255, 0.1); }
+.ayu-root .border-white\/15 { border-color: rgba(255, 255, 255, 0.15); }
+.ayu-root .border-white\/40 { border-color: rgba(255, 255, 255, 0.4); }
+.ayu-root .border-amber-400\/60 { border-color: rgba(251, 191, 36, 0.6); }
+.ayu-root .border-emerald-400\/60 { border-color: rgba(52, 211, 153, 0.6); }
+.ayu-root .border-sky-400\/60 { border-color: rgba(56, 189, 248, 0.6); }
+
+.ayu-root .rounded-full { border-radius: 9999px; }
+.ayu-root .rounded-2xl { border-radius: 1rem; }
+.ayu-root .rounded-xl { border-radius: 0.75rem; }
+.ayu-root .rounded-lg { border-radius: 0.5rem; }
+
+.ayu-root .shadow-2xl { box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.6); }
+.ayu-root .shadow-\[0_0_20px_rgba\(245\,158\,11\,0\.25\)\] { box-shadow: 0 0 20px rgba(245, 158, 11, 0.25); }
+.ayu-root .shadow-\[0_0_20px_rgba\(16\,185\,129\,0\.25\)\] { box-shadow: 0 0 20px rgba(16, 185, 129, 0.25); }
+.ayu-root .shadow-\[0_8px_36px_rgba\(0\,0\,0\,0\.65\)\] { box-shadow: 0 8px 36px rgba(0, 0, 0, 0.65); }
+
+.ayu-root .backdrop-blur-md { backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.ayu-root .backdrop-blur-lg { backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+.ayu-root .backdrop-blur-xl { backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px); }
+
+/* Spacing */
+.ayu-root .p-1 { padding: 0.25rem; }
+.ayu-root .p-2\.5 { padding: 0.625rem; }
+.ayu-root .p-4 { padding: 1rem; }
+.ayu-root .px-2 { padding-left: 0.5rem; padding-right: 0.5rem; }
+.ayu-root .px-2\.5 { padding-left: 0.625rem; padding-right: 0.625rem; }
+.ayu-root .px-3\.5 { padding-left: 0.875rem; padding-right: 0.875rem; }
+.ayu-root .px-4 { padding-left: 1rem; padding-right: 1rem; }
+.ayu-root .py-0\.5 { padding-top: 0.125rem; padding-bottom: 0.125rem; }
+.ayu-root .py-1 { padding-top: 0.25rem; padding-bottom: 0.25rem; }
+.ayu-root .py-2 { padding-top: 0.5rem; padding-bottom: 0.5rem; }
+.ayu-root .py-2\.5 { padding-top: 0.625rem; padding-bottom: 0.625rem; }
+.ayu-root .py-3 { padding-top: 0.75rem; padding-bottom: 0.75rem; }
+.ayu-root .pb-2\.5 { padding-bottom: 0.625rem; }
+
+/* Effects & Animations */
+.ayu-root .opacity-0 { opacity: 0; }
+.ayu-root .opacity-65 { opacity: 0.65; }
+.ayu-root .opacity-85 { opacity: 0.85; }
+.ayu-root .opacity-100 { opacity: 1; }
+.ayu-root .scale-95 { transform: scale(0.95); }
+.ayu-root .scale-100 { transform: scale(1); }
+.ayu-root .-scale-x-100 { transform: scaleX(-1); }
+.ayu-root .active\:scale-95:active { transform: scale(0.95); }
+.ayu-root .transition-all { transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1); }
+.ayu-root .transition-colors { transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease; }
+.ayu-root .duration-300 { transition-duration: 300ms; }
+.ayu-root .duration-700 { transition-duration: 700ms; }
+.ayu-root .object-cover { object-fit: cover; }
+
+@keyframes ayu-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.45; }
+}
+.ayu-root .animate-pulse { animation: ayu-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+
+/* Responsive */
+.ayu-root .hidden { display: none; }
+@media (min-width: 480px) {
+    .ayu-root .xs\:inline { display: inline; }
+}
+@media (min-width: 640px) {
+    .ayu-root .sm\:inline-flex { display: inline-flex; }
+    .ayu-root .sm\:flex-row { flex-direction: row; }
+    .ayu-root .sm\:w-auto { width: auto; }
+    .ayu-root .sm\:w-44 { width: 11rem; }
+    .ayu-root .sm\:h-28 { height: 7rem; }
+    .ayu-root .sm\:p-6 { padding: 1.5rem; }
+    .ayu-root .sm\:right-6 { right: 1.5rem; }
+    .ayu-root .sm\:bottom-6 { bottom: 1.5rem; }
+    .ayu-root .sm\:text-base { font-size: 1rem; line-height: 1.5rem; }
+    .ayu-root .ayu-header { padding-top: 56px; padding-right: 132px; }
+}
+@media (min-width: 768px) {
+    .ayu-root .md\:inline { display: inline; }
+}
+
+
+/* ============================================================================
+ * 3D-to-2D HOLOGRAPHIC MINI-WINDOW OVERLAYS
+ * ============================================================================ */
+.ayu-root .ayu-mini-win {
+    position: fixed;
+    top: 0;
+    left: 0;
+    display: flex;
+    flex-direction: column;
+    border-radius: 4px;
+    clip-path: polygon(
+        18px 0%,
+        calc(100% - 18px) 0%,
+        100% 18px,
+        100% calc(100% - 18px),
+        calc(100% - 18px) 100%,
+        18px 100%,
+        0% calc(100% - 18px),
+        0% 18px
+    );
+    border: 1.5px solid rgba(255, 145, 40, 0.55);
+    background:
+        repeating-linear-gradient(
+            180deg,
+            rgba(255, 255, 255, 0.015) 0px,
+            rgba(255, 255, 255, 0.015) 1px,
+            transparent 1px,
+            transparent 4px
+        ),
+        linear-gradient(155deg, rgba(12, 17, 29, 0.92), rgba(5, 8, 16, 0.95));
+    backdrop-filter: blur(22px);
+    -webkit-backdrop-filter: blur(22px);
+    overflow: hidden;
+    transform-origin: center center;
+    pointer-events: auto;
+}
+
+.ayu-root .ayu-louver-slit {
+    position: absolute;
+    width: 24px;
+    height: 3px;
+    background: var(--card-accent, #f59e0b);
+    box-shadow: 0 0 10px var(--card-accent, #f59e0b);
+    opacity: 0.72;
+    pointer-events: none;
+    z-index: 2;
+}
+.ayu-root .ayu-louver-slit.top-left { top: 0; left: 26px; }
+.ayu-root .ayu-louver-slit.top-right { top: 0; right: 26px; }
+.ayu-root .ayu-louver-slit.bottom-left { bottom: 0; left: 26px; }
+.ayu-root .ayu-louver-slit.bottom-right { bottom: 0; right: 26px; }
+
+.ayu-root .ayu-mini-win-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 9px 12px;
+    background: rgba(255, 255, 255, 0.04);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    cursor: grab;
+    user-select: none;
+}
+
+.ayu-root .ayu-mini-win-header:active {
+    cursor: grabbing;
+}
+
+.ayu-root .ayu-mini-win-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.ayu-root .ayu-mini-win-badge {
+    font-size: 10px;
+    font-weight: 700;
+    font-family: ui-monospace, monospace;
+    color: #020617;
+    padding: 2px 6px;
+    border-radius: 5px;
+    flex-shrink: 0;
+}
+
+.ayu-root .ayu-mini-win-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: #f8fafc;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.ayu-root .ayu-mini-win-sub {
+    font-size: 10px;
+    color: #94a3b8;
+    font-family: ui-monospace, monospace;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.ayu-root .ayu-mini-win-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.ayu-root .ayu-mini-win-btn {
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.06);
+    color: #cbd5e1;
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 11px;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+}
+
+.ayu-root .ayu-mini-win-btn:hover {
+    background: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+}
+
+.ayu-root .ayu-mini-win-close:hover {
+    background: rgba(239, 68, 68, 0.25);
+    border-color: rgba(239, 68, 68, 0.5);
+}
+
+.ayu-root .ayu-mini-win-body {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    padding: 10px 12px;
+}
+
+.ayu-root .ayu-mini-log-wrap {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    gap: 8px;
+}
+
+.ayu-root .ayu-mini-log-bar {
+    display: flex;
+    gap: 5px;
+    flex-wrap: wrap;
+}
+
+.ayu-root .ayu-mini-filter-btn {
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.04);
+    color: #94a3b8;
+    border-radius: 6px;
+    padding: 2px 7px;
+    font-size: 10px;
+    font-family: ui-monospace, monospace;
+    cursor: pointer;
+}
+
+.ayu-root .ayu-mini-filter-btn.active {
+    background: rgba(56, 189, 248, 0.2);
+    border-color: rgba(56, 189, 248, 0.55);
+    color: #e0f2fe;
+}
+
+.ayu-root .ayu-mini-log-lines {
+    flex: 1;
+    overflow-y: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+    line-height: 1.45;
+    background: rgba(2, 6, 16, 0.65);
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: 8px;
+    padding: 8px;
+    user-select: text;
+}
+
+.ayu-root .ayu-mini-log-line {
+    color: #cbd5e1;
+    word-break: break-word;
+    padding: 1px 0;
+}
+
+.ayu-root .ayu-mini-log-line.err { color: #fca5a5; }
+.ayu-root .ayu-mini-log-line.warn { color: #fde68a; }
+.ayu-root .ayu-mini-log-line.tool { color: #7dd3fc; }
+
+.ayu-root .ayu-mini-img-wrap {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    gap: 8px;
+    overflow: auto;
+}
+
+.ayu-root .ayu-mini-img {
+    width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    border-radius: 8px;
+    cursor: zoom-in;
+    transition: transform 0.2s ease;
+}
+
+.ayu-root .ayu-mini-img.zoomed {
+    transform: scale(1.75);
+    transform-origin: center center;
+    cursor: zoom-out;
+}
+
+.ayu-root .ayu-mini-img-caption {
+    font-size: 11px;
+    color: #94a3b8;
+    text-align: center;
+}
+
+.ayu-root .ayu-mini-telemetry {
+    flex: 1;
+    overflow-y: auto;
+}
+
+.ayu-root .ayu-mini-kv-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.ayu-root .ayu-mini-kv-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 6px 8px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    font-size: 11px;
+}
+
+.ayu-root .ayu-mini-kv-key {
+    color: #94a3b8;
+    font-weight: 600;
+}
+
+.ayu-root .ayu-mini-kv-val {
+    color: #f1f5f9;
+    font-family: ui-monospace, monospace;
+    text-align: right;
+}
+
+.ayu-root .ayu-mini-pre {
+    font-family: ui-monospace, monospace;
+    font-size: 11px;
+    color: #cbd5e1;
+    white-space: pre-wrap;
+    user-select: text;
+}
+
+.ayu-root .ayu-mini-empty {
+    color: #64748b;
+    font-size: 11px;
+    text-align: center;
+    padding: 20px;
+}

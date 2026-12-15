@@ -231,6 +231,8 @@ class AyuEngine:
         self.dual = DualController(self.params)
         from brain.cognitive.sensory.hawkes import DiurnalHawkesAbsenceDetector
         self.hawkes = DiurnalHawkesAbsenceDetector()
+        from brain.cognitive.memory.session_baseline import SessionBaseline
+        self.session_baseline = SessionBaseline(tz=tz)
         from brain.cognitive.learning.bandit import ContextualLinUCBBandit
         self.bandit = ContextualLinUCBBandit()
         if self.arch.con is not None:
@@ -582,6 +584,11 @@ class AyuEngine:
                 self.hot.admit(rid, vec, imp, now)
 
         # replies to our WAITING timers & Hawkes arrival tracking
+        if hasattr(self, "session_baseline"):
+            try:
+                self.session_baseline.observe_message(now)
+            except Exception:
+                pass
         if prov >= Prov.EXTERNAL_CONTACT:
             self.ledger.on_incoming_reply(ev.thread_id, contact, now, ev.has_attachment, text=text)
             if contact and hasattr(self, "hawkes"):

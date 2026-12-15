@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """
-label_turns_gui.py - Step-3 local PySide6 labeling screen for A.Y.U. Gate 2.
+label_gui.py - Step-3 local PySide6 labeling screen for A.Y.U. Gate 2.
 
 Usage:
-  # Label newly logged turns from Step-2 telemetry:
-  python label_turns_gui.py --in .telemetry/nn_turns.jsonl --out .telemetry/labeled_turns.jsonl
+  # Label newly logged turns from Step-2 telemetry (module or direct script):
+  python -m src.speech.filters.label_gui --in .telemetry/nn_turns.jsonl --out .telemetry/labeled_turns.jsonl
+  python src/speech/filters/label_gui.py --in .telemetry/nn_turns.jsonl --out .telemetry/labeled_turns.jsonl
 
   # Step-3 acceptance check (blindly relabel 100 random turns & compute Cohen's kappa):
-  python label_turns_gui.py --in .telemetry/labeled_turns.jsonl --out .telemetry/relabel_pass2.jsonl --relabel-sample 100
+  python -m src.speech.filters.label_gui --in .telemetry/labeled_turns.jsonl --out .telemetry/relabel_pass2.jsonl --relabel-sample 100
 
 Shortcuts:
   1 = TO_AI   |   2 = TO_HUMAN   |   3 = UNSURE   |   Space = Replay WAV   |   S = Skip   |   Z = Undo
@@ -48,7 +49,15 @@ try:
 except Exception:
     HAS_QT_MEDIA = False
 
-from .nn import cohens_kappa
+try:
+    from .nn import cohens_kappa
+except ImportError:
+    from pathlib import Path
+
+    _src_root = str(Path(__file__).resolve().parents[2])
+    if _src_root not in sys.path:
+        sys.path.insert(0, _src_root)
+    from speech.filters.nn import cohens_kappa
 
 
 def _load_jsonl(path: str) -> list[dict[str, Any]]:

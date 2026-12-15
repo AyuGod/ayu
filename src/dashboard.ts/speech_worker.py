@@ -267,6 +267,22 @@ class DashboardSessionUI:
         else:
             pass
 
+        if clean.startswith(("TOOL:", "ERR:", "SYS:", "GATE:")):
+            try:
+                try:
+                    from .orbital_store import get_orbital_store
+                except ImportError:
+                    from orbital_store import get_orbital_store  # type: ignore[no-redef]
+                get_orbital_store().append_log_line(
+                    "ayu-live-logs",
+                    clean,
+                    title="AYU STREAM LOGS",
+                    subtitle="Speech & Tool Pipeline",
+                    source="ayu",
+                )
+            except Exception:
+                pass
+
     def tool_call(self, name: str) -> None:
         self._sink("tool_call", {"name": name, "phase": "executing"})
 
