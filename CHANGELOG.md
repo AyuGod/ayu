@@ -5,6 +5,10 @@ Reverted and net-zero commits are automatically excluded.
 
 ## [2026-12-16]
 
+### Added
+- Create README.md (`f92d00e`)
+  - Files (1 added): `src/mgc/README.md`
+
 ### Docs
 - Update README.md (`9c7b5d1`)
   - Files (1 modified): `secrets/README.md`
