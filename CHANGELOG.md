@@ -3,6 +3,14 @@
 All notable changes to **A.Y.U.** are automatically generated from git history.
 Reverted and net-zero commits are automatically excluded.
 
+## [2026-12-16]
+
+### Docs
+- Update README.md (`9c7b5d1`)
+  - Files (1 modified): `secrets/README.md`
+
+---
+
 ## [2026-12-15]
 
 ### Added
