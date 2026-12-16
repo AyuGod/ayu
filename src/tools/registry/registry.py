@@ -25,6 +25,7 @@ logger = logging.getLogger("AYU.Tools.RegistryCore")
 
 _BUILTIN_TOOL_MODULES: tuple[str, ...] = (
     "tools.builtins.file_tools",
+    "tools.builtins.skill_creation_tool",
     "tools.builtins.exec_tools",
     "tools.builtins.web_tools",
     "tools.builtins.clarify_tool",

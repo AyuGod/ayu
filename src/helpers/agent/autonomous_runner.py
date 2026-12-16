@@ -58,7 +58,7 @@ from helpers.agent.subagent_spawner import (
     AyuSubagentSpawner,
     SubtaskRequest,
 )
-from helpers.agent.token_window import AyuTokenWindow
+from helpers.agent.context_engine import AyuContextCompactor
 from helpers.agent.tools.diagnostics.verification_ledger import (
     check_completion_readiness,
     get_verification_ledger,
@@ -164,7 +164,10 @@ class DevAgent:
         self.workspace_root = workspace_root or _WORKSPACE_ROOT
         self.sandbox = CodeSandboxTool(workspace_root=self.workspace_root, timeout=timeout_seconds)
         self.cycle_breaker = ActionCycleBreaker(max_consecutive_errors=3, history_window=8)
-        self.token_window = AyuTokenWindow(context_budget_tokens=context_budget_tokens)
+        self.token_window = AyuContextCompactor(
+            context_budget_tokens=context_budget_tokens,
+            spill_dir=self.workspace_root / ".logs" / ".ayu" / "exec_cache",
+        )
         self.guide_loader = DirectoryGuideLoader(self.workspace_root)
         self.checklist = AyuTaskChecklist()
         self.working_notes = AyuWorkingNotes()
@@ -434,6 +437,10 @@ class DevAgent:
                 effective_max_tokens = self.max_tokens_per_turn
             except Exception as gen_err:
                 fault_kind = categorize_runtime_fault(gen_err)
+                if fault_kind == "unknown":
+                    from routers.fault_taxonomy import classify_provider_fault
+                    if classify_provider_fault(gen_err).should_compress:
+                        fault_kind = "context_overflow"
                 if fault_kind == "unicode_encode" and repair_encoding_fault(
                     gen_err, messages, passes_used=recovery_flags.encoding_repairs
                 ):

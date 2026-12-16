@@ -1,6 +1,6 @@
 import React from 'react';
 
-export type OrbitalCardKind = 'log' | 'image' | 'telemetry';
+export type OrbitalCardKind = 'log' | 'image' | 'telemetry' | 'dev_agent';
 
 export interface OrbitalCard {
   id: string;
@@ -154,6 +154,60 @@ export const OrbitalCardWindows: React.FC<OrbitalCardWindowsProps> = ({
             </div>
 
             <div className="ayu-mini-win-body">
+              {card.kind === 'dev_agent' && (() => {
+                const meta = card.content.metadata || {};
+                const status = String(meta.status || 'RUNNING').toUpperCase();
+                const statusCls = status === 'COMPLETED' ? 'completed' : status === 'FAILED' ? 'failed' : 'running';
+                return (
+                  <div className="ayu-dev-panel">
+                    <div className="ayu-dev-meta-strip">
+                      <span className={`ayu-dev-status-pill ${statusCls}`}>
+                        <span className="ayu-dev-dot" />
+                        {status}
+                      </span>
+                      {meta.turn && <span className="ayu-dev-chip">Turn {meta.turn}</span>}
+                      {meta.active_tool && <span className="ayu-dev-chip tool">⚙ {meta.active_tool}</span>}
+                    </div>
+                    {meta.goal && <div className="ayu-dev-goal">{meta.goal}</div>}
+                    <div className="ayu-mini-log-wrap">
+                      <div className="ayu-mini-log-bar">
+                        {['ALL', 'TOOL', 'INFO', 'ERR'].map((lvl) => (
+                          <button
+                            key={lvl}
+                            type="button"
+                            onClick={() => onSetLogFilter(win.cardId, lvl)}
+                            className={`ayu-mini-filter-btn ${win.logFilter === lvl ? 'active' : ''}`}
+                          >
+                            {lvl}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="ayu-mini-log-lines">
+                        {filteredLines.length === 0 ? (
+                          <div className="ayu-mini-empty">Waiting for DevAgent steps...</div>
+                        ) : (
+                          filteredLines.map((ln, idx) => {
+                            const up = ln.toUpperCase();
+                            const cls = up.includes('ERR') || up.includes('FAIL')
+                              ? 'err'
+                              : up.includes('WARN')
+                                ? 'warn'
+                                : up.includes('TOOL')
+                                  ? 'tool'
+                                  : '';
+                            return (
+                              <div key={idx} className={`ayu-mini-log-line ${cls}`}>
+                                {ln}
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
               {card.kind === 'log' && (
                 <div className="ayu-mini-log-wrap">
                   <div className="ayu-mini-log-bar">

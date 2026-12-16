@@ -169,5 +169,58 @@ async def progress_heartbeat(
             logger.debug("Heartbeat task cleanup note.", exc_info=True)
 
 
-__all__ = ["emit_task_event", "progress_heartbeat"]
+__all__ = ["emit_task_event", "progress_heartbeat", "push_dev_agent_live_card"]
+
+
+def push_dev_agent_live_card(
+    *,
+    status: str,
+    goal: str,
+    turn: str = "0 / 1",
+    active_tool: str = "",
+    lines: list[str] | None = None,
+    summon: bool = False,
+    focus_window: bool = False,
+) -> None:
+    """Update (and optionally summon + focus) the `dev-agent-live` OrbitalCard in DashTS."""
+    try:
+        import importlib.util
+        import sys
+        from pathlib import Path
+
+        store_path = Path(__file__).resolve().parents[2] / "dashboard.ts" / "orbital_store.py"
+        if "dashboard_orbital_store" in sys.modules:
+            mod = sys.modules["dashboard_orbital_store"]
+        else:
+            spec = importlib.util.spec_from_file_location("dashboard_orbital_store", store_path)
+            if spec is None or spec.loader is None:
+                return
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules["dashboard_orbital_store"] = mod
+            spec.loader.exec_module(mod)
+        store = mod.get_orbital_store()
+        store.upsert_card(
+            {
+                "id": "dev-agent-live",
+                "kind": "dev_agent",
+                "title": "DEVAGENT LIVE",
+                "subtitle": active_tool or status,
+                "source": "dev_agent",
+                "pinned": True,
+                "content": {
+                    "lines": list(lines or []),
+                    "metadata": {
+                        "status": status,
+                        "turn": turn,
+                        "active_tool": active_tool or "working",
+                        "goal": goal[:180],
+                    },
+                },
+            },
+            broadcast=True,
+        )
+        if summon:
+            store.summon("dev-agent-live", focus_window=focus_window)
+    except Exception:
+        logger.debug("push_dev_agent_live_card skipped.", exc_info=True)
 

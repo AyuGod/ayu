@@ -14375,7 +14375,7 @@ function Xa(e) {
 	throw Error(`THREE.TextureUtils: Unknown texture type ${e}.`);
 }
 typeof __THREE_DEVTOOLS__ < "u" && __THREE_DEVTOOLS__.dispatchEvent(new CustomEvent("register", { detail: { revision: "187" } })), typeof window < "u" && (window.__THREE__ ? W("WARNING: Multiple instances of Three.js being imported.") : window.__THREE__ = "187");
-// node_modules/three/build/three.module.js
+// ../../node_modules/three/build/three.module.js
 function Za() {
 	let e = null, t = !1, n = null, r = null;
 	function i(t, a) {
@@ -20399,6 +20399,64 @@ var ol = class {
 			/* @__PURE__ */ (0, $.jsxs)("div", {
 				className: "ayu-mini-win-body",
 				children: [
+					c.kind === "dev_agent" && (() => {
+						let t = c.content.metadata || {}, n = String(t.status || "RUNNING").toUpperCase();
+						return /* @__PURE__ */ (0, $.jsxs)("div", {
+							className: "ayu-dev-panel",
+							children: [
+								/* @__PURE__ */ (0, $.jsxs)("div", {
+									className: "ayu-dev-meta-strip",
+									children: [
+										/* @__PURE__ */ (0, $.jsxs)("span", {
+											className: `ayu-dev-status-pill ${n === "COMPLETED" ? "completed" : n === "FAILED" ? "failed" : "running"}`,
+											children: [/* @__PURE__ */ (0, $.jsx)("span", { className: "ayu-dev-dot" }), n]
+										}),
+										t.turn && /* @__PURE__ */ (0, $.jsxs)("span", {
+											className: "ayu-dev-chip",
+											children: ["Turn ", t.turn]
+										}),
+										t.active_tool && /* @__PURE__ */ (0, $.jsxs)("span", {
+											className: "ayu-dev-chip tool",
+											children: ["⚙ ", t.active_tool]
+										})
+									]
+								}),
+								t.goal && /* @__PURE__ */ (0, $.jsx)("div", {
+									className: "ayu-dev-goal",
+									children: t.goal
+								}),
+								/* @__PURE__ */ (0, $.jsxs)("div", {
+									className: "ayu-mini-log-wrap",
+									children: [/* @__PURE__ */ (0, $.jsx)("div", {
+										className: "ayu-mini-log-bar",
+										children: [
+											"ALL",
+											"TOOL",
+											"INFO",
+											"ERR"
+										].map((t) => /* @__PURE__ */ (0, $.jsx)("button", {
+											type: "button",
+											onClick: () => o(e.cardId, t),
+											className: `ayu-mini-filter-btn ${e.logFilter === t ? "active" : ""}`,
+											children: t
+										}, t))
+									}), /* @__PURE__ */ (0, $.jsx)("div", {
+										className: "ayu-mini-log-lines",
+										children: p.length === 0 ? /* @__PURE__ */ (0, $.jsx)("div", {
+											className: "ayu-mini-empty",
+											children: "Waiting for DevAgent steps..."
+										}) : p.map((e, t) => {
+											let n = e.toUpperCase(), r = n.includes("ERR") || n.includes("FAIL") ? "err" : n.includes("WARN") ? "warn" : n.includes("TOOL") ? "tool" : "";
+											return /* @__PURE__ */ (0, $.jsx)("div", {
+												className: `ayu-mini-log-line ${r}`,
+												children: e
+											}, t);
+										})
+									})]
+								})
+							]
+						});
+					})(),
 					c.kind === "log" && /* @__PURE__ */ (0, $.jsxs)("div", {
 						className: "ayu-mini-log-wrap",
 						children: [/* @__PURE__ */ (0, $.jsx)("div", {
@@ -21002,10 +21060,8 @@ function Rl() {
 		g
 	]);
 	let Ce = (0, _.useCallback)((e) => {
-		A((t) => {
-			let n = t.findIndex((t) => t.id === e.id), r = n >= 0 ? t.map((t, r) => r === n ? e : t) : [...t, e].slice(-36);
-			return ie.current = r, r;
-		}), window.requestAnimationFrame(() => F.current?.());
+		let t = ie.current, n = t.findIndex((t) => t.id === e.id), r = n >= 0 ? t.map((t, r) => r === n ? e : t) : [...t, e].slice(-36);
+		ie.current = r, A(r), window.requestAnimationFrame(() => F.current?.());
 	}, []), we = (0, _.useCallback)((e) => {
 		let t = e.slice(-36);
 		ie.current = t, A(t), window.requestAnimationFrame(() => F.current?.());
@@ -21052,7 +21108,7 @@ function Rl() {
 			}
 		}
 		if (!r) return !1;
-		let i = r, a = i.kind === "image" ? Math.min(460, window.innerWidth - 40) : Math.min(440, window.innerWidth - 40), o = i.kind === "image" ? 380 : 340, s = Math.max(24, window.innerWidth * .5 - a * .5), c = Math.max(64, window.innerHeight * .5 - o * .5), l = !1;
+		let i = r, a = i.kind === "dev_agent" ? Math.min(480, window.innerWidth - 40) : i.kind === "image" ? Math.min(460, window.innerWidth - 40) : Math.min(440, window.innerWidth - 40), o = i.kind === "dev_agent" || i.kind === "image" ? 380 : 340, s = Math.max(24, window.innerWidth * .5 - a * .5), c = Math.max(64, window.innerHeight * .5 - o * .5), l = !1;
 		if (M((e) => {
 			let t = e.find((e) => e.cardId === i.id), n = ++oe.current;
 			if (t) return l = !0, e.map((e) => e.cardId === i.id ? {
@@ -21772,7 +21828,7 @@ function Rl() {
 		]
 	});
 }
-// src/dashboard.ts/web/ayu_entry.tsx
+// web/ayu_entry.tsx
 var zl = null, Bl = null;
 function Vl(e) {
 	e && (zl && Bl === e || (zl && Hl(), e.innerHTML = "", Bl = e, zl = (0, v.createRoot)(e), zl.render(_.createElement(Rl))));

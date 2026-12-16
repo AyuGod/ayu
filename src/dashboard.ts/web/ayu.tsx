@@ -1726,12 +1726,11 @@ export default function App() {
   }, [themeIndex, explodeSlider, hexDensity, micActive, camActive, controlsOpen, hudVisible, speed, autoRotate]);
 
   const upsertOrbitalCard = useCallback((card: OrbitalCard) => {
-    setOrbitalCardsState((prev) => {
-      const idx = prev.findIndex((c) => c.id === card.id);
-      const next = idx >= 0 ? prev.map((c, i) => (i === idx ? card : c)) : [...prev, card].slice(-MAX_ORBITAL_CARD_SLOTS);
-      orbitalCardsRef.current = next;
-      return next;
-    });
+    const prev = orbitalCardsRef.current;
+    const idx = prev.findIndex((c) => c.id === card.id);
+    const next = idx >= 0 ? prev.map((c, i) => (i === idx ? card : c)) : [...prev, card].slice(-MAX_ORBITAL_CARD_SLOTS);
+    orbitalCardsRef.current = next;
+    setOrbitalCardsState(next);
     window.requestAnimationFrame(() => refreshOrbitCardsRef.current?.());
   }, []);
 
@@ -1804,8 +1803,13 @@ export default function App() {
       if (!match) return false;
 
       const targetCard = match;
-      const winW = targetCard.kind === 'image' ? Math.min(460, window.innerWidth - 40) : Math.min(440, window.innerWidth - 40);
-      const winH = targetCard.kind === 'image' ? 380 : 340;
+      const winW =
+        targetCard.kind === 'dev_agent'
+          ? Math.min(480, window.innerWidth - 40)
+          : targetCard.kind === 'image'
+            ? Math.min(460, window.innerWidth - 40)
+            : Math.min(440, window.innerWidth - 40);
+      const winH = targetCard.kind === 'dev_agent' || targetCard.kind === 'image' ? 380 : 340;
 
       let chosenX = Math.max(24, window.innerWidth * 0.5 - winW * 0.5);
       let chosenY = Math.max(64, window.innerHeight * 0.5 - winH * 0.5);

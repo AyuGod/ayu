@@ -328,7 +328,7 @@ _TOOL_GROUP_SETTINGS: tuple[tuple[tuple[str, ...], str], ...] = (
     (("web_", "search_web", "fetch_", "browser"), "web_tools_enabled"),
     (("social_", "whatsapp", "insta", "telegram", "discord", "send_message"), "social_tools_enabled"),
     (("phone_", "adb_", "android_"), "phone_adb_tools_enabled"),
-    (("file_", "read_file", "write_file", "edit_file", "delete_file", "list_dir"), "file_tools_enabled"),
+    (("file_", "read_file", "write_file", "edit_file", "delete_file", "list_dir", "skill_creation"), "file_tools_enabled"),
     (("globe_",), "globe_tools_enabled"),
     (("memory_", "recall_", "remember_"), "memory_tools_enabled"),
     (("system_", "process_", "kill_process"), "system_tools_enabled"),

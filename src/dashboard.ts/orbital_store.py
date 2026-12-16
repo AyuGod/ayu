@@ -135,7 +135,7 @@ class OrbitalCardStore:
     def upsert_card(self, card: dict[str, Any], broadcast: bool = True) -> dict[str, Any]:
         card_id = str(card.get("id") or f"card-{int(time.time() * 1000)}").strip()
         kind = str(card.get("kind") or "telemetry").lower()
-        if kind not in ("log", "image", "telemetry"):
+        if kind not in ("log", "image", "telemetry", "dev_agent"):
             kind = "telemetry"
 
         normalized: dict[str, Any] = {
@@ -246,7 +246,7 @@ class OrbitalCardStore:
                     best_card = card
             return best_card
 
-    def summon(self, id_or_query: str) -> dict[str, Any] | None:
+    def summon(self, id_or_query: str, *, focus_window: bool = False) -> dict[str, Any] | None:
         # Refresh dronzer.log if summoning dronzer logs
         q_low = str(id_or_query or "").lower()
         if "dronzer" in q_low and "log" in q_low and _DRONZER_LOG_PATH.exists():
@@ -272,6 +272,8 @@ class OrbitalCardStore:
         card = self.find_card(id_or_query)
         if not card:
             return None
+        if focus_window:
+            self._broadcast("focus_window", {"id": card["id"]})
         self._broadcast("summon_orbital_card", {"id": card["id"], "query": id_or_query})
         return card
 

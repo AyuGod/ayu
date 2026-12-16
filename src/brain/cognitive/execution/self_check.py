@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from enum import Enum
 from typing import Any
 
@@ -234,7 +235,7 @@ class SelfCheckValidator:
         is_tool_irreversible = (
             tool_name in irrev_set or
             check.reversibility == ReversibilityRisk.IRREVERSIBLE or
-            any(k in tool_name for k in ("delete", "drop", "kill", "format", "push_force", "pay"))
+            bool(re.search(r"(?:^|_)(?:delete|drop|kill|format|push_force|pay)(?:$|_)", tool_name))
         )
         if is_tool_irreversible:
             if final_stance in (InterventionStance.ACT_AUTONOMOUS, InterventionStance.ACT_AND_NOTIFY):

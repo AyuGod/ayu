@@ -563,6 +563,45 @@ class DashJsApi:
     def __init__(self, dash_window: DashWindow) -> None:
         self._dash = dash_window
 
+    def _on_orbital_event(self, ev_type: str, payload: dict[str, Any]) -> None:
+        if ev_type == "focus_window":
+            self.bring_to_front()
+        self._dispatch_to_web(ev_type, json.dumps(payload))
+
+    def bring_to_front(self) -> None:
+        """Restore and focus the AYU desktop window on Windows."""
+        if self._is_closing or self.window is None:
+            return
+        try:
+            if hasattr(self.window, "restore"):
+                self.window.restore()
+        except Exception:
+            pass
+        if sys.platform == "win32":
+            try:
+                import ctypes
+
+                user32 = ctypes.windll.user32
+                hwnd = user32.FindWindowW(None, self.WINDOW_TITLE)
+                if hwnd:
+                    SW_RESTORE = 9
+                    user32.ShowWindow(hwnd, SW_RESTORE)
+                    fg = user32.GetForegroundWindow()
+                    if fg and fg != hwnd:
+                        fg_tid = user32.GetWindowThreadProcessId(fg, None)
+                        cur_tid = ctypes.windll.kernel32.GetCurrentThreadId()
+                        if fg_tid and cur_tid and fg_tid != cur_tid:
+                            user32.AttachThreadInput(cur_tid, fg_tid, True)
+                            user32.SetForegroundWindow(hwnd)
+                            user32.AttachThreadInput(cur_tid, fg_tid, False)
+                        else:
+                            user32.SetForegroundWindow(hwnd)
+                    else:
+                        user32.SetForegroundWindow(hwnd)
+                    user32.BringWindowToTop(hwnd)
+            except Exception as exc:
+                logger.debug("bring_to_front Win32 fallback notice: %s", exc)
+
     def toggle_fullscreen(self) -> None:
         self._dash.toggle_fullscreen()
 
@@ -587,7 +626,7 @@ class DashWindow:
             ui_dispatch=None,
         )
 
-        self._orbital_emitter = lambda ev_type, payload: self._dispatch_to_web(ev_type, json.dumps(payload))
+        self._orbital_emitter = self._on_orbital_event
         get_orbital_store().register_emitter(self._orbital_emitter)
 
         self._setup_server()
@@ -654,6 +693,45 @@ class DashWindow:
             self.window.evaluate_js(script)
         except Exception as e:
             logger.debug(f"Error dispatching JS event {event_type}: {e}")
+
+    def _on_orbital_event(self, ev_type: str, payload: dict[str, Any]) -> None:
+        if ev_type == "focus_window":
+            self.bring_to_front()
+        self._dispatch_to_web(ev_type, json.dumps(payload))
+
+    def bring_to_front(self) -> None:
+        """Restore and focus the AYU desktop window on Windows."""
+        if self._is_closing or self.window is None:
+            return
+        try:
+            if hasattr(self.window, "restore"):
+                self.window.restore()
+        except Exception:
+            pass
+        if sys.platform == "win32":
+            try:
+                import ctypes
+
+                user32 = ctypes.windll.user32
+                hwnd = user32.FindWindowW(None, self.WINDOW_TITLE)
+                if hwnd:
+                    SW_RESTORE = 9
+                    user32.ShowWindow(hwnd, SW_RESTORE)
+                    fg = user32.GetForegroundWindow()
+                    if fg and fg != hwnd:
+                        fg_tid = user32.GetWindowThreadProcessId(fg, None)
+                        cur_tid = ctypes.windll.kernel32.GetCurrentThreadId()
+                        if fg_tid and cur_tid and fg_tid != cur_tid:
+                            user32.AttachThreadInput(cur_tid, fg_tid, True)
+                            user32.SetForegroundWindow(hwnd)
+                            user32.AttachThreadInput(cur_tid, fg_tid, False)
+                        else:
+                            user32.SetForegroundWindow(hwnd)
+                    else:
+                        user32.SetForegroundWindow(hwnd)
+                    user32.BringWindowToTop(hwnd)
+            except Exception as exc:
+                logger.debug("bring_to_front Win32 fallback notice: %s", exc)
 
     def toggle_fullscreen(self) -> None:
         if self.window is not None:

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import datetime
 import logging
+import re
 import secrets
 import sqlite3
 import threading
@@ -632,8 +633,9 @@ class CognitiveAdapter:
         is_tainted_input = bool(tainted or is_inj or min(ctx_p, arg_p) < Prov.USER_EXPLICIT)
 
         # Layer-6 deterministic safety check
-        if low_tool in self.action_gate.IRREVERSIBLE_TOOLS or any(
-            k in low_tool for k in ("delete", "drop", "kill", "format", "push_force", "pay", "send_message")
+        if low_tool in self.action_gate.IRREVERSIBLE_TOOLS or re.search(
+            r"(?:^|_)(?:delete|drop|kill|format|push_force|pay|send_message)(?:$|_)",
+            low_tool,
         ):
             risk = ReversibilityRisk.IRREVERSIBLE
         elif proposed_level >= 2 or action_cap(ctx_p, arg_p, user_verified_rule, is_tainted_input, tool_name) <= 2:

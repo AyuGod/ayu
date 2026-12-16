@@ -268,6 +268,28 @@ _MEMORY_TOOLS = (
     ),
 )
 
+def execute_session_search(
+    args: dict[str, Any],
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Search past DevAgent & conversation sessions using SQLite FTS5."""
+    from brain.cognitive.memory.session_search import SessionSearchIndex
+    from helpers.agent.session_journal import DEFAULT_JOURNAL_DB
+
+    query = str(args.get("query") or "").strip()
+    limit = int(args.get("limit", 5))
+    if not query:
+        return {"success": False, "error": "query is required", "results": []}
+
+    idx = SessionSearchIndex()
+    idx.sync_from_journal_db(DEFAULT_JOURNAL_DB)
+    hits = idx.search(query, limit=limit)
+    if not hits:
+        return {"success": True, "query": query, "count": 0, "results": [], "output": "No matching past sessions found."}
+    lines = [f"- {h['session_id']} | {h['title']}: {h['snippet']}" for h in hits]
+    return {"success": True, "query": query, "count": len(hits), "results": hits, "output": "\n".join(lines)}
+
+
 for _schema, _handler in _MEMORY_TOOLS:
     registry.register(
         str(_schema["name"]),
@@ -277,4 +299,26 @@ for _schema, _handler in _MEMORY_TOOLS:
         toolset="memory",
         source="voice",
     )
+
+registry.register(
+    "session_search",
+    schema={
+        "name": "session_search",
+        "description": "Full-text FTS5 search across past DevAgent runs and conversation transcripts.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {"type": "string", "description": "Keywords or topic to search in past sessions."},
+                "limit": {"type": "integer", "description": "Max matching sessions to return (default 5)."},
+            },
+            "required": ["query"],
+        },
+        "behavior": "NON_BLOCKING",
+        "scope": "all",
+    },
+    handler=execute_session_search,
+    scope="all",
+    toolset="memory",
+    source="native",
+)
 

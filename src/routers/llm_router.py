@@ -20,6 +20,8 @@ from providers.base import (
 )
 from providers.catalog import CATALOG_PROVIDERS, get_catalog_provider
 from providers.circuit_breaker import get_circuit_breaker
+from routers.fault_taxonomy import FaultCategory, classify_provider_fault
+from routers.payload_repair import PayloadRepairEngine, RepairAttemptState
 from routers.prompt_caching import CacheBreakpointPlanner, strip_cache_markers
 
 logger = logging.getLogger("AYU.Routers.LLMRouter")
@@ -153,6 +155,9 @@ async def dispatch_llm_completion(
 
     last_error: Exception | None = None
     planner = CacheBreakpointPlanner(ttl=cache_ttl)
+    repair_state = RepairAttemptState()
+    working_messages = list(messages)
+    working_tools = list(tools) if tools is not None else None
 
     for provider in active_providers:
         # Choose model roster (default or escalation)
@@ -167,49 +172,82 @@ async def dispatch_llm_completion(
                 models.insert(0, preferred_model)
 
         for model in models:
-            try:
-                if enable_prompt_cache:
-                    plan = planner.plan_for_provider(
-                        messages,
-                        tools,
-                        provider_name=provider.name,
-                        model_name=model,
+            for _repair_pass in range(3):
+                try:
+                    if enable_prompt_cache:
+                        plan = planner.plan_for_provider(
+                            working_messages,
+                            working_tools,
+                            provider_name=provider.name,
+                            model_name=model,
+                        )
+                        req_messages, req_tools = plan.messages, plan.tools
+                    else:
+                        req_messages, req_tools = strip_cache_markers(working_messages, working_tools)
+
+                    logger.info("[LLMRouter] Attempting completion with provider '%s' (model: '%s')...", provider.name, model)
+                    response = await provider.complete(
+                        messages=req_messages,
+                        tools=req_tools,
+                        model=model,
+                        max_tokens=max_tokens,
+                        temperature=temperature,
+                        **kwargs,
                     )
-                    req_messages, req_tools = plan.messages, plan.tools
-                else:
-                    req_messages, req_tools = strip_cache_markers(messages, tools)
-
-                logger.info("[LLMRouter] Attempting completion with provider '%s' (model: '%s')...", provider.name, model)
-                response = await provider.complete(
-                    messages=req_messages,
-                    tools=req_tools,
-                    model=model,
-                    max_tokens=max_tokens,
-                    temperature=temperature,
-                    **kwargs,
-                )
-                breaker.record_success(provider.name)
-                return response
-            except Exception as exc:
-                last_error = exc
-                status_code = getattr(exc, "status_code", getattr(exc, "code", None))
-                state = breaker.record_failure(provider.name, error=exc, status_code=status_code)
-                logger.warning(
-                    "[LLMRouter] Provider '%s' (model: '%s') failed: %s",
-                    provider.name,
-                    model,
-                    str(exc)[:120],
-                )
-
-                # If breaker tripped permanently (e.g. 402 out of credits), break out of this provider immediately
-                if not breaker.is_available(provider.name):
+                    breaker.record_success(provider.name)
+                    return response
+                except Exception as exc:
+                    last_error = exc
+                    fault = classify_provider_fault(exc, provider_name=provider.name, model_name=model)
                     logger.warning(
-                        "[LLMRouter] Provider '%s' is unavailable (%s). Cascading to next provider...",
+                        "[LLMRouter] Provider '%s' (model: '%s') fault [%s]: %s",
                         provider.name,
-                        breaker.get_reason(provider.name),
+                        model,
+                        fault.category.value,
+                        str(exc)[:120],
                     )
+
+                    if fault.should_repair_payload and PayloadRepairEngine.repair_for_classification(
+                        fault,
+                        messages=working_messages,
+                        tools=working_tools,
+                        state=repair_state,
+                    ):
+                        logger.info(
+                            "[LLMRouter] Repaired payload in-place for '%s' (%s); retrying same route.",
+                            fault.category.value,
+                            model,
+                        )
+                        continue
+
+                    if fault.should_abort:
+                        raise RuntimeError(
+                            f"Non-retryable fault ({fault.category.value}) on {provider.name}/{model}: {exc}"
+                        ) from exc
+
+                    if fault.should_compress:
+                        raise RuntimeError(
+                            f"Context overflow ({fault.category.value}) on {provider.name}/{model}: {exc}"
+                        ) from exc
+
+                    if fault.category in (
+                        FaultCategory.RATE_LIMIT_UPSTREAM,
+                        FaultCategory.WAF_BLOCKED,
+                        FaultCategory.REGION_BLOCKED,
+                        FaultCategory.MODEL_NOT_FOUND,
+                    ):
+                        break
+
+                    breaker.record_failure(provider.name, error=exc, status_code=fault.status_code)
+
+                    if not breaker.is_available(provider.name):
+                        logger.warning(
+                            "[LLMRouter] Provider '%s' is unavailable (%s). Cascading to next provider...",
+                            provider.name,
+                            breaker.get_reason(provider.name),
+                        )
+                        break
                     break
-                # Otherwise, continue to next model in this provider's roster
 
     raise RuntimeError(
         f"All available LLM providers in cascade ladder exhausted. Last error: {last_error}"

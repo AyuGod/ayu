@@ -245,7 +245,67 @@ async def execute_spawn_dev_agent(
     session_engine = ctx.get("session_engine")
 
     async def _background_agent_runner(task_goal: str, turns: int) -> None:
+        live_lines: list[str] = [f"[INFO] Goal: {task_goal}"]
+
+        def _push_dev_card(
+            *,
+            status: str,
+            turn: int = 0,
+            active_tool: str = "",
+            line: str = "",
+            summon: bool = False,
+        ) -> None:
+            try:
+                import importlib.util
+                import sys
+                from pathlib import Path
+                store_path = Path(__file__).resolve().parents[2] / "dashboard.ts" / "orbital_store.py"
+                if "dashboard_orbital_store" in sys.modules:
+                    mod = sys.modules["dashboard_orbital_store"]
+                else:
+                    spec = importlib.util.spec_from_file_location("dashboard_orbital_store", store_path)
+                    if spec is None or spec.loader is None:
+                        return
+                    mod = importlib.util.module_from_spec(spec)
+                    sys.modules["dashboard_orbital_store"] = mod
+                    spec.loader.exec_module(mod)
+                get_orbital_store = mod.get_orbital_store
+            except Exception:
+                return
+            try:
+                store = get_orbital_store()
+                if line:
+                    live_lines.append(line)
+                    if len(live_lines) > 150:
+                        del live_lines[:-150]
+                store.upsert_card(
+                    {
+                        "id": "dev-agent-live",
+                        "kind": "dev_agent",
+                        "title": "DEVAGENT LIVE",
+                        "subtitle": f"Turn {turn}/{turns}",
+                        "source": "dev_agent",
+                        "pinned": True,
+                        "content": {
+                            "lines": list(live_lines),
+                            "metadata": {
+                                "status": status,
+                                "turn": f"{turn} / {turns}",
+                                "active_tool": active_tool or ("idle" if status != "RUNNING" else "thinking"),
+                                "goal": task_goal[:180],
+                            },
+                        },
+                    },
+                    broadcast=True,
+                )
+                if summon:
+                    store.summon("dev-agent-live", focus_window=True)
+            except Exception:
+                logger.debug("[System:DevAgent] Live card update skipped.", exc_info=True)
+
         try:
+            _push_dev_card(status="RUNNING", turn=0, active_tool="initializing", line="[INFO] DevAgent started — auto-focusing workspace.", summon=True)
+
             from helpers.agent import DevAgent
             from tools.registry.task_progress import emit_task_event  # pyrefly: ignore[missing-import]
 
@@ -257,8 +317,16 @@ async def execute_spawn_dev_agent(
                 return False
 
             def _on_dev_step(step: dict[str, Any]) -> None:
-                turn = step.get("turn", 0)
-                tool = step.get("tool", "step")
+                turn = int(step.get("turn", 0) or 0)
+                tool = str(step.get("tool", "step") or "step")
+                args_str = str(step.get("args", {}))[:90]
+                out_preview = str(step.get("output", "")).replace("\n", " ")[:140]
+                _push_dev_card(
+                    status="RUNNING",
+                    turn=turn,
+                    active_tool=tool,
+                    line=f"[TOOL] Turn {turn}: {tool}({args_str}) -> {out_preview}",
+                )
                 emit_task_event(
                     ctx,
                     phase="progress",
@@ -275,10 +343,17 @@ async def execute_spawn_dev_agent(
             )
             agent_res = await agent.run(task_goal, on_step_callback=_on_dev_step)
             succeeded = bool(agent_res.get("success"))
+            final_turns = int(agent_res.get("turns", 0) or 0)
             tag = "[DEV_AGENT_DONE]" if succeeded else "[DEV_AGENT_FAILED]"
             summary = agent_res.get("summary", "Task completed.")
             notification = f"{tag} Goal: '{task_goal[:80]}'. Outcome: {summary}"
             logger.info("[System:DevAgent] Finished -> %s", notification)
+            _push_dev_card(
+                status="COMPLETED" if succeeded else "FAILED",
+                turn=final_turns,
+                active_tool="done" if succeeded else "failed",
+                line=f"[{'INFO' if succeeded else 'ERR'}] {tag} {str(summary)[:220]}",
+            )
 
             emit_task_event(
                 ctx,
@@ -295,6 +370,12 @@ async def execute_spawn_dev_agent(
 
             logger.error("[System:DevAgent] Background task failed: %s", dev_err)
             err_notification = f"[DEV_AGENT_FAILED] Agent error on '{task_goal[:60]}': {dev_err}"
+            _push_dev_card(
+                status="FAILED",
+                turn=0,
+                active_tool="error",
+                line=f"[ERR] {err_notification}",
+            )
             emit_task_event(
                 ctx,
                 phase="failed",
