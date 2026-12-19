@@ -3,6 +3,14 @@
 All notable changes to **A.Y.U.** are automatically generated from git history.
 Reverted and net-zero commits are automatically excluded.
 
+## [2026-12-19]
+
+### Added
+- add AI-controlled HUD wings, holographic terminals, Sentinel lip-sync fix, and encrypted .sen asset loader (`2deef66`)
+  - Files (38 added, 33 modified): `.gitignore`, `README.md`, `pyproject.toml`, `requirements.txt`, `scripts/pack_sentinel.py`, +66 more
+
+---
+
 ## [2026-12-16]
 
 ### Added
