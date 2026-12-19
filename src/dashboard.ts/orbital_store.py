@@ -62,6 +62,10 @@ class OrbitalCardStore:
             except Exception:
                 pass
 
+    def emit_event(self, event_type: str, payload: dict[str, Any]) -> None:
+        """Public helper to broadcast an event (e.g. hud_control, hud_terminal) to connected dashboards."""
+        self._broadcast(event_type, payload)
+
     def seed_defaults(self) -> None:
         with self._lock:
             if self._seeded:

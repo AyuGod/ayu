@@ -99,3 +99,17 @@ def test_unresolved_deflection_detected():
         open_question_text="Are you sending the 5000 payment today?",
     )
     assert any(a.anomaly_type == "UNRESOLVED_DEFLECTION" for a in anoms)
+
+
+def test_bare_handles_and_attachment_names_never_contradict():
+    conn = init_database(":memory:")
+    tracker = PersonContextTracker(
+        conn,
+        embedder=type("_AlwaysClose", (), {"embed": lambda self, text, mode="query": np.array([1.0, 0.0], dtype=np.float32)})(),
+        nli_classifier=type("_AlwaysContra", (), {"score_contradiction": lambda self, p, hs: [0.95 for _ in hs]})(),
+        contradiction_threshold=0.50,
+    )
+    now = time.time()
+    assert tracker.observe_message(platform="bridge", sender_id="suman", sender_name="suman", text="sumann05__", direction="incoming", ts=now - 3600) == []
+    assert tracker.observe_message(platform="bridge", sender_id="suman", sender_name="suman", text="𝑨𝒏𝒔𝒉 𝑪𝒉𝒂𝒖𝒉𝒂𝒏", direction="incoming", ts=now) == []
+    assert tracker.observe_message(platform="bridge", sender_id="thread9", sender_name="thread9", text="thread_9", direction="incoming", ts=now) == []

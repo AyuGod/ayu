@@ -863,6 +863,55 @@ _SYSTEM_TOOLS = (
     ),
 )
 
+def execute_self_inspect(
+    args: dict[str, Any],
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Query A.Y.U.'s cached AST & dependency self-knowledge graph."""
+    from pathlib import Path
+    from brain.awareness.self.context.self_graph import get_self_graph
+
+    ctx = context or {}
+    ws = ctx.get("workspace_root")
+    graph = get_self_graph(Path(ws) if ws else None)
+    action = str(args.get("action") or "summary").strip().lower()
+
+    if action == "refresh":
+        count = graph.refresh(force=True)
+        return {"success": True, "action": "refresh", "file_count": count, "output": f"Refreshed self-graph ({count} source files indexed)."}
+
+    if action == "lookup":
+        query = str(args.get("query") or "").strip()
+        if not query:
+            return {"success": False, "error": "query is required for action='lookup'"}
+        hits = graph.lookup(query, limit=int(args.get("limit", 8)))
+        lines = [
+            f"- {h['path']} ({h['loc']} LOC, {h['imported_by_count']} dependents): {h['docstring'] or ', '.join(h['exports'][:5])}"
+            for h in hits
+        ]
+        return {"success": True, "action": "lookup", "query": query, "results": hits, "output": "\n".join(lines) or "No matching modules/symbols found."}
+
+    if action == "deps":
+        path = str(args.get("path") or args.get("query") or "").strip()
+        if not path:
+            return {"success": False, "error": "path is required for action='deps'"}
+        info = graph.inspect_file(path)
+        if not info:
+            return {"success": False, "error": f"File not found in self-graph: {path}"}
+        out = (
+            f"{info['path']} ({info['subsystem']}, {info['loc']} LOC)\n"
+            f"Doc: {info['docstring']}\n"
+            f"Exports ({len(info['exports'])}): {', '.join(info['exports'][:15])}\n"
+            f"Imports ({len(info['outbound_deps'])}): {', '.join(info['outbound_deps'])}\n"
+            f"Imported by ({len(info['inbound_deps'])}): {', '.join(info['inbound_deps'])}"
+        )
+        return {"success": True, "action": "deps", **info, "output": out}
+
+    digest = graph.render_prompt_digest(max_chars=4000)
+    skills = graph.list_skills()
+    return {"success": True, "action": "summary", "skills": skills, "output": digest}
+
+
 for _schema, _handler in _SYSTEM_TOOLS:
     registry.register(
         str(_schema["name"]),
@@ -872,4 +921,35 @@ for _schema, _handler in _SYSTEM_TOOLS:
         toolset="system",
         source="voice",
     )
+
+registry.register(
+    "self_inspect",
+    schema={
+        "name": "self_inspect",
+        "description": (
+            "Inspects A.Y.U.'s own codebase architecture, files, exported classes/functions, "
+            "inbound/outbound dependencies, and saved skills via the cached AST Self-Knowledge Graph."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["summary", "lookup", "deps", "refresh"],
+                    "description": "'summary' (subsystems, hubs, skills), 'lookup' (find file/symbol), 'deps' (imports & dependents of a file), 'refresh' (rebuild index).",
+                },
+                "query": {"type": "string", "description": "Symbol, module, or keyword for action='lookup'."},
+                "path": {"type": "string", "description": "Relative file path for action='deps' (e.g. 'src/routers/llm_router.py')."},
+                "limit": {"type": "integer", "description": "Max results for lookup (default 8)."},
+            },
+            "required": ["action"],
+        },
+        "behavior": "NON_BLOCKING",
+        "scope": "all",
+    },
+    handler=execute_self_inspect,
+    scope="all",
+    toolset="system",
+    source="native",
+)
 

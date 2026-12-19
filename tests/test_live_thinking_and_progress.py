@@ -161,6 +161,50 @@ class TestLiveThinkingAndProgress(unittest.TestCase):
         # preserve_turn=True must NOT increment _active_turn_serial
         self.assertEqual(eng._active_turn_serial, 1)
 
+    def test_drain_speech_notifications_waits_for_active_speech_and_drops_stale_progress(self) -> None:
+        eng = _make_stub_engine()
+        eng._running = True
+        eng.audio_in_queue = asyncio.Queue()
+        eng._turn_done_event = None
+        eng._tail_until = 0.0
+        eng._play_cursor = 0.0
+        eng._is_speaking = True
+        eng._turn_thinking_started_at = 0.0
+        eng._speech_notification_queue = deque([
+            ("normal", "[TASK_PROGRESS] Looking into it."),
+            ("normal", "Your reminder is saved."),
+        ])
+        eng.send_text_turn = AsyncMock()
+
+        async def _run() -> None:
+            task = asyncio.create_task(eng._drain_speech_notifications())
+            await asyncio.sleep(0.35)
+            # Must NOT interrupt active speech
+            eng.send_text_turn.assert_not_awaited()
+            # Finish speaking; stale [TASK_PROGRESS] should be skipped, real update sent
+            eng._is_speaking = False
+            await task
+
+        asyncio.run(_run())
+        eng.send_text_turn.assert_awaited_once()
+        sent_text = eng.send_text_turn.call_args.args[0]
+        self.assertIn("Your reminder is saved.", sent_text)
+        self.assertNotIn("[TASK_PROGRESS]", sent_text)
+
+    def test_has_active_audio_or_speech_tracks_play_cursor_and_queue(self) -> None:
+        eng = _make_stub_engine()
+        eng.audio_in_queue = asyncio.Queue()
+        eng._play_cursor = 0.0
+        eng._tail_until = 0.0
+        self.assertFalse(eng._has_active_audio_or_speech())
+
+        eng._play_cursor = time.monotonic() + 2.0
+        self.assertTrue(eng._has_active_audio_or_speech())
+        eng._play_cursor = 0.0
+
+        eng.audio_in_queue.put_nowait(b"\x00\x00")
+        self.assertTrue(eng._has_active_audio_or_speech())
+
 
 if __name__ == "__main__":
     unittest.main()

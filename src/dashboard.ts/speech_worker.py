@@ -117,6 +117,11 @@ def print_terminal_tag(
 
 
 try:
+    from face.lypsyn.lipsync import ModelLipSync
+except ImportError:
+    ModelLipSync = None  # type: ignore[assignment,misc]
+
+try:
     from speech.frontend_engine import LiveSessionEngine, resolve_gemini_api_key
     try:
         from speech import audio_devices
@@ -149,6 +154,10 @@ class DashboardSessionUI:
         self._last_level_emit: float = 0.0
         self._last_level_val: float = 0.0
         self._last_viseme_emit: float = 0.0
+        self._lipsync = ModelLipSync() if ModelLipSync is not None else None
+        self._sentinel_mode: bool = False
+        self._sentinel_thread: threading.Thread | None = None
+        self._sentinel_stop = threading.Event()
 
     def _emit(self, event_type: str, data: dict[str, Any]) -> None:
         """Emit an arbitrary structured event directly to the frontend bridge."""
@@ -165,6 +174,75 @@ class DashboardSessionUI:
             val = bool(enabled)
         self._sink("focus_mode", {"enabled": val})
 
+    def set_sentinel_mode(self, enabled: bool) -> None:
+        target = bool(enabled)
+        if target == self._sentinel_mode:
+            return
+        self._sentinel_mode = target
+        if target:
+            self._sentinel_stop.clear()
+            if self._lipsync is not None and (self._sentinel_thread is None or not self._sentinel_thread.is_alive()):
+                self._sentinel_thread = threading.Thread(
+                    target=self._sentinel_tick_loop,
+                    daemon=True,
+                )
+                self._sentinel_thread.start()
+        else:
+            self._sentinel_stop.set()
+            if self._lipsync is not None:
+                self._lipsync.reset()
+
+    def stop_sentinel_loop(self) -> None:
+        self._sentinel_mode = False
+        self._sentinel_stop.set()
+        if self._sentinel_thread is not None and self._sentinel_thread.is_alive():
+            self._sentinel_thread.join(timeout=0.5)
+        self._sentinel_thread = None
+
+    def _sentinel_tick_loop(self) -> None:
+        while not self._sentinel_stop.is_set() and self._sentinel_mode:
+            try:
+                if self._lipsync is not None:
+                    w = self._lipsync.step(
+                        speaking=(self.current_state == "SPEAKING"),
+                        muted=self.muted,
+                        state=self.current_state,
+                    )
+                    yaw, pitch, roll = self._lipsync.get_head_pose()
+                    upper_up = max(w.get("mouthUpperUpLeft", 0.0), w.get("mouthUpperUpRight", 0.0))
+                    lower_down = max(w.get("mouthLowerDownLeft", 0.0), w.get("mouthLowerDownRight", 0.0))
+                    stretch = max(w.get("mouthStretchLeft", 0.0), w.get("mouthStretchRight", 0.0))
+                    press = max(
+                        w.get("mouthPressLeft", 0.0),
+                        w.get("mouthPressRight", 0.0),
+                        w.get("viseme_PP", 0.0),
+                    )
+                    lower_roll = max(w.get("mouthRollLower", 0.0), w.get("viseme_FF", 0.0))
+                    corner_l = w.get("mouthSmileLeft", 0.0) - w.get("mouthFrownLeft", 0.0)
+                    corner_r = w.get("mouthSmileRight", 0.0) - w.get("mouthFrownRight", 0.0)
+                    self._sink("sentinel_pose", {
+                        "jawOpen": round(float(w.get("jawOpen", 0.0)), 4),
+                        "upperUp": round(float(upper_up), 4),
+                        "lowerDown": round(float(lower_down), 4),
+                        "pucker": round(float(w.get("mouthPucker", 0.0)), 4),
+                        "funnel": round(float(w.get("mouthFunnel", 0.0)), 4),
+                        "stretch": round(float(stretch), 4),
+                        "press": round(float(press), 4),
+                        "lowerRoll": round(float(lower_roll), 4),
+                        "cornerL": round(float(corner_l), 4),
+                        "cornerR": round(float(corner_r), 4),
+                        "blinkL": round(float(w.get("eyeBlinkLeft", 0.0)), 4),
+                        "blinkR": round(float(w.get("eyeBlinkRight", 0.0)), 4),
+                        "browRaise": round(float(w.get("browLift", 0.0)), 4),
+                        "yaw": round(float(yaw), 4),
+                        "pitch": round(float(pitch), 4),
+                        "roll": round(float(roll), 4),
+                        "speaking": bool(self._lipsync.is_speaking),
+                    })
+            except Exception:
+                pass
+            time.sleep(0.016)
+
     def set_state(self, state: str) -> None:
         state_upper = state.upper()
         if state_upper != self.current_state:
@@ -174,6 +252,8 @@ class DashboardSessionUI:
 
     def set_audio_level(self, level: float) -> None:
         lvl = float(level)
+        if self._lipsync is not None:
+            self._lipsync.set_audio_level(lvl)
         if lvl <= 0.02 and self._last_level_val <= 0.02:
             return
         now = time.monotonic()
@@ -184,6 +264,8 @@ class DashboardSessionUI:
         self._sink("level", {"level": round(lvl, 3)})
 
     def update_mouth(self, openness: float, width: float) -> None:
+        if self._lipsync is not None:
+            self._lipsync.update_mouth(openness, width)
         now = time.monotonic()
         if now - self._last_viseme_emit < 0.050:
             return
@@ -199,6 +281,8 @@ class DashboardSessionUI:
         hop: float,
         at: float,
     ) -> None:
+        if self._lipsync is not None and frames:
+            self._lipsync.push_visemes(frames, hop, at)
         if frames:
             now = time.monotonic()
             if now - self._last_viseme_emit < 0.033:
@@ -287,6 +371,8 @@ class DashboardSessionUI:
         self._sink("tool_call", {"name": name, "phase": "executing"})
 
     def feed_text(self, text: str) -> None:
+        if self._lipsync is not None:
+            self._lipsync.feed_text(text)
         self._sink("transcript_chunk", {"speaker": "ai", "text": text, "final": False})
 
     def doubt_clarify(
@@ -391,6 +477,7 @@ class LiveSessionWorker:
         self.thread: threading.Thread | None = None
         self.loop: asyncio.AbstractEventLoop | None = None
         self._running = False
+        self._sentinel_mode = False
         self._lock = threading.Lock()
 
         # Dynamic Audio Endpoint Management
@@ -469,6 +556,8 @@ class LiveSessionWorker:
                 ui_dispatch=self.ui_dispatch,
                 assume_headphones=self.assume_headphones,
             )
+            if hasattr(self.engine, "set_sentinel_mode"):
+                self.engine.set_sentinel_mode(self._sentinel_mode)
             try:
                 from core.cognitive_bridge import get_cognitive_bridge
                 bridge = get_cognitive_bridge()
@@ -767,6 +856,7 @@ class LiveSessionWorker:
 
     def shutdown(self) -> None:
         """Terminates live speech session and shuts down background hotplug watcher."""
+        self.ui.stop_sentinel_loop()
         self._stop_hotplug_watcher()
         self.stop()
 
@@ -793,6 +883,23 @@ class LiveSessionWorker:
     def set_muted(self, muted: bool) -> None:
         self.ui.muted = muted
         self._emit_event("mute_state", {"muted": self.ui.muted})
+
+    @property
+    def sentinel_mode(self) -> bool:
+        if self.engine and hasattr(self.engine, "sentinel_mode"):
+            return bool(self.engine.sentinel_mode)
+        return bool(self._sentinel_mode)
+
+    def set_sentinel_mode(self, enabled: bool) -> bool:
+        target = bool(enabled)
+        self._sentinel_mode = target
+        self.ui.set_sentinel_mode(target)
+        if self.engine and hasattr(self.engine, "set_sentinel_mode"):
+            res = bool(self.engine.set_sentinel_mode(target))
+        else:
+            res = target
+        self._emit_event("sentinel_mode", {"enabled": res})
+        return res
 
     @property
     def focus_mode(self) -> bool:

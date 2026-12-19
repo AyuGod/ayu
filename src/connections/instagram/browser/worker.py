@@ -1280,8 +1280,27 @@ class BrowserInstagramWorker(threading.Thread):
                     f"[Browser Worker] Alerting {num_new} fresh DM(s) from @{sender}: {latest_content[:60]}"
                 )
 
+                snippet_lower = (last_msg or "").lower()
+                is_attachment_snippet = any(
+                    tok in snippet_lower
+                    for tok in (
+                        "sent an attachment",
+                        "sent a reel",
+                        "sent a post",
+                        "sent a photo",
+                        "sent a video",
+                    )
+                )
                 for msg_txt in new_incoming_messages:
                     try:
+                        # Skip bare creator names/handles scraped from shared reels/attachments
+                        if is_attachment_snippet:
+                            import unicodedata as _ud
+
+                            norm_txt = _ud.normalize("NFKC", msg_txt).strip()
+                            words = norm_txt.split()
+                            if len(words) <= 2 and not any(ch in norm_txt for ch in ("?", "!", ".", ",")):
+                                continue
                         from mgc.chat import ingest_chat_turn
                         ingest_chat_turn(
                             platform="instagram",
@@ -1291,7 +1310,6 @@ class BrowserInstagramWorker(threading.Thread):
                             recipient="Boss",
                             channel_id=tid,
                         )
-                        pass
                     except Exception:
                         pass
 

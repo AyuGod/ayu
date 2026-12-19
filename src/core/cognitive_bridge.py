@@ -1321,7 +1321,7 @@ class AyuCognitiveBridge:
         # Explicit L0 observational read-only pass
         read_prefixes = (
             "get_", "read_", "list_", "check_", "search_",
-            "inspect_", "status_", "fetch_", "view_", "show_", "query_",
+            "inspect_", "self_inspect", "status_", "fetch_", "view_", "show_", "query_",
         )
         read_suffixes = ("_status", "_info", "_summary", "_stats", "_health", "_report")
         if (

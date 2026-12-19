@@ -48,6 +48,7 @@ from core.config import (
 )
 from core.config import (
     DASHBOARD_WEB_DIR as WEB_DIR,
+    FACE_DIR,
 )
 
 COMPILED_WEB_DIR = COMPILED_DIR / "web"
@@ -84,6 +85,14 @@ class DashHttpRequestHandler(SimpleHTTPRequestHandler):
 
     def translate_path(self, path: str) -> str:
         clean_path = path.split("?", 1)[0].split("#", 1)[0]
+        if clean_path.startswith("/sentinel/") or clean_path == "/sentinel":
+            rel = clean_path[len("/sentinel"):].lstrip("/") or "sentinel.html"
+            sentinel_root = (FACE_DIR / "sentinel").resolve()
+            target = (sentinel_root / rel).resolve()
+            if target == sentinel_root or sentinel_root in target.parents:
+                return str(target)
+            return str(sentinel_root / "sentinel.html")
+
         if clean_path.startswith("/.overseer/"):
             rel = clean_path[len("/.overseer/"):].lstrip("/")
             compiled_target = COMPILED_OVERSEER_DIR / rel
@@ -259,6 +268,18 @@ class DashHttpRequestHandler(SimpleHTTPRequestHandler):
             self._send_json({"status": "ok", "focus_mode": new_state})
             return
 
+        elif self.path == "/api/sentinel_mode":
+            enabled = data.get("enabled", None)
+            if worker:
+                if enabled is None:
+                    new_state = worker.set_sentinel_mode(not worker.sentinel_mode)
+                else:
+                    new_state = worker.set_sentinel_mode(bool(enabled))
+            else:
+                new_state = False
+            self._send_json({"status": "ok", "sentinel_mode": new_state})
+            return
+
         elif self.path == "/api/toggle_engine":
             if worker:
                 if worker.is_running:
@@ -373,12 +394,68 @@ class DashHttpRequestHandler(SimpleHTTPRequestHandler):
             self._send_json({"status": "ok"})
             return
 
+        elif self.path == "/api/hud/control":
+            dispatch = getattr(self.server, "dispatch_event", None)
+            if callable(dispatch):
+                dispatch("hud_control", json.dumps(data))
+            self._send_json({"status": "ok"})
+            return
+
+        elif self.path == "/api/hud/terminal/spawn":
+            dispatch = getattr(self.server, "dispatch_event", None)
+            payload = {"action": "spawn", **data}
+            if callable(dispatch):
+                dispatch("hud_terminal", json.dumps(payload))
+            self._send_json({"status": "ok"})
+            return
+
+        elif self.path == "/api/hud/terminal/append":
+            dispatch = getattr(self.server, "dispatch_event", None)
+            payload = {"action": "append", **data}
+            if callable(dispatch):
+                dispatch("hud_terminal", json.dumps(payload))
+            self._send_json({"status": "ok"})
+            return
+
+        elif self.path == "/api/hud/terminal/close":
+            dispatch = getattr(self.server, "dispatch_event", None)
+            payload = {"action": "close", **data}
+            if callable(dispatch):
+                dispatch("hud_terminal", json.dumps(payload))
+            self._send_json({"status": "ok"})
+            return
+
         self.send_response(404)
         self.end_headers()
 
     def do_GET(self) -> None:
         if hasattr(CrashAnalyzer, "record_breadcrumb") and self.path != "/api/audio_status":
             CrashAnalyzer.record_breadcrumb(category="api", action="GET", target=self.path)
+
+        clean_path = self.path.split("?", 1)[0].split("#", 1)[0]
+        if clean_path.startswith("/sentinel/") or clean_path == "/sentinel":
+            rel = clean_path[len("/sentinel"):].lstrip("/") or "sentinel.html"
+            try:
+                from face.sentinel_loader import load_sentinel_asset
+
+                result = load_sentinel_asset(FACE_DIR / "sentinel", rel)
+            except Exception as ex:
+                logger.warning(f"Sentinel loader failed for '{rel}': {ex}")
+                self.send_error(500, "Sentinel load error")
+                return
+            if result is None:
+                self.send_error(404, "Sentinel asset not found")
+                return
+            body, ctype = result
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
+            self.send_header("Pragma", "no-cache")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            self.wfile.write(body)
+            return
 
         if self.path == "/api/settings/biometric":
             try:
@@ -427,6 +504,7 @@ class DashHttpRequestHandler(SimpleHTTPRequestHandler):
                 "state": worker.ui.current_state if worker else "offline",
                 "muted": worker.ui.muted if worker else False,
                 "focus_mode": worker.focus_mode if worker else False,
+                "sentinel_mode": worker.sentinel_mode if worker else False,
             }
             self._send_json(res)
             return
@@ -434,6 +512,10 @@ class DashHttpRequestHandler(SimpleHTTPRequestHandler):
         if self.path == "/api/orbital_cards":
             cards = get_orbital_store().list_cards()
             self._send_json({"status": "ok", "cards": cards})
+            return
+
+        if self.path == "/api/system/telemetry":
+            self._send_json(_collect_system_telemetry())
             return
 
         if self.path.startswith("/api/dronzer/media/"):
@@ -537,6 +619,127 @@ class EmbeddedServer:
                 pass
 
 
+_TELEMETRY_LOCK = threading.Lock()
+_TELEMETRY_START_TS = time.time()
+_TELEMETRY_LAST_NET: tuple[float, int, int] | None = None
+_TELEMETRY_CPU_SAMPLES: list[float] = []
+_TELEMETRY_PRIMED = False
+
+try:
+    import psutil as _psutil_prime  # type: ignore[import-untyped]
+    _psutil_prime.cpu_percent(interval=None)
+    _TELEMETRY_PRIMED = True
+except Exception:
+    pass
+
+
+def _collect_system_telemetry() -> dict[str, Any]:
+    """Collect lightweight live host telemetry for the HUD wings and bottom bar."""
+    global _TELEMETRY_LAST_NET, _TELEMETRY_PRIMED
+    now = time.time()
+    uptime_sec = max(0.0, now - _TELEMETRY_START_TS)
+
+    try:
+        import psutil  # type: ignore[import-untyped]
+    except Exception:
+        return {
+            "status": "OPTIMAL",
+            "available": False,
+            "cpu_percent": None,
+            "memory_percent": None,
+            "memory_used_gb": None,
+            "memory_total_gb": None,
+            "temp_c": None,
+            "net_rx_kbps": 0.0,
+            "net_tx_kbps": 0.0,
+            "process_count": 0,
+            "uptime_sec": round(uptime_sec, 1),
+            "timestamp": now,
+        }
+
+    with _TELEMETRY_LOCK:
+        if not _TELEMETRY_PRIMED:
+            psutil.cpu_percent(interval=None)
+            _TELEMETRY_PRIMED = True
+            raw_cpu = float(psutil.cpu_percent(interval=0.05))
+        else:
+            raw_cpu = float(psutil.cpu_percent(interval=None))
+        _TELEMETRY_CPU_SAMPLES.append(raw_cpu)
+        if len(_TELEMETRY_CPU_SAMPLES) > 5:
+            _TELEMETRY_CPU_SAMPLES.pop(0)
+        cpu_pct = sum(_TELEMETRY_CPU_SAMPLES) / len(_TELEMETRY_CPU_SAMPLES)
+        if cpu_pct <= 0.1 and raw_cpu <= 0.1:
+            # Fallback single short sample to avoid reporting misleading 0%
+            raw_cpu = float(psutil.cpu_percent(interval=0.04))
+            if raw_cpu > 0.0:
+                _TELEMETRY_CPU_SAMPLES[-1] = raw_cpu
+                cpu_pct = sum(_TELEMETRY_CPU_SAMPLES) / len(_TELEMETRY_CPU_SAMPLES)
+    vm = psutil.virtual_memory()
+    mem_pct = float(vm.percent)
+    mem_used_gb = round(vm.used / (1024 ** 3), 2)
+    mem_total_gb = round(vm.total / (1024 ** 3), 2)
+
+    temp_c: float | None = None
+    try:
+        temps_fn = getattr(psutil, "sensors_temperatures", None)
+        if callable(temps_fn):
+            temps = temps_fn() or {}
+            for key in ("coretemp", "k10temp", "cpu_thermal", "acpitz"):
+                entries = temps.get(key)
+                if entries:
+                    vals = [float(e.current) for e in entries if getattr(e, "current", None) is not None]
+                    if vals:
+                        temp_c = round(sum(vals) / len(vals), 1)
+                        break
+            if temp_c is None:
+                for entries in temps.values():
+                    if entries and getattr(entries[0], "current", None) is not None:
+                        temp_c = round(float(entries[0].current), 1)
+                        break
+    except Exception:
+        temp_c = None
+
+    rx_kbps = 0.0
+    tx_kbps = 0.0
+    try:
+        io = psutil.net_io_counters()
+        with _TELEMETRY_LOCK:
+            if _TELEMETRY_LAST_NET is not None:
+                prev_ts, prev_rx, prev_tx = _TELEMETRY_LAST_NET
+                dt = max(0.05, now - prev_ts)
+                rx_kbps = max(0.0, (io.bytes_recv - prev_rx) / 1024.0 / dt)
+                tx_kbps = max(0.0, (io.bytes_sent - prev_tx) / 1024.0 / dt)
+            _TELEMETRY_LAST_NET = (now, int(io.bytes_recv), int(io.bytes_sent))
+    except Exception:
+        pass
+
+    try:
+        proc_count = len(psutil.pids())
+    except Exception:
+        proc_count = 0
+
+    status = "OPTIMAL"
+    if cpu_pct >= 88.0 or mem_pct >= 90.0 or (temp_c is not None and temp_c >= 88.0):
+        status = "CRITICAL"
+    elif cpu_pct >= 68.0 or mem_pct >= 78.0 or (temp_c is not None and temp_c >= 75.0):
+        status = "ELEVATED"
+
+    return {
+        "status": status,
+        "available": True,
+        "cpu_percent": round(cpu_pct, 1),
+        "memory_percent": round(mem_pct, 1),
+        "memory_used_gb": mem_used_gb,
+        "memory_total_gb": mem_total_gb,
+        "temp_c": temp_c,
+        "net_rx_kbps": round(rx_kbps, 1),
+        "net_tx_kbps": round(tx_kbps, 1),
+        "process_count": proc_count,
+        "uptime_sec": round(uptime_sec, 1),
+        "timestamp": now,
+    }
+
+
 def _apply_dark_titlebar(title: str) -> None:
     """Apply pure-black Windows 11 DWM titlebar styling to the WebView2 window."""
     if sys.platform != "win32":
@@ -635,6 +838,8 @@ class DashWindow:
         if self.use_server:
             self.server = EmbeddedServer(WEB_DIR, worker=self.worker)
             if self.server.start():
+                if self.server.server is not None:
+                    setattr(self.server.server, "dispatch_event", self._dispatch_to_web)
                 self.target_url = self.server.url
                 return
 

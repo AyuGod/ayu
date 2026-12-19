@@ -106,6 +106,15 @@ def build_codebase_capabilities_prompt(
     if tool_names:
         lines.append(f"- Direct active tools ({len(tool_names)}): {', '.join(tool_names)}")
 
+    try:
+        from brain.awareness.self.context.self_graph import get_self_graph
+
+        self_digest = get_self_graph(root).render_prompt_digest()
+        if self_digest:
+            lines.append(self_digest)
+    except Exception:
+        pass
+
     manifest = "\n".join(lines)
     with _CACHE_LOCK:
         _CACHED_MANIFEST = (now, root_key, manifest)

@@ -18,6 +18,7 @@ import re
 import sqlite3
 import threading
 import time
+import unicodedata
 import uuid
 from dataclasses import dataclass, field
 from typing import Any
@@ -53,14 +54,26 @@ def _normalize_platform(platform: str) -> str:
     return p or "chat"
 
 
+_HANDLE_LIKE_RE = re.compile(r"^@?[a-z0-9._-]{3,}$", re.IGNORECASE)
+
+
 def _is_noise_message(text: str) -> bool:
-    clean = re.sub(r"\s+", " ", (text or "").strip())
+    clean = re.sub(r"\s+", " ", unicodedata.normalize("NFKC", text or "").strip())
     if len(clean) < 4:
         return True
     if _MEDIA_ONLY_RE.match(clean):
         return True
     stripped = re.sub(r"[^\w\s]", "", clean.lower()).strip()
-    return stripped in _NOISE_EXACT or len(stripped) < 3
+    if stripped in _NOISE_EXACT or len(stripped) < 3:
+        return True
+    # Bare usernames/handles (e.g. sumann05__, kaur4kaur8, thread_9, yadavaarti.1)
+    if " " not in clean and _HANDLE_LIKE_RE.match(clean):
+        return True
+    # Short 1-2 word name/label fragments without claim cues (e.g. "Ansh Chauhan", "sneha chauhan")
+    words = stripped.split()
+    if len(words) < 3 and not (_DENIAL_RE.search(clean) or _PROMISE_RE.search(clean) or _QUESTION_RE.search(clean)):
+        return True
+    return False
 
 
 def _classify_claim_type(text: str) -> str:

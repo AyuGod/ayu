@@ -73,6 +73,10 @@ scratch/
 *bkp.py
 code-review.md
 
+# Closed-source Sentinel raw HTML (ship encrypted .sen blobs instead)
+src/face/sentinel/*.html
+src/face/sentinel/*.bak
+
 # OS generated
 Thumbs.db
 Desktop.ini

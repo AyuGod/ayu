@@ -54,6 +54,13 @@ body {
     text-transform: uppercase;
     color: rgba(255, 255, 255, 0.85);
     pointer-events: none;
+    transition: opacity 0.22s ease, transform 0.22s ease;
+}
+
+/* Prevent overlap with Sentinel's internal top-left status badge */
+body.sentinel-active .brand {
+    opacity: 0;
+    transform: translateY(-6px);
 }
 
 .brand-dot {
@@ -161,6 +168,13 @@ body.panel-active .hud-dock,
     border-color: var(--accent);
     background: rgba(255, 154, 61, 0.14);
     box-shadow: 0 0 16px var(--accent-glow);
+}
+
+.dock-btn.muted {
+    color: #ff5c72;
+    border-color: rgba(255, 92, 114, 0.8);
+    background: rgba(255, 92, 114, 0.16);
+    box-shadow: 0 0 16px rgba(255, 92, 114, 0.35);
 }
 
 .dock-icon {

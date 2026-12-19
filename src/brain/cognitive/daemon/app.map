@@ -107,7 +107,10 @@
         "devtools",
         "debugging",
         "web-inspection",
-        "localhost"
+        "localhost",
+        "scripting",
+        "programming",
+        "interpreter"
       ],
       "classes": [
         "ConsoleWindowClass",
@@ -438,7 +441,10 @@
         "disney+",
         "hulu",
         "twitch",
-        "youtube"
+        "youtube",
+        "image viewer",
+        "photo gallery",
+        "media playback"
       ],
       "classes": []
     },
@@ -748,7 +754,11 @@
     "camoufox.exe": "BROWSER",
     "camoufox": "BROWSER",
     "snippingtool.exe": "PRODUCTIVITY",
-    "snippingtool": "PRODUCTIVITY"
+    "snippingtool": "PRODUCTIVITY",
+    "photos.exe": "MEDIA",
+    "photos": "MEDIA",
+    "python3.12.exe": "DEVELOPMENT",
+    "python3.12": "DEVELOPMENT"
   },
   "content_detection": {
     "file_extensions": {
@@ -812,7 +822,8 @@
         ".cmake",
         ".make",
         ".diff",
-        ".patch"
+        ".patch",
+        ".pyc"
       ],
       "PRODUCTIVITY": [
         ".docx",
@@ -902,7 +913,11 @@
         ".wmv",
         ".flv",
         ".webm",
-        ".m4v"
+        ".m4v",
+        ".jpg",
+        ".png",
+        ".bmp",
+        ".tiff"
       ],
       "DOCUMENTATION": [
         ".md",
@@ -965,7 +980,7 @@
       "Android": "com.microsoft.emmx"
     },
     "brave": {
-      "Windows": "brave",
+      "Windows": "C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\Brave.lnk",
       "Darwin": "Brave Browser",
       "Linux": "brave-browser",
       "Android": "com.brave.browser"

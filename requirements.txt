@@ -6,6 +6,7 @@ PySide6-Addons
 pywebview>=5.0
 sounddevice>=0.4,<1
 numpy>=1.24,<2.5
+scipy>=1.13,<2
 google-genai>=2.8.0,<3
 openai>=1.20.0
 edge-tts>=6.1,<8
@@ -37,6 +38,8 @@ wmi;        sys_platform == "win32"
 pywinauto;  sys_platform == "win32"
 win10toast; sys_platform == "win32"
 pynvml
+pyserial>=3.5,<4
+esptool>=4.7
 
 # ── Vision, Screen Capture & Media ───────────────────────────────────────────
 pillow>=13,<14

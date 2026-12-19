@@ -119,6 +119,7 @@ class TestLiveSessionStagingRaceCondition(unittest.TestCase):
         When content.turn_complete is True and _addressee_eval_pending is True,
         _pending_turn_tool_calls must NOT be cleared.
         """
+        from unittest.mock import patch
         from speech.frontend_engine import LiveSessionEngine
 
         engine = LiveSessionEngine.__new__(LiveSessionEngine)
@@ -147,6 +148,7 @@ class TestLiveSessionStagingRaceCondition(unittest.TestCase):
         When AddresseeGate authorizes (RESPOND), staged tools are passed to _start_tool_calls.
         """
         from speech.filters import ArbiterDecisionType, ArbiterResult
+        from unittest.mock import patch
         from speech.frontend_engine import LiveSessionEngine
 
         engine = LiveSessionEngine.__new__(LiveSessionEngine)
@@ -185,6 +187,7 @@ class TestLiveSessionStagingRaceCondition(unittest.TestCase):
         staged tools are dropped, and no tool call is dispatched.
         """
         from speech.filters import ArbiterDecisionType, ArbiterResult
+        from unittest.mock import patch
         from speech.frontend_engine import LiveSessionEngine
 
         engine = LiveSessionEngine.__new__(LiveSessionEngine)
@@ -234,6 +237,7 @@ class TestLiveSessionStagingRaceCondition(unittest.TestCase):
         _is_turn_authorized returns True ONLY when _is_authorized_turn is True
         and not suppressed; previous leases do not authorize new turns.
         """
+        from unittest.mock import patch
         from speech.frontend_engine import LiveSessionEngine
         import time
 
@@ -259,6 +263,7 @@ class TestLiveSessionStagingRaceCondition(unittest.TestCase):
         _execute_and_reply_tool_calls aborts immediately without dispatching tools
         or sending responses when _suppress_current_turn_audio is True.
         """
+        from unittest.mock import patch
         from speech.frontend_engine import LiveSessionEngine
         import asyncio
 
@@ -360,6 +365,7 @@ class TestLiveSessionStagingRaceCondition(unittest.TestCase):
         """Verifies that unexecuted staged tools from Turn N are cancelled and do not leak into Turn N+1."""
         from collections import deque
         import threading
+        from unittest.mock import patch
         from speech.frontend_engine import LiveSessionEngine
 
         engine = LiveSessionEngine.__new__(LiveSessionEngine)
@@ -396,6 +402,7 @@ class TestLiveSessionStagingRaceCondition(unittest.TestCase):
         from collections import deque, OrderedDict
         from unittest.mock import AsyncMock
         from google.genai import types
+        from unittest.mock import patch
         from speech.frontend_engine import LiveSessionEngine
 
         engine = LiveSessionEngine.__new__(LiveSessionEngine)
@@ -436,6 +443,31 @@ class TestLiveSessionStagingRaceCondition(unittest.TestCase):
         asyncio.run(engine._execute_and_reply_tool_calls([mock_call], session=engine.session, turn_serial=1))
         # dispatch_tool_call should NOT have been called a second time!
         self.assertEqual(engine.dispatch_tool_call.call_count, 1)
+
+    def test_evaluate_addressee_turn_authorizes_when_gate_disabled(self):
+        """
+        When addressee_gate_enabled is False (or _addressee_pipeline is None),
+        _evaluate_addressee_turn must authorize the turn so tool calls are not
+        stuck in 'awaiting gate...' and cancelled on turn_complete.
+        """
+        from unittest.mock import patch
+        from speech.frontend_engine import LiveSessionEngine
+
+        engine = LiveSessionEngine.__new__(LiveSessionEngine)
+        engine._is_authorized_turn = False
+        engine._suppress_current_turn_audio = True
+        engine._addressee_eval_pending = True
+        engine._addressee_pipeline = MagicMock()
+        engine._is_system_turn_active = MagicMock(return_value=False)
+        engine._cognitive_bridge = None
+
+        with patch("core.settings.get_setting", return_value=False):
+            engine._evaluate_addressee_turn("Check karo ki Instagram MCP chal raha hai ya nahi.")
+
+        self.assertTrue(engine._is_authorized_turn)
+        self.assertTrue(engine._is_turn_authorized())
+        self.assertFalse(engine._suppress_current_turn_audio)
+        self.assertFalse(engine._addressee_eval_pending)
 
 
 if __name__ == "__main__":

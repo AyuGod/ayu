@@ -53,7 +53,8 @@ class Face3DWidget(QWidget):  # type: ignore
       - set_state(state)
     """
 
-    def __init__(self, parent: Any | None = None) -> None:
+    def __init__(self, parent: Any | None = None, renderer: str = "face") -> None:
+        self._renderer = "sentinel" if str(renderer).lower() == "sentinel" else "face"
         app = None
         if QWidget is not object:
             try:
@@ -102,7 +103,8 @@ class Face3DWidget(QWidget):  # type: ignore
             settings.setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls, True)
             settings.setAttribute(QWebEngineSettings.WebAttribute.PlaybackRequiresUserGesture, False)
 
-            url = self._server.get_url("face_renderer.html")
+            asset = "sentinel/sentinel.html" if self._renderer == "sentinel" else "face_renderer.html"
+            url = self._server.get_url(asset)
             self._web_view.load(QUrl(url))
             layout.addWidget(self._web_view)
 
@@ -180,6 +182,9 @@ class Face3DWidget(QWidget):  # type: ignore
         self._state = str(state).upper()
         self._speaking = (self._state == "SPEAKING")
         if self._web_view and self._is_ready:
+            self._web_view.page().runJavaScript(
+                f"window.ayuFace && window.ayuFace.setState && window.ayuFace.setState('{self._state.lower()}');"
+            )
             if self._state == "THINKING":
                 self.set_mood("#ffaa00")
             elif self._state == "SLEEPING":

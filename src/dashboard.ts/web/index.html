@@ -8,6 +8,7 @@
     <script type="module" src="/.overseer/webgl_sentinel.js"></script>
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="ayu.css">
+    <link rel="stylesheet" href="ui/hud_wings.css">
     <link rel="stylesheet" href="/chat/chat.css">
 </head>
 <body>
@@ -24,6 +25,29 @@
     <!-- Top-Right Action Dock & Hover Hitbox Zone -->
     <div id="hud-dock-zone" class="hud-dock-zone">
         <nav id="hud-dock" class="hud-dock" aria-label="Dashboard Controls">
+            <button id="dock-btn-mute" class="dock-btn" title="Mute / Unmute Mic [M]" aria-label="Mute Mic" aria-pressed="false">
+                <svg id="dock-mute-icon-on" class="dock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path>
+                    <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                    <line x1="12" y1="19" x2="12" y2="23"></line>
+                    <line x1="8" y1="23" x2="16" y2="23"></line>
+                </svg>
+                <svg id="dock-mute-icon-off" class="dock-icon" style="display:none;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="1" y1="1" x2="23" y2="23"></line>
+                    <path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"></path>
+                    <path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"></path>
+                    <line x1="12" y1="19" x2="12" y2="23"></line>
+                    <line x1="8" y1="23" x2="16" y2="23"></line>
+                </svg>
+                <span class="dock-tooltip" id="dock-mute-tooltip">Mute Mic [M]</span>
+            </button>
+            <button id="dock-btn-sentinel" class="dock-btn" title="Switch Core / Sentinel Mode" aria-label="Switch Core / Sentinel Mode">
+                <svg class="dock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 2a7 7 0 0 0-7 7c0 3.2 1.8 5.6 3 7.2.6.8 1 1.7 1 2.8h6c0-1.1.4-2 1-2.8 1.2-1.6 3-4 3-7.2a7 7 0 0 0-7-7Z"></path>
+                    <path d="M9 22h6"></path>
+                </svg>
+                <span class="dock-tooltip">Sentinel Mode</span>
+            </button>
             <button id="dock-btn-chat" class="dock-btn" title="Toggle Chat Panel [C]" aria-label="Toggle Chat">
                 <svg class="dock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
@@ -43,6 +67,10 @@
                     <div class="dock-flyout-item" id="opt-settings-audio">
                         <span class="flyout-num">2</span>
                         <span class="flyout-label">Audio Endpoints</span>
+                    </div>
+                    <div class="dock-flyout-item" id="opt-settings-sentinel">
+                        <span class="flyout-num">3</span>
+                        <span class="flyout-label">Sentinel Controls</span>
                     </div>
                 </div>
             </button>
@@ -85,6 +113,7 @@
                             <button class="btn-group-btn" data-engine="orb.ts">orb.ts</button>
                             <button class="btn-group-btn" data-engine="orbremastered.js">orbremastered.js</button>
                             <button class="btn-group-btn" data-engine="orb.js">orb.js</button>
+                            <button class="btn-group-btn" data-engine="sentinel">sentinel</button>
                         </div>
                     </div>
 
@@ -360,6 +389,21 @@
                         </div>
                     </div>
 
+                    <!-- HUD Panel Background Opacity -->
+                    <div class="hud-section">
+                        <div class="section-label">
+                            <span>HUD Wings Glass</span>
+                            <span class="brand-badge">AI CONTROLLED</span>
+                        </div>
+                        <div class="slider-row">
+                            <div class="slider-header">
+                                <span>HUD Panel Opacity</span>
+                                <span class="slider-val" id="val-hud-bg-alpha">72%</span>
+                            </div>
+                            <input type="range" id="ctrl-hud-bg-alpha" min="0.05" max="0.95" step="0.01" value="0.72">
+                        </div>
+                    </div>
+
                     <!-- Actions -->
                     <div class="hud-footer-inline">
                         <button id="btn-copy-config" class="footer-btn btn-primary">
@@ -396,6 +440,252 @@
                     <div class="tree-field-row">
                         <span class="tree-field-label">Barge-in Profile</span>
                         <span class="tree-info-text green" id="txt-headphone-mode">Speakers (Echo Suppression Active)</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tree Node 3: Sentinel Controls (Option 3) -->
+            <div class="tree-node" id="node-sentinel">
+                <div class="tree-node-header" data-toggle="node-sentinel">
+                    <span class="tree-chevron">▸</span>
+                    <span class="tree-node-icon">🤖</span>
+                    <span class="tree-node-title">Sentinel Controls</span>
+                    <span class="tree-badge" id="badge-sentinel-orbit">Orbit Locked</span>
+                </div>
+                <div class="tree-node-body">
+                    <!-- Camera & Tracking -->
+                    <div class="hud-section">
+                        <div class="section-label">
+                            <span>Camera &amp; Tracking</span>
+                            <button class="mini-action-btn" id="btn-sentinel-reset-view" title="Reset 3D camera orbit">Reset View</button>
+                        </div>
+                        <div class="tree-field-row">
+                            <span class="tree-field-label">3D Orbiting (Drag / Zoom)</span>
+                            <label class="switch" title="Lock or unlock 3D camera orbiting &amp; zoom">
+                                <input type="checkbox" id="tog-sentinel-orbit">
+                                <span class="slider-round"></span>
+                            </label>
+                        </div>
+                        <div class="tree-field-row">
+                            <span class="tree-field-label">Cursor Tracking (See Cursor)</span>
+                            <label class="switch" title="Toggle whether Sentinel tracks the mouse cursor">
+                                <input type="checkbox" id="tog-sentinel-cursor" checked>
+                                <span class="slider-round"></span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- Human Head Sync -->
+                    <div class="hud-section">
+                        <div class="section-label">
+                            <span>Human Head Sync</span>
+                            <button class="mini-action-btn" id="btn-sentinel-calibrate" style="display:none;" title="Zero current human head pose">Zero</button>
+                        </div>
+                        <div class="audio-actions">
+                            <button class="mini-action-btn" id="btn-sentinel-cam-sync" style="flex:1;">
+                                <span>📷</span> <span id="sentinel-cam-sync-label">Sync Human Head</span>
+                            </button>
+                        </div>
+                        <div class="btn-group mini" style="margin-top:8px;">
+                            <button class="btn-group-btn active" id="tog-sentinel-shape" title="Auto-adapt Sentinel head width to your human face">Shape Sync</button>
+                            <button class="btn-group-btn active" id="tog-sentinel-mirror" title="Mirror webcam head movement">Mirror</button>
+                            <button class="btn-group-btn active" id="tog-sentinel-blink" title="Natural human eye blinking in idle/auto">Auto Blink</button>
+                        </div>
+                    </div>
+
+                    <!-- Head Style -->
+                    <div class="hud-section">
+                        <div class="section-label">
+                            <span>Head Style</span>
+                            <span class="brand-badge" id="sentinel-scan-status">Ready</span>
+                        </div>
+                        <div class="btn-group" id="sentinel-style-group">
+                            <button class="btn-group-btn" data-sentinel-style="scan">3D Scan</button>
+                            <button class="btn-group-btn" data-sentinel-style="dotted">Dotted</button>
+                            <button class="btn-group-btn active" data-sentinel-style="humanoid">Humanoid</button>
+                        </div>
+                    </div>
+
+                    <!-- Visual Theme -->
+                    <div class="hud-section">
+                        <div class="section-label">
+                            <span>Visual Theme</span>
+                            <button class="mini-action-btn" id="tog-sentinel-pcb" title="Toggle 3D PCB circuitry background">PCB BG: OFF</button>
+                        </div>
+                        <div class="btn-group" id="sentinel-theme-group">
+                            <button class="btn-group-btn" data-sentinel-theme="crimson">Crimson</button>
+                            <button class="btn-group-btn active" data-sentinel-theme="circuit">Circuit</button>
+                            <button class="btn-group-btn" data-sentinel-theme="custom">Custom</button>
+                        </div>
+                        <div class="tree-field-row" id="sentinel-custom-color-row" style="display:none;margin-top:8px;">
+                            <div style="display:flex;align-items:center;gap:10px;">
+                                <label style="display:flex;align-items:center;gap:4px;font-size:11px;">
+                                    <span>Main</span>
+                                    <input id="sentinel-custom-primary" type="color" value="#00d9ff">
+                                </label>
+                                <label style="display:flex;align-items:center;gap:4px;font-size:11px;">
+                                    <span>Glow</span>
+                                    <input id="sentinel-custom-accent" type="color" value="#7c3aed">
+                                </label>
+                            </div>
+                            <div style="display:flex;align-items:center;gap:6px;">
+                                <button class="sentinel-custom-preset" data-cp="#00d9ff" data-ca="#7c3aed" style="width:14px;height:14px;border-radius:50%;border:1px solid rgba(255,255,255,0.4);background:linear-gradient(135deg,#00d9ff,#7c3aed);cursor:pointer;" title="Cyber Cyan"></button>
+                                <button class="sentinel-custom-preset" data-cp="#00ff88" data-ca="#00b8ff" style="width:14px;height:14px;border-radius:50%;border:1px solid rgba(255,255,255,0.4);background:linear-gradient(135deg,#00ff88,#00b8ff);cursor:pointer;" title="Matrix Emerald"></button>
+                                <button class="sentinel-custom-preset" data-cp="#c026d3" data-ca="#38bdf8" style="width:14px;height:14px;border-radius:50%;border:1px solid rgba(255,255,255,0.4);background:linear-gradient(135deg,#c026d3,#38bdf8);cursor:pointer;" title="Plasma Violet"></button>
+                                <button class="sentinel-custom-preset" data-cp="#3b82f6" data-ca="#e0f2fe" style="width:14px;height:14px;border-radius:50%;border:1px solid rgba(255,255,255,0.4);background:linear-gradient(135deg,#3b82f6,#e0f2fe);cursor:pointer;" title="Arc Reactor Blue"></button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Sentinel State & Face Wave -->
+                    <div class="hud-section">
+                        <div class="section-label">
+                            <span>Sentinel State</span>
+                            <button class="mini-action-btn active" id="tog-sentinel-face-wave" title="Toggle ripple &amp; audio waveform distortion on the face while speaking">Face Wave: ON</button>
+                        </div>
+                        <div class="btn-group mini" id="sentinel-state-group">
+                            <button class="btn-group-btn active" data-sentinel-state="idle">Idle</button>
+                            <button class="btn-group-btn" data-sentinel-state="listening">Listen</button>
+                            <button class="btn-group-btn" data-sentinel-state="thinking">Think</button>
+                            <button class="btn-group-btn" data-sentinel-state="speaking">Speak</button>
+                        </div>
+                    </div>
+
+                    <!-- Anatomical Morph & Sync Sliders -->
+                    <div class="hud-section">
+                        <div class="section-label"><span>Anatomical Morph &amp; Sync</span></div>
+                        <div class="slider-row">
+                            <div class="slider-header"><span>Human Feature Depth</span><span class="slider-val" id="val-sentinel-face-depth">1.50</span></div>
+                            <input type="range" id="ctrl-sentinel-face-depth" min="0" max="1.5" step="0.01" value="1.50">
+                        </div>
+                        <div class="slider-row">
+                            <div class="slider-header"><span>Face Density</span><span class="slider-val" id="val-sentinel-face-density">2.00</span></div>
+                            <input type="range" id="ctrl-sentinel-face-density" min="0.40" max="2.00" step="0.02" value="2.00">
+                        </div>
+                        <div class="slider-row">
+                            <div class="slider-header"><span>Head Proportion Width</span><span class="slider-val" id="val-sentinel-head-width">1.00</span></div>
+                            <input type="range" id="ctrl-sentinel-head-width" min="0.84" max="1.18" step="0.01" value="1.00">
+                        </div>
+                        <div class="slider-row">
+                            <div class="slider-header"><span>Jaw &amp; Face Articulation</span><span class="slider-val" id="val-sentinel-expr-gain">1.00</span></div>
+                            <input type="range" id="ctrl-sentinel-expr-gain" min="0" max="1.6" step="0.05" value="1.00">
+                        </div>
+                    </div>
+
+                    <!-- Head Attachments & Physics -->
+                    <div class="hud-section" id="sentinel-attachments-section">
+                        <div class="section-label">
+                            <span>Head Attachments</span>
+                            <div style="display:flex;gap:4px;">
+                                <button class="mini-action-btn" id="btn-sentinel-attach-all">All</button>
+                                <button class="mini-action-btn" id="btn-sentinel-attach-base">Base</button>
+                                <button class="mini-action-btn" id="btn-sentinel-attach-off">Off</button>
+                            </div>
+                        </div>
+                        <div class="btn-group mini" id="sentinel-attach-group" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;">
+                            <button class="btn-group-btn active" data-sentinel-attach="spineCrest">Spine Crest</button>
+                            <button class="btn-group-btn active" data-sentinel-attach="earPods">Temple Pods</button>
+                            <button class="btn-group-btn active" data-sentinel-attach="jawCollar">Collar</button>
+                            <button class="btn-group-btn" data-sentinel-attach="parietalRibs">Parietal Ribs</button>
+                            <button class="btn-group-btn" data-sentinel-attach="crownHalo">Orbital Halo</button>
+                            <button class="btn-group-btn active" data-sentinel-attach="occipitalSpine">Rear Spine</button>
+                            <button class="btn-group-btn" data-sentinel-attach="cyberHorns">Cyber Horns</button>
+                            <button class="btn-group-btn active" data-sentinel-attach="neuralTubes">Neural Tubes</button>
+                            <button class="btn-group-btn" data-sentinel-attach="browVisor">AR Visor</button>
+                            <button class="btn-group-btn" data-sentinel-attach="jawMandible">Mandible</button>
+                        </div>
+
+                        <div class="tree-field-row" style="margin-top:10px;">
+                            <span class="tree-field-label">Pod Arc Stair View</span>
+                            <label class="switch">
+                                <input type="checkbox" id="tog-sentinel-arc-stairs" checked>
+                                <span class="slider-round"></span>
+                            </label>
+                        </div>
+                        <div class="slider-row">
+                            <div class="slider-header"><span>Pod Arc Separation</span><span class="slider-val" id="val-sentinel-arc-sep">0.15</span></div>
+                            <input type="range" id="ctrl-sentinel-arc-sep" min="0.05" max="1.10" step="0.01" value="0.15">
+                        </div>
+                        <div class="slider-row">
+                            <div class="slider-header"><span>Pod-to-Ear Separation</span><span class="slider-val" id="val-sentinel-pod-ear-sep">-0.08</span></div>
+                            <input type="range" id="ctrl-sentinel-pod-ear-sep" min="-0.08" max="0.65" step="0.01" value="-0.08">
+                        </div>
+
+                        <div class="slider-row">
+                            <div class="slider-header"><span>Neural Tubes (Top Catenary)</span><span class="slider-val" id="val-sentinel-neural-count">18 / 24</span></div>
+                            <input type="range" id="ctrl-sentinel-neural-count" min="2" max="24" step="2" value="18">
+                        </div>
+                        <div class="slider-row">
+                            <div class="slider-header"><span>Cord Pull Up (Scaled)</span><span class="slider-val" id="val-sentinel-neural-pull">39%</span></div>
+                            <input type="range" id="ctrl-sentinel-neural-pull" min="0" max="1.50" step="0.01" value="0.39">
+                        </div>
+                        <div class="slider-row">
+                            <div class="slider-header"><span>Cord Inertia (Momentum)</span><span class="slider-val" id="val-sentinel-neural-inertia">75%</span></div>
+                            <input type="range" id="ctrl-sentinel-neural-inertia" min="0" max="1.00" step="0.01" value="0.75">
+                        </div>
+                        <div class="slider-row">
+                            <div class="slider-header"><span>Gravity Pull</span><span class="slider-val" id="val-sentinel-neural-gravity">1.55g</span></div>
+                            <input type="range" id="ctrl-sentinel-neural-gravity" min="0.20" max="2.50" step="0.05" value="1.55">
+                        </div>
+
+                        <!-- Accessory Brightness -->
+                        <div class="section-label" style="margin-top:10px;">
+                            <span>Accessory Brightness</span>
+                            <button class="mini-action-btn" id="btn-sentinel-bright-reset">Reset</button>
+                        </div>
+                        <div class="slider-row">
+                            <div class="slider-header"><span>Master</span><span class="slider-val" id="val-sentinel-bright-master">0.18</span></div>
+                            <input type="range" id="ctrl-sentinel-bright-master" min="0" max="1.5" step="0.02" value="0.18">
+                        </div>
+                        <div id="sentinel-bright-list">
+                            <div class="slider-row"><div class="slider-header"><span>Spine Crest</span><span class="slider-val" id="val-sentinel-br-spineCrest">0.18</span></div><input type="range" class="sentinel-br-slider" data-br="spineCrest" min="0" max="1.5" step="0.02" value="0.18"></div>
+                            <div class="slider-row"><div class="slider-header"><span>Temple Pods</span><span class="slider-val" id="val-sentinel-br-earPods">0.40</span></div><input type="range" class="sentinel-br-slider" data-br="earPods" min="0" max="1.5" step="0.02" value="0.40"></div>
+                            <div class="slider-row"><div class="slider-header"><span>Collar</span><span class="slider-val" id="val-sentinel-br-jawCollar">0.18</span></div><input type="range" class="sentinel-br-slider" data-br="jawCollar" min="0" max="1.5" step="0.02" value="0.18"></div>
+                            <div class="slider-row"><div class="slider-header"><span>Parietal Ribs</span><span class="slider-val" id="val-sentinel-br-parietalRibs">0.18</span></div><input type="range" class="sentinel-br-slider" data-br="parietalRibs" min="0" max="1.5" step="0.02" value="0.18"></div>
+                            <div class="slider-row"><div class="slider-header"><span>Orbital Halo</span><span class="slider-val" id="val-sentinel-br-crownHalo">0.18</span></div><input type="range" class="sentinel-br-slider" data-br="crownHalo" min="0" max="1.5" step="0.02" value="0.18"></div>
+                            <div class="slider-row"><div class="slider-header"><span>Rear Spine</span><span class="slider-val" id="val-sentinel-br-occipitalSpine">0.18</span></div><input type="range" class="sentinel-br-slider" data-br="occipitalSpine" min="0" max="1.5" step="0.02" value="0.18"></div>
+                            <div class="slider-row"><div class="slider-header"><span>Cyber Horns</span><span class="slider-val" id="val-sentinel-br-cyberHorns">0.18</span></div><input type="range" class="sentinel-br-slider" data-br="cyberHorns" min="0" max="1.5" step="0.02" value="0.18"></div>
+                            <div class="slider-row"><div class="slider-header"><span>Neural Tubes</span><span class="slider-val" id="val-sentinel-br-neuralTubes">0.18</span></div><input type="range" class="sentinel-br-slider" data-br="neuralTubes" min="0" max="1.5" step="0.02" value="0.18"></div>
+                            <div class="slider-row"><div class="slider-header"><span>AR Visor</span><span class="slider-val" id="val-sentinel-br-browVisor">0.18</span></div><input type="range" class="sentinel-br-slider" data-br="browVisor" min="0" max="1.5" step="0.02" value="0.18"></div>
+                            <div class="slider-row"><div class="slider-header"><span>Mandible</span><span class="slider-val" id="val-sentinel-br-jawMandible">0.18</span></div><input type="range" class="sentinel-br-slider" data-br="jawMandible" min="0" max="1.5" step="0.02" value="0.18"></div>
+                        </div>
+                    </div>
+
+                    <!-- Eye Adjuster -->
+                    <div class="hud-section">
+                        <div class="section-label">
+                            <span>Eye Adjuster</span>
+                            <button class="mini-action-btn" id="btn-sentinel-eye-reset">Reset</button>
+                        </div>
+                        <div class="btn-group mini" id="sentinel-eye-target-group">
+                            <button class="btn-group-btn active" data-sentinel-eye-target="both">Both</button>
+                            <button class="btn-group-btn" data-sentinel-eye-target="left">Left</button>
+                            <button class="btn-group-btn" data-sentinel-eye-target="right">Right</button>
+                        </div>
+                        <div class="slider-row" style="margin-top:8px;">
+                            <div class="slider-header"><span>Eye Size (Small / Big)</span><span class="slider-val" id="val-sentinel-eye-size">1.31</span></div>
+                            <input type="range" id="ctrl-sentinel-eye-size" min="0.40" max="1.80" step="0.01" value="1.31">
+                        </div>
+                        <div class="slider-row">
+                            <div class="slider-header"><span>Eye Width (Narrow / Wide)</span><span class="slider-val" id="val-sentinel-eye-width">1.08</span></div>
+                            <input type="range" id="ctrl-sentinel-eye-width" min="0.45" max="1.85" step="0.01" value="1.08">
+                        </div>
+                        <div class="slider-row">
+                            <div class="slider-header"><span>Eye Height (Slim / Open)</span><span class="slider-val" id="val-sentinel-eye-height">0.85</span></div>
+                            <input type="range" id="ctrl-sentinel-eye-height" min="0.35" max="2.00" step="0.01" value="0.85">
+                        </div>
+                        <div class="slider-row">
+                            <div class="slider-header"><span>Vertical (Down / Up)</span><span class="slider-val" id="val-sentinel-eye-y">-0.090</span></div>
+                            <input type="range" id="ctrl-sentinel-eye-y" min="-0.18" max="0.18" step="0.005" value="-0.090">
+                        </div>
+                        <div class="slider-row">
+                            <div class="slider-header"><span id="lbl-sentinel-eye-x">Spacing (In / Out)</span><span class="slider-val" id="val-sentinel-eye-x">+0.025</span></div>
+                            <input type="range" id="ctrl-sentinel-eye-x" min="-0.12" max="0.14" step="0.005" value="0.025">
+                        </div>
+                        <div class="slider-row">
+                            <div class="slider-header"><span>Eye Tilt (Angle)</span><span class="slider-val" id="val-sentinel-eye-tilt">0°</span></div>
+                            <input type="range" id="ctrl-sentinel-eye-tilt" min="-0.45" max="0.45" step="0.01" value="0.00">
+                        </div>
                     </div>
                 </div>
             </div>
@@ -557,6 +847,10 @@
 
     <!-- Toast notification -->
     <div id="toast" class="toast">Configuration updated</div>
+
+    <!-- Modular AI-Controlled Holographic HUD Wings (zero chrome until spawned) -->
+    <aside id="hud-wing-left" class="hud-wing hud-wing-left" data-count="0" aria-label="Left HUD Wing Panels"></aside>
+    <aside id="hud-wing-right" class="hud-wing hud-wing-right" data-count="0" aria-label="Right HUD Wing Panels"></aside>
 
     <!-- Scripts (Wired with modern TypeScript / ES modules) -->
     <script src="orb.legacy.js"></script>

@@ -3,6 +3,7 @@
  * TypeScript Translation (Fully Typed, Zero Logic Dropped)
  */
 import HoloOrbRemastered from './orb';
+import { HudWingsController } from './ui/index';
 /* =========================================================================
  * SECTION 2: STATE MANAGEMENT
  * ========================================================================= */
@@ -35,6 +36,8 @@ const state = {
     }
 };
 let currentEngine = 'ayu.tsx';
+let lastCoreEngine = 'ayu.tsx';
+let sentinelFrame = null;
 let orb = null;
 let voicePulseActive = false;
 let micActive = false;
@@ -194,16 +197,88 @@ function mountAyuEngine() {
         });
     }
 }
+function setSentinelBackendMode(enabled) {
+    fetch('/api/sentinel_mode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ enabled }),
+    }).catch(() => { });
+    const btn = document.getElementById('dock-btn-sentinel');
+    if (btn) {
+        btn.classList.toggle('active', enabled);
+        const tip = btn.querySelector('.dock-tooltip');
+        if (tip)
+            tip.textContent = enabled ? 'Core Mode' : 'Sentinel Mode';
+    }
+}
+function syncHudWingsTheme() {
+    const hw = window.hudWings;
+    if (!hw || typeof hw.syncTheme !== 'function')
+        return;
+    if (currentEngine === 'sentinel') {
+        if (sentinelSettings.theme === 'crimson') {
+            hw.syncTheme({ primary: '#ff3b1f', ice: '#ff9d8a', white: '#ffe8e0' });
+        }
+        else if (sentinelSettings.theme === 'custom') {
+            hw.syncTheme({ primary: sentinelSettings.customPrimary || '#00d9ff' });
+        }
+        else {
+            // Solar Circuit (molten amber-gold)
+            hw.syncTheme({ primary: '#ff8a24', ice: '#ffd79b', white: '#fff7e6' });
+        }
+        return;
+    }
+    hw.syncTheme({ primary: state.color || '#7ef3ff', white: state.hot || '#f4feff' });
+}
+function unmountSentinelEngine() {
+    if (sentinelFrame) {
+        sentinelFrame.remove();
+        sentinelFrame = null;
+    }
+    document.body.classList.remove('sentinel-active');
+}
+function mountSentinelEngine() {
+    const container = document.getElementById('orb');
+    if (!container)
+        return;
+    unmountSentinelEngine();
+    const iframe = document.createElement('iframe');
+    iframe.id = 'sentinel-frame';
+    iframe.src = '/sentinel/sentinel.html';
+    iframe.allow = 'camera; microphone';
+    iframe.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;border:0;background:#030102;z-index:1;';
+    iframe.addEventListener('load', () => {
+        syncAllSentinelSettingsToFrame();
+    });
+    container.appendChild(iframe);
+    sentinelFrame = iframe;
+    document.body.classList.add('sentinel-active');
+}
 function createOrb(engine) {
     if (orb) {
         orb.destroy();
         orb = null;
         window.orb = null;
     }
+    if (engine === 'sentinel') {
+        if (window.ayuMount) {
+            window.ayuMount.unmount();
+        }
+        updateAyuTunablesVisibility(false);
+        mountSentinelEngine();
+        setSentinelBackendMode(true);
+        window.currentEngine = currentEngine;
+        syncHudWingsTheme();
+        return null;
+    }
+    unmountSentinelEngine();
+    setSentinelBackendMode(false);
+    lastCoreEngine = engine;
     if (engine === 'ayu.tsx') {
         updateAyuTunablesVisibility(true);
         mountAyuEngine();
         window.currentEngine = currentEngine;
+        syncHudWingsTheme();
         return null;
     }
     if (window.ayuMount) {
@@ -263,18 +338,47 @@ function init() {
     bindUI();
     bindChat();
     bindAudioEndpoints();
+    bindSentinelControls();
     bindLiveBridge();
     updateBrandBadges();
     updateThemeAccents(state.color);
-    // Initial status check to hydrate focus mode state
+    // Initial status check to hydrate focus mode and mic mute state
     fetch('/api/status')
         .then(res => res.json())
         .then(data => {
         if (data && typeof data.focus_mode === 'boolean' && data.focus_mode) {
             situationalOrchestrator?.setFocusMode(true);
         }
+        if (data && typeof data.muted === 'boolean') {
+            applyMicMuteUi(data.muted);
+        }
     })
         .catch(() => { });
+}
+let isMicMuted = false;
+function applyMicMuteUi(muted) {
+    isMicMuted = !!muted;
+    const btn = document.getElementById('dock-btn-mute');
+    const iconOn = document.getElementById('dock-mute-icon-on');
+    const iconOff = document.getElementById('dock-mute-icon-off');
+    const tip = document.getElementById('dock-mute-tooltip');
+    if (btn) {
+        btn.classList.toggle('muted', isMicMuted);
+        btn.setAttribute('aria-pressed', isMicMuted ? 'true' : 'false');
+        btn.title = isMicMuted ? 'Unmute Mic [M]' : 'Mute Mic [M]';
+    }
+    if (iconOn)
+        iconOn.style.display = isMicMuted ? 'none' : '';
+    if (iconOff)
+        iconOff.style.display = isMicMuted ? '' : 'none';
+    if (tip)
+        tip.textContent = isMicMuted ? 'Unmute Mic [M]' : 'Mute Mic [M]';
+}
+async function toggleMicMute() {
+    const nextMuted = !isMicMuted;
+    applyMicMuteUi(nextMuted);
+    await window.dashBridge.setMuted(nextMuted);
+    showToast(nextMuted ? 'Mic Muted' : 'Mic Unmuted');
 }
 function setVoiceLevel(val) {
     const num = Math.max(0, Math.min(1, +val || 0));
@@ -309,6 +413,7 @@ function bindUI() {
         const isSettingsOpen = !settingsPanel.classList.contains('collapsed');
         const isChatOpen = !chatPanel.classList.contains('collapsed');
         const anyPanelOpen = isSettingsOpen || isChatOpen;
+        window.hudWings?.setRightConflict?.(anyPanelOpen);
         dockBtnSettings.classList.toggle('active', isSettingsOpen);
         dockBtnChat.classList.toggle('active', isChatOpen);
         if (anyPanelOpen) {
@@ -376,6 +481,105 @@ function bindUI() {
         if (wasOpen)
             updatePanelState(true);
     }
+    // Mount modular on-demand HUD wings (web/ui/*)
+    const hudWings = new HudWingsController({
+        onToggleMute: () => {
+            document.getElementById('dock-btn-mute')?.click();
+        },
+        onToggleChat: () => toggleChat(),
+        onToggleSettings: () => toggleSettings(),
+        onSetAiState: (state) => {
+            const btn = document.querySelector(`#state-group [data-state="${state}"]`);
+            if (btn) {
+                btn.click();
+            }
+            else if (window.ayuController?.setAiState) {
+                window.ayuController.setAiState(state);
+            }
+        },
+    });
+    hudWings.mount();
+    syncHudWingsTheme();
+    // Settings fallback slider for HUD Panel Opacity (AI also controls via set_bg_alpha)
+    const hudAlphaSlider = document.getElementById('ctrl-hud-bg-alpha');
+    const hudAlphaVal = document.getElementById('val-hud-bg-alpha');
+    if (hudAlphaSlider) {
+        const cur = window.hudWings?.getState?.()?.bgAlpha ?? 0.72;
+        hudAlphaSlider.value = cur.toFixed(2);
+        if (hudAlphaVal)
+            hudAlphaVal.textContent = `${Math.round(cur * 100)}%`;
+        hudAlphaSlider.addEventListener('input', () => {
+            const v = parseFloat(hudAlphaSlider.value);
+            window.hudWings?.setBgAlpha?.(v);
+        });
+    }
+    // Full AI control bridge for holographic HUD wings & on-demand terminals
+    if (window.dashBridge && typeof window.dashBridge.on === 'function') {
+        window.dashBridge.on('hud_control', (data) => {
+            const hw = window.hudWings;
+            if (!hw || !data)
+                return;
+            const action = String(data.action || '').toLowerCase();
+            if (action === 'open_all')
+                hw.openAll();
+            else if (action === 'close_all')
+                hw.closeAll();
+            else if (action === 'open_side' && data.side)
+                hw.setSideOpen(data.side, true);
+            else if (action === 'close_side' && data.side)
+                hw.setSideOpen(data.side, false);
+            else if (action === 'toggle_side' && data.side)
+                hw.toggleSide(data.side);
+            else if (Array.isArray(data.panels) && (action === 'open' || action === 'close' || action === 'toggle')) {
+                for (const p of data.panels) {
+                    const pid = String(p).toUpperCase();
+                    if (action === 'open')
+                        hw.open(pid);
+                    else if (action === 'close')
+                        hw.close(pid);
+                    else
+                        hw.toggle(pid);
+                }
+            }
+            else if (action === 'open' && data.panel)
+                hw.open(String(data.panel).toUpperCase());
+            else if (action === 'close' && data.panel)
+                hw.close(String(data.panel).toUpperCase());
+            else if (action === 'toggle' && data.panel)
+                hw.toggle(String(data.panel).toUpperCase());
+            else if (action === 'set_bg_alpha' && typeof data.alpha === 'number')
+                hw.setBgAlpha(data.alpha);
+            else if (action === 'look_at' && data.side)
+                hw.lookAt(data.side, data.ty ?? 0, data.duration_ms ?? 3000);
+            else if (action === 'set_visible' && typeof data.visible === 'boolean')
+                hw.setMasterVisible(data.visible);
+        });
+        window.dashBridge.on('hud_terminal', (data) => {
+            const hw = window.hudWings;
+            if (!hw || !data)
+                return;
+            const action = String(data.action || 'spawn').toLowerCase();
+            if (action === 'spawn') {
+                hw.spawnTerminal({
+                    id: data.id || 'sys_log',
+                    title: data.title,
+                    side: data.side === 'left' ? 'left' : 'right',
+                    tag: data.tag,
+                    lines: Array.isArray(data.lines) ? data.lines : undefined,
+                    stream: data.stream !== false,
+                });
+            }
+            else if (action === 'append' && data.id) {
+                hw.appendTerminal(data.id, String(data.text ?? data.line ?? ''), data.level, data.stream !== false);
+            }
+            else if (action === 'clear' && data.id) {
+                hw.clearTerminal(data.id);
+            }
+            else if (action === 'close' && data.id) {
+                hw.closeTerminal(data.id);
+            }
+        });
+    }
     dockBtnSettings.addEventListener('click', (e) => {
         // If clicking directly on flyout items, avoid double-toggle
         const target = e.target;
@@ -412,7 +616,29 @@ function bindUI() {
             const nodeTuner = document.getElementById('node-tuner');
             if (nodeTuner)
                 nodeTuner.classList.remove('is-open');
+            const nodeSentinel = document.getElementById('node-sentinel');
+            if (nodeSentinel)
+                nodeSentinel.classList.remove('is-open');
             loadAudioEndpoints();
+        });
+    }
+    // Settings Flyout Option 3: Sentinel Controls
+    const optSentinel = document.getElementById('opt-settings-sentinel');
+    if (optSentinel) {
+        optSentinel.addEventListener('click', (e) => {
+            e.stopPropagation();
+            openSettings();
+            const nodeSentinel = document.getElementById('node-sentinel');
+            if (nodeSentinel) {
+                nodeSentinel.classList.add('is-open');
+                setTimeout(() => nodeSentinel.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 50);
+            }
+            const nodeTuner = document.getElementById('node-tuner');
+            if (nodeTuner)
+                nodeTuner.classList.remove('is-open');
+            const nodeAudio = document.getElementById('node-audio-endpoints');
+            if (nodeAudio)
+                nodeAudio.classList.remove('is-open');
         });
     }
     dockBtnChat.addEventListener('click', toggleChat);
@@ -470,6 +696,10 @@ function bindUI() {
             e.preventDefault();
             toggleChat();
         }
+        else if (e.key === 'm' || e.key === 'M') {
+            e.preventDefault();
+            void toggleMicMute();
+        }
         else if (e.key === 'f' || e.key === 'F') {
             // Focus Mode: Internal Shortcut Listener (Toggle)
             // Operates strictly internally without displaying any UI elements or visual indicators
@@ -515,9 +745,23 @@ function bindUI() {
     });
     function switchEngine(engineName) {
         currentEngine = engineName;
+        engineButtons.forEach(b => b.classList.toggle('active', b.dataset.engine === currentEngine));
         createOrb(currentEngine);
         updateBrandBadges();
-        showToast(`Switched active engine to ${engineName}`);
+        showToast(engineName === 'sentinel' ? 'Sentinel Mode Active (Ultron Voice + 1:1 Lip-Sync)' : `Switched to Core (${engineName})`);
+    }
+    const dockMuteBtn = document.getElementById('dock-btn-mute');
+    if (dockMuteBtn) {
+        dockMuteBtn.addEventListener('click', () => {
+            void toggleMicMute();
+        });
+    }
+    const dockSentinelBtn = document.getElementById('dock-btn-sentinel');
+    if (dockSentinelBtn) {
+        dockSentinelBtn.addEventListener('click', () => {
+            const target = currentEngine === 'sentinel' ? lastCoreEngine : 'sentinel';
+            switchEngine(target);
+        });
     }
     // Helios Core (ayu.tsx) Tunables
     const ayuThemeButtons = document.querySelectorAll('#ayu-theme-group .btn-group-btn');
@@ -1495,6 +1739,11 @@ export class SituationalOrchestrator {
 function bindLiveBridge() {
     const brandBadge = document.getElementById('brand-state');
     const chatStatusPill = document.querySelector('.chat-status-pill');
+    window.dashBridge.on('mute_state', (data) => {
+        if (data && typeof data.muted === 'boolean') {
+            applyMicMuteUi(data.muted);
+        }
+    });
     window.dashBridge.on('state', (data) => {
         const rawState = (data && data.state ? data.state : 'idle').toLowerCase();
         let mappedOrbState = 'idle';
@@ -1522,6 +1771,12 @@ function bindLiveBridge() {
         if (situationalOrchestrator) {
             situationalOrchestrator.setSituation(mappedOrbState);
         }
+        if (sentinelFrame && sentinelFrame.contentWindow) {
+            const sState = ['idle', 'listening', 'thinking', 'speaking'].includes(mappedOrbState)
+                ? mappedOrbState
+                : 'idle';
+            sentinelFrame.contentWindow.postMessage({ state: sState }, window.location.origin);
+        }
         if (brandBadge) {
             brandBadge.textContent = rawState.toUpperCase();
         }
@@ -1529,20 +1784,59 @@ function bindLiveBridge() {
             chatStatusPill.innerHTML = `<span class="status-dot"></span> ${rawState.toUpperCase()}`;
         }
     });
+    let lastSentinelPoseAt = 0;
     window.dashBridge.on('level', (data) => {
         const level = data ? Number(data.level) : 0;
         setVoiceLevel(level);
+        // Fallback lip-sync for Sentinel when 10-channel sentinel_pose frames aren't streaming
+        if (sentinelFrame && sentinelFrame.contentWindow && performance.now() - lastSentinelPoseAt > 180) {
+            const clamped = Math.max(0, Math.min(1, level));
+            if (clamped > 0.03) {
+                sentinelFrame.contentWindow.postMessage({
+                    lips: {
+                        jawOpen: clamped * 0.85,
+                        upperUp: clamped * 0.25,
+                        lowerDown: clamped * 0.55,
+                        funnel: clamped * 0.12,
+                        ttl: 0.22,
+                    },
+                }, window.location.origin);
+            }
+        }
     });
     window.dashBridge.on('viseme', (data) => {
         if (!data)
             return;
-        const openness = Number(data.openness || 0);
-        const width = Number(data.width || 0);
-        const energy = Number(data.energy || openness);
+        const openness = Math.max(0, Math.min(1, Number(data.openness || 0)));
+        const width = Math.max(-1, Math.min(1, Number(data.width || 0)));
+        const energy = Math.max(0, Math.min(1, Number(data.energy || openness)));
         setVoiceLevel(Math.max(openness * 0.9, energy));
         if (situationalOrchestrator) {
             situationalOrchestrator.applyVisemeImpulse(openness, width);
         }
+        // Fallback viseme-driven lip-sync for Sentinel when sentinel_pose isn't active
+        if (sentinelFrame && sentinelFrame.contentWindow && performance.now() - lastSentinelPoseAt > 180) {
+            const pucker = width < 0 ? Math.min(1, -width) * 0.75 : 0;
+            const stretch = width > 0 ? Math.min(1, width) * 0.65 : 0;
+            sentinelFrame.contentWindow.postMessage({
+                lips: {
+                    jawOpen: openness * 0.95,
+                    upperUp: openness * 0.3,
+                    lowerDown: openness * 0.65,
+                    pucker,
+                    funnel: openness * 0.15,
+                    stretch,
+                    press: openness < 0.05 && energy > 0.08 ? 0.55 : 0,
+                    ttl: 0.2,
+                },
+            }, window.location.origin);
+        }
+    });
+    window.dashBridge.on('sentinel_pose', (data) => {
+        if (!data || !sentinelFrame || !sentinelFrame.contentWindow)
+            return;
+        lastSentinelPoseAt = performance.now();
+        sentinelFrame.contentWindow.postMessage({ sentinelPose: data }, window.location.origin);
     });
     // Orb visual reactions to bridge events (chat panel rendering is handled exclusively by chat.js)
     let pendingAddresseePrompt = null;
@@ -1985,6 +2279,676 @@ function showToast(msg) {
     toastTimer = setTimeout(() => {
         toast.classList.remove('show');
     }, 2800);
+}
+/* =========================================================================
+ * SECTION 8B: SENTINEL CONTROLS (SETTINGS NODE 3)
+ * ========================================================================= */
+const SENTINEL_STORAGE_KEY = 'ayu_sentinel_settings';
+const DEFAULT_EYE_ADJUST = () => ({
+    size: 1.31,
+    width: 1.08,
+    height: 0.85,
+    dy: -0.09,
+    dx: 0.025,
+    tilt: 0.0,
+});
+const DEFAULT_SENTINEL_ATTACHMENTS = {
+    spineCrest: true,
+    earPods: true,
+    jawCollar: true,
+    parietalRibs: false,
+    crownHalo: false,
+    occipitalSpine: true,
+    cyberHorns: false,
+    neuralTubes: true,
+    browVisor: false,
+    jawMandible: false,
+};
+const DEFAULT_SENTINEL_BRIGHTNESS = {
+    spineCrest: 0.18,
+    earPods: 0.40,
+    jawCollar: 0.18,
+    parietalRibs: 0.18,
+    crownHalo: 0.18,
+    occipitalSpine: 0.18,
+    cyberHorns: 0.18,
+    neuralTubes: 0.18,
+    browVisor: 0.18,
+    jawMandible: 0.18,
+};
+const sentinelSettings = {
+    orbitEnabled: false,
+    cursorTracking: true,
+    headSource: 'humanoid',
+    theme: 'circuit',
+    customPrimary: '#00d9ff',
+    customAccent: '#7c3aed',
+    pcb: false,
+    faceWave: true,
+    state: 'idle',
+    faceDepth: 1.5,
+    faceDensity: 2.0,
+    headWidth: 1.0,
+    exprGain: 1.0,
+    attachments: { ...DEFAULT_SENTINEL_ATTACHMENTS },
+    arcStairs: true,
+    arcSep: 0.15,
+    podEarSep: -0.08,
+    neuralCount: 18,
+    neuralPull: 0.39,
+    neuralInertia: 0.75,
+    neuralGravity: 1.55,
+    attachBrightness: { ...DEFAULT_SENTINEL_BRIGHTNESS },
+    eyeTarget: 'both',
+    eyeLeft: DEFAULT_EYE_ADJUST(),
+    eyeRight: DEFAULT_EYE_ADJUST(),
+    shapeSync: true,
+    mirror: true,
+    autoBlink: true,
+};
+function loadSentinelSettings() {
+    try {
+        const raw = localStorage.getItem(SENTINEL_STORAGE_KEY);
+        if (!raw)
+            return;
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object')
+            return;
+        if (typeof parsed.orbitEnabled === 'boolean')
+            sentinelSettings.orbitEnabled = parsed.orbitEnabled;
+        if (typeof parsed.cursorTracking === 'boolean')
+            sentinelSettings.cursorTracking = parsed.cursorTracking;
+        if (typeof parsed.headSource === 'string')
+            sentinelSettings.headSource = parsed.headSource;
+        if (typeof parsed.theme === 'string')
+            sentinelSettings.theme = parsed.theme;
+        if (typeof parsed.customPrimary === 'string')
+            sentinelSettings.customPrimary = parsed.customPrimary;
+        if (typeof parsed.customAccent === 'string')
+            sentinelSettings.customAccent = parsed.customAccent;
+        if (typeof parsed.pcb === 'boolean')
+            sentinelSettings.pcb = parsed.pcb;
+        if (typeof parsed.faceWave === 'boolean')
+            sentinelSettings.faceWave = parsed.faceWave;
+        if (typeof parsed.state === 'string')
+            sentinelSettings.state = parsed.state;
+        if (typeof parsed.faceDepth === 'number')
+            sentinelSettings.faceDepth = parsed.faceDepth;
+        if (typeof parsed.faceDensity === 'number')
+            sentinelSettings.faceDensity = parsed.faceDensity;
+        if (typeof parsed.headWidth === 'number')
+            sentinelSettings.headWidth = parsed.headWidth;
+        if (typeof parsed.exprGain === 'number')
+            sentinelSettings.exprGain = parsed.exprGain;
+        if (parsed.attachments && typeof parsed.attachments === 'object') {
+            sentinelSettings.attachments = { ...DEFAULT_SENTINEL_ATTACHMENTS, ...parsed.attachments };
+        }
+        if (typeof parsed.arcStairs === 'boolean')
+            sentinelSettings.arcStairs = parsed.arcStairs;
+        if (typeof parsed.arcSep === 'number')
+            sentinelSettings.arcSep = parsed.arcSep;
+        if (typeof parsed.podEarSep === 'number')
+            sentinelSettings.podEarSep = parsed.podEarSep;
+        if (typeof parsed.neuralCount === 'number')
+            sentinelSettings.neuralCount = parsed.neuralCount;
+        if (typeof parsed.neuralPull === 'number')
+            sentinelSettings.neuralPull = parsed.neuralPull;
+        if (typeof parsed.neuralInertia === 'number')
+            sentinelSettings.neuralInertia = parsed.neuralInertia;
+        if (typeof parsed.neuralGravity === 'number')
+            sentinelSettings.neuralGravity = parsed.neuralGravity;
+        if (parsed.attachBrightness && typeof parsed.attachBrightness === 'object') {
+            sentinelSettings.attachBrightness = { ...DEFAULT_SENTINEL_BRIGHTNESS, ...parsed.attachBrightness };
+        }
+        if (parsed.eyeLeft && typeof parsed.eyeLeft === 'object') {
+            sentinelSettings.eyeLeft = { ...DEFAULT_EYE_ADJUST(), ...parsed.eyeLeft };
+        }
+        if (parsed.eyeRight && typeof parsed.eyeRight === 'object') {
+            sentinelSettings.eyeRight = { ...DEFAULT_EYE_ADJUST(), ...parsed.eyeRight };
+        }
+        if (typeof parsed.shapeSync === 'boolean')
+            sentinelSettings.shapeSync = parsed.shapeSync;
+        if (typeof parsed.mirror === 'boolean')
+            sentinelSettings.mirror = parsed.mirror;
+        if (typeof parsed.autoBlink === 'boolean')
+            sentinelSettings.autoBlink = parsed.autoBlink;
+    }
+    catch {
+        // Ignore malformed saved settings
+    }
+}
+function saveSentinelSettings() {
+    try {
+        localStorage.setItem(SENTINEL_STORAGE_KEY, JSON.stringify(sentinelSettings));
+    }
+    catch {
+        // Ignore storage quota errors
+    }
+}
+function postToSentinel(payload) {
+    if (sentinelFrame && sentinelFrame.contentWindow) {
+        sentinelFrame.contentWindow.postMessage(payload, window.location.origin);
+    }
+}
+function syncAllSentinelSettingsToFrame() {
+    postToSentinel({
+        orbitEnabled: sentinelSettings.orbitEnabled,
+        cursorTracking: sentinelSettings.cursorTracking,
+        headSource: sentinelSettings.headSource,
+        theme: sentinelSettings.theme,
+        customColor: sentinelSettings.theme === 'custom'
+            ? { primary: sentinelSettings.customPrimary, accent: sentinelSettings.customAccent, switchTheme: false }
+            : undefined,
+        pcb: sentinelSettings.pcb,
+        faceWave: sentinelSettings.faceWave,
+        state: sentinelSettings.state,
+        faceDepth: sentinelSettings.faceDepth,
+        faceDensity: sentinelSettings.faceDensity,
+        headWidth: sentinelSettings.headWidth,
+        exprGain: sentinelSettings.exprGain,
+        attachments: sentinelSettings.attachments,
+        arcStairs: sentinelSettings.arcStairs,
+        arcSep: sentinelSettings.arcSep,
+        podEarSep: sentinelSettings.podEarSep,
+        neuralCount: sentinelSettings.neuralCount,
+        neuralPull: sentinelSettings.neuralPull,
+        neuralInertia: sentinelSettings.neuralInertia,
+        neuralGravity: sentinelSettings.neuralGravity,
+        attachBrightness: sentinelSettings.attachBrightness,
+        eyeAdjust: { target: 'left', ...sentinelSettings.eyeLeft },
+        shapeSync: sentinelSettings.shapeSync,
+        mirror: sentinelSettings.mirror,
+        autoBlink: sentinelSettings.autoBlink,
+    });
+    postToSentinel({
+        eyeAdjust: { target: 'right', ...sentinelSettings.eyeRight },
+    });
+}
+function bindSentinelControls() {
+    loadSentinelSettings();
+    const setText = (id, text) => {
+        const el = document.getElementById(id);
+        if (el)
+            el.textContent = text;
+    };
+    const setVal = (id, val) => {
+        const el = document.getElementById(id);
+        if (el)
+            el.value = val;
+    };
+    const syncOrbitUi = () => {
+        const tog = document.getElementById('tog-sentinel-orbit');
+        if (tog)
+            tog.checked = sentinelSettings.orbitEnabled;
+        const badge = document.getElementById('badge-sentinel-orbit');
+        if (badge) {
+            badge.textContent = sentinelSettings.orbitEnabled ? 'Orbit Unlocked' : 'Orbit Locked';
+            badge.classList.toggle('active', sentinelSettings.orbitEnabled);
+        }
+    };
+    const syncCursorUi = () => {
+        const tog = document.getElementById('tog-sentinel-cursor');
+        if (tog)
+            tog.checked = sentinelSettings.cursorTracking;
+    };
+    const syncStyleUi = () => {
+        document.querySelectorAll('[data-sentinel-style]').forEach((b) => {
+            b.classList.toggle('active', b.dataset.sentinelStyle === sentinelSettings.headSource);
+        });
+        const attSec = document.getElementById('sentinel-attachments-section');
+        if (attSec)
+            attSec.style.display = sentinelSettings.headSource === 'humanoid' ? '' : 'none';
+    };
+    const syncThemeUi = () => {
+        document.querySelectorAll('[data-sentinel-theme]').forEach((b) => {
+            b.classList.toggle('active', b.dataset.sentinelTheme === sentinelSettings.theme);
+        });
+        const customRow = document.getElementById('sentinel-custom-color-row');
+        if (customRow)
+            customRow.style.display = sentinelSettings.theme === 'custom' ? 'flex' : 'none';
+        setVal('sentinel-custom-primary', sentinelSettings.customPrimary);
+        setVal('sentinel-custom-accent', sentinelSettings.customAccent);
+        const pcbBtn = document.getElementById('tog-sentinel-pcb');
+        if (pcbBtn) {
+            pcbBtn.classList.toggle('active', sentinelSettings.pcb);
+            pcbBtn.textContent = `PCB BG: ${sentinelSettings.pcb ? 'ON' : 'OFF'}`;
+        }
+    };
+    const syncStateUi = () => {
+        document.querySelectorAll('[data-sentinel-state]').forEach((b) => {
+            b.classList.toggle('active', b.dataset.sentinelState === sentinelSettings.state);
+        });
+        const fw = document.getElementById('tog-sentinel-face-wave');
+        if (fw) {
+            fw.classList.toggle('active', sentinelSettings.faceWave);
+            fw.textContent = `Face Wave: ${sentinelSettings.faceWave ? 'ON' : 'OFF'}`;
+        }
+    };
+    const syncMorphUi = () => {
+        setVal('ctrl-sentinel-face-depth', String(sentinelSettings.faceDepth));
+        setText('val-sentinel-face-depth', sentinelSettings.faceDepth.toFixed(2));
+        setVal('ctrl-sentinel-face-density', String(sentinelSettings.faceDensity));
+        setText('val-sentinel-face-density', sentinelSettings.faceDensity.toFixed(2));
+        setVal('ctrl-sentinel-head-width', String(sentinelSettings.headWidth));
+        setText('val-sentinel-head-width', sentinelSettings.headWidth.toFixed(2));
+        setVal('ctrl-sentinel-expr-gain', String(sentinelSettings.exprGain));
+        setText('val-sentinel-expr-gain', sentinelSettings.exprGain.toFixed(2));
+    };
+    const syncAttachUi = () => {
+        document.querySelectorAll('[data-sentinel-attach]').forEach((b) => {
+            const key = b.dataset.sentinelAttach || '';
+            b.classList.toggle('active', !!sentinelSettings.attachments[key]);
+        });
+        const arcTog = document.getElementById('tog-sentinel-arc-stairs');
+        if (arcTog)
+            arcTog.checked = sentinelSettings.arcStairs;
+        setVal('ctrl-sentinel-arc-sep', String(sentinelSettings.arcSep));
+        setText('val-sentinel-arc-sep', sentinelSettings.arcSep.toFixed(2));
+        setVal('ctrl-sentinel-pod-ear-sep', String(sentinelSettings.podEarSep));
+        setText('val-sentinel-pod-ear-sep', (sentinelSettings.podEarSep > 0 ? '+' : '') + sentinelSettings.podEarSep.toFixed(2));
+        setVal('ctrl-sentinel-neural-count', String(sentinelSettings.neuralCount));
+        setText('val-sentinel-neural-count', `${sentinelSettings.neuralCount} / 24`);
+        setVal('ctrl-sentinel-neural-pull', sentinelSettings.neuralPull.toFixed(2));
+        setText('val-sentinel-neural-pull', `${Math.round(sentinelSettings.neuralPull * 100)}%`);
+        setVal('ctrl-sentinel-neural-inertia', sentinelSettings.neuralInertia.toFixed(2));
+        setText('val-sentinel-neural-inertia', `${Math.round(sentinelSettings.neuralInertia * 100)}%`);
+        setVal('ctrl-sentinel-neural-gravity', sentinelSettings.neuralGravity.toFixed(2));
+        setText('val-sentinel-neural-gravity', `${sentinelSettings.neuralGravity.toFixed(2)}g`);
+        document.querySelectorAll('.sentinel-br-slider').forEach((sl) => {
+            const key = sl.dataset.br || '';
+            const v = sentinelSettings.attachBrightness[key] ?? 0.18;
+            sl.value = String(v);
+            setText(`val-sentinel-br-${key}`, v.toFixed(2));
+        });
+    };
+    const syncEyeUi = () => {
+        const mode = sentinelSettings.eyeTarget;
+        document.querySelectorAll('[data-sentinel-eye-target]').forEach((b) => {
+            b.classList.toggle('active', b.dataset.sentinelEyeTarget === mode);
+        });
+        const src = mode === 'right' ? sentinelSettings.eyeRight : sentinelSettings.eyeLeft;
+        setVal('ctrl-sentinel-eye-size', String(src.size));
+        setText('val-sentinel-eye-size', src.size.toFixed(2));
+        setVal('ctrl-sentinel-eye-width', String(src.width));
+        setText('val-sentinel-eye-width', src.width.toFixed(2));
+        setVal('ctrl-sentinel-eye-height', String(src.height));
+        setText('val-sentinel-eye-height', src.height.toFixed(2));
+        setVal('ctrl-sentinel-eye-y', String(src.dy));
+        setText('val-sentinel-eye-y', (src.dy >= 0 ? '+' : '') + src.dy.toFixed(3));
+        setVal('ctrl-sentinel-eye-x', String(src.dx));
+        setText('val-sentinel-eye-x', (src.dx >= 0 ? '+' : '') + src.dx.toFixed(3));
+        setVal('ctrl-sentinel-eye-tilt', String(src.tilt));
+        setText('val-sentinel-eye-tilt', `${Math.round(src.tilt * 57.3)}°`);
+        setText('lbl-sentinel-eye-x', mode === 'both' ? 'Spacing (In / Out)' : 'Horizontal (In / Out)');
+    };
+    const syncQuickUi = () => {
+        document.getElementById('tog-sentinel-shape')?.classList.toggle('active', sentinelSettings.shapeSync);
+        document.getElementById('tog-sentinel-mirror')?.classList.toggle('active', sentinelSettings.mirror);
+        document.getElementById('tog-sentinel-blink')?.classList.toggle('active', sentinelSettings.autoBlink);
+    };
+    syncOrbitUi();
+    syncCursorUi();
+    syncStyleUi();
+    syncThemeUi();
+    syncStateUi();
+    syncMorphUi();
+    syncAttachUi();
+    syncEyeUi();
+    syncQuickUi();
+    // Camera & Tracking
+    document.getElementById('tog-sentinel-orbit')?.addEventListener('change', (e) => {
+        sentinelSettings.orbitEnabled = e.target.checked;
+        syncOrbitUi();
+        saveSentinelSettings();
+        postToSentinel({ orbitEnabled: sentinelSettings.orbitEnabled });
+    });
+    document.getElementById('tog-sentinel-cursor')?.addEventListener('change', (e) => {
+        sentinelSettings.cursorTracking = e.target.checked;
+        syncCursorUi();
+        saveSentinelSettings();
+        postToSentinel({ cursorTracking: sentinelSettings.cursorTracking });
+    });
+    document.getElementById('btn-sentinel-reset-view')?.addEventListener('click', () => {
+        postToSentinel({ resetView: true });
+    });
+    // Human Head Sync
+    document.getElementById('btn-sentinel-cam-sync')?.addEventListener('click', () => {
+        postToSentinel({ camSync: 'toggle' });
+    });
+    document.getElementById('btn-sentinel-calibrate')?.addEventListener('click', () => {
+        postToSentinel({ calibrate: true });
+    });
+    document.getElementById('tog-sentinel-shape')?.addEventListener('click', () => {
+        sentinelSettings.shapeSync = !sentinelSettings.shapeSync;
+        syncQuickUi();
+        saveSentinelSettings();
+        postToSentinel({ shapeSync: sentinelSettings.shapeSync });
+    });
+    document.getElementById('tog-sentinel-mirror')?.addEventListener('click', () => {
+        sentinelSettings.mirror = !sentinelSettings.mirror;
+        syncQuickUi();
+        saveSentinelSettings();
+        postToSentinel({ mirror: sentinelSettings.mirror });
+    });
+    document.getElementById('tog-sentinel-blink')?.addEventListener('click', () => {
+        sentinelSettings.autoBlink = !sentinelSettings.autoBlink;
+        syncQuickUi();
+        saveSentinelSettings();
+        postToSentinel({ autoBlink: sentinelSettings.autoBlink });
+    });
+    // Head Style
+    document.querySelectorAll('[data-sentinel-style]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const style = btn.dataset.sentinelStyle;
+            if (!style)
+                return;
+            sentinelSettings.headSource = style;
+            syncStyleUi();
+            saveSentinelSettings();
+            postToSentinel({ headSource: style });
+        });
+    });
+    // Theme & PCB
+    document.querySelectorAll('[data-sentinel-theme]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const theme = btn.dataset.sentinelTheme;
+            if (!theme)
+                return;
+            sentinelSettings.theme = theme;
+            syncThemeUi();
+            saveSentinelSettings();
+            postToSentinel({ theme });
+            syncHudWingsTheme();
+            if (theme === 'custom') {
+                postToSentinel({ customColor: { primary: sentinelSettings.customPrimary, accent: sentinelSettings.customAccent, switchTheme: false } });
+            }
+        });
+    });
+    document.getElementById('tog-sentinel-pcb')?.addEventListener('click', () => {
+        sentinelSettings.pcb = !sentinelSettings.pcb;
+        if (sentinelSettings.pcb && sentinelSettings.theme === 'crimson') {
+            sentinelSettings.theme = 'circuit';
+            postToSentinel({ theme: 'circuit' });
+        }
+        syncThemeUi();
+        saveSentinelSettings();
+        syncHudWingsTheme();
+        postToSentinel({ pcb: sentinelSettings.pcb });
+    });
+    document.getElementById('sentinel-custom-primary')?.addEventListener('input', (e) => {
+        sentinelSettings.customPrimary = e.target.value;
+        sentinelSettings.theme = 'custom';
+        syncThemeUi();
+        saveSentinelSettings();
+        syncHudWingsTheme();
+        postToSentinel({ customColor: { primary: sentinelSettings.customPrimary, accent: sentinelSettings.customAccent, switchTheme: true } });
+    });
+    document.getElementById('sentinel-custom-accent')?.addEventListener('input', (e) => {
+        sentinelSettings.customAccent = e.target.value;
+        sentinelSettings.theme = 'custom';
+        syncThemeUi();
+        saveSentinelSettings();
+        syncHudWingsTheme();
+        postToSentinel({ customColor: { primary: sentinelSettings.customPrimary, accent: sentinelSettings.customAccent, switchTheme: true } });
+    });
+    document.querySelectorAll('.sentinel-custom-preset').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            sentinelSettings.customPrimary = btn.dataset.cp || sentinelSettings.customPrimary;
+            sentinelSettings.customAccent = btn.dataset.ca || sentinelSettings.customAccent;
+            sentinelSettings.theme = 'custom';
+            syncThemeUi();
+            saveSentinelSettings();
+            syncHudWingsTheme();
+            postToSentinel({ customColor: { primary: sentinelSettings.customPrimary, accent: sentinelSettings.customAccent, switchTheme: true } });
+        });
+    });
+    // Sentinel State & Face Wave
+    document.querySelectorAll('[data-sentinel-state]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const s = btn.dataset.sentinelState;
+            if (!s)
+                return;
+            sentinelSettings.state = s;
+            syncStateUi();
+            saveSentinelSettings();
+            postToSentinel({ state: s });
+        });
+    });
+    document.getElementById('tog-sentinel-face-wave')?.addEventListener('click', () => {
+        sentinelSettings.faceWave = !sentinelSettings.faceWave;
+        syncStateUi();
+        saveSentinelSettings();
+        postToSentinel({ faceWave: sentinelSettings.faceWave });
+    });
+    // Anatomical Morph & Sync Sliders
+    document.getElementById('ctrl-sentinel-face-depth')?.addEventListener('input', (e) => {
+        sentinelSettings.faceDepth = parseFloat(e.target.value);
+        syncMorphUi();
+        saveSentinelSettings();
+        postToSentinel({ faceDepth: sentinelSettings.faceDepth });
+    });
+    document.getElementById('ctrl-sentinel-face-density')?.addEventListener('input', (e) => {
+        sentinelSettings.faceDensity = parseFloat(e.target.value);
+        syncMorphUi();
+        saveSentinelSettings();
+        postToSentinel({ faceDensity: sentinelSettings.faceDensity });
+    });
+    document.getElementById('ctrl-sentinel-head-width')?.addEventListener('input', (e) => {
+        sentinelSettings.headWidth = parseFloat(e.target.value);
+        syncMorphUi();
+        saveSentinelSettings();
+        postToSentinel({ headWidth: sentinelSettings.headWidth });
+    });
+    document.getElementById('ctrl-sentinel-expr-gain')?.addEventListener('input', (e) => {
+        sentinelSettings.exprGain = parseFloat(e.target.value);
+        syncMorphUi();
+        saveSentinelSettings();
+        postToSentinel({ exprGain: sentinelSettings.exprGain });
+    });
+    // Attachments & Physics
+    document.querySelectorAll('[data-sentinel-attach]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const k = btn.dataset.sentinelAttach;
+            if (!k)
+                return;
+            sentinelSettings.attachments[k] = !sentinelSettings.attachments[k];
+            syncAttachUi();
+            saveSentinelSettings();
+            postToSentinel({ attachments: { [k]: sentinelSettings.attachments[k] } });
+        });
+    });
+    document.getElementById('btn-sentinel-attach-all')?.addEventListener('click', () => {
+        for (const k of Object.keys(DEFAULT_SENTINEL_ATTACHMENTS))
+            sentinelSettings.attachments[k] = true;
+        syncAttachUi();
+        saveSentinelSettings();
+        postToSentinel({ attachments: sentinelSettings.attachments });
+    });
+    document.getElementById('btn-sentinel-attach-base')?.addEventListener('click', () => {
+        sentinelSettings.attachments = { ...DEFAULT_SENTINEL_ATTACHMENTS };
+        syncAttachUi();
+        saveSentinelSettings();
+        postToSentinel({ attachments: sentinelSettings.attachments });
+    });
+    document.getElementById('btn-sentinel-attach-off')?.addEventListener('click', () => {
+        for (const k of Object.keys(DEFAULT_SENTINEL_ATTACHMENTS))
+            sentinelSettings.attachments[k] = false;
+        syncAttachUi();
+        saveSentinelSettings();
+        postToSentinel({ attachments: sentinelSettings.attachments });
+    });
+    document.getElementById('tog-sentinel-arc-stairs')?.addEventListener('change', (e) => {
+        sentinelSettings.arcStairs = e.target.checked;
+        saveSentinelSettings();
+        postToSentinel({ arcStairs: sentinelSettings.arcStairs });
+    });
+    document.getElementById('ctrl-sentinel-arc-sep')?.addEventListener('input', (e) => {
+        sentinelSettings.arcSep = parseFloat(e.target.value);
+        if (!sentinelSettings.arcStairs)
+            sentinelSettings.arcStairs = true;
+        syncAttachUi();
+        saveSentinelSettings();
+        postToSentinel({ arcStairs: sentinelSettings.arcStairs, arcSep: sentinelSettings.arcSep });
+    });
+    document.getElementById('ctrl-sentinel-pod-ear-sep')?.addEventListener('input', (e) => {
+        sentinelSettings.podEarSep = parseFloat(e.target.value);
+        if (!sentinelSettings.attachments.earPods)
+            sentinelSettings.attachments.earPods = true;
+        syncAttachUi();
+        saveSentinelSettings();
+        postToSentinel({ attachments: { earPods: true }, podEarSep: sentinelSettings.podEarSep });
+    });
+    document.getElementById('ctrl-sentinel-neural-count')?.addEventListener('input', (e) => {
+        sentinelSettings.neuralCount = parseFloat(e.target.value);
+        if (!sentinelSettings.attachments.neuralTubes)
+            sentinelSettings.attachments.neuralTubes = true;
+        syncAttachUi();
+        saveSentinelSettings();
+        postToSentinel({ attachments: { neuralTubes: true }, neuralCount: sentinelSettings.neuralCount });
+    });
+    document.getElementById('ctrl-sentinel-neural-pull')?.addEventListener('input', (e) => {
+        sentinelSettings.neuralPull = parseFloat(e.target.value);
+        if (!sentinelSettings.attachments.neuralTubes)
+            sentinelSettings.attachments.neuralTubes = true;
+        syncAttachUi();
+        saveSentinelSettings();
+        postToSentinel({ attachments: { neuralTubes: true }, neuralPull: sentinelSettings.neuralPull });
+    });
+    document.getElementById('ctrl-sentinel-neural-inertia')?.addEventListener('input', (e) => {
+        sentinelSettings.neuralInertia = parseFloat(e.target.value);
+        if (!sentinelSettings.attachments.neuralTubes)
+            sentinelSettings.attachments.neuralTubes = true;
+        syncAttachUi();
+        saveSentinelSettings();
+        postToSentinel({ attachments: { neuralTubes: true }, neuralInertia: sentinelSettings.neuralInertia });
+    });
+    document.getElementById('ctrl-sentinel-neural-gravity')?.addEventListener('input', (e) => {
+        sentinelSettings.neuralGravity = parseFloat(e.target.value);
+        if (!sentinelSettings.attachments.neuralTubes)
+            sentinelSettings.attachments.neuralTubes = true;
+        syncAttachUi();
+        saveSentinelSettings();
+        postToSentinel({ attachments: { neuralTubes: true }, neuralGravity: sentinelSettings.neuralGravity });
+    });
+    document.getElementById('btn-sentinel-bright-reset')?.addEventListener('click', () => {
+        sentinelSettings.attachBrightness = { ...DEFAULT_SENTINEL_BRIGHTNESS };
+        setVal('ctrl-sentinel-bright-master', '0.18');
+        setText('val-sentinel-bright-master', '0.18');
+        syncAttachUi();
+        saveSentinelSettings();
+        postToSentinel({ resetAttachBrightness: true });
+    });
+    document.getElementById('ctrl-sentinel-bright-master')?.addEventListener('input', (e) => {
+        const v = parseFloat(e.target.value);
+        for (const k of Object.keys(sentinelSettings.attachBrightness)) {
+            sentinelSettings.attachBrightness[k] = v;
+        }
+        setText('val-sentinel-bright-master', v.toFixed(2));
+        syncAttachUi();
+        saveSentinelSettings();
+        postToSentinel({ attachBrightness: sentinelSettings.attachBrightness });
+    });
+    document.querySelectorAll('.sentinel-br-slider').forEach((sl) => {
+        sl.addEventListener('input', () => {
+            const key = sl.dataset.br;
+            if (!key)
+                return;
+            const v = parseFloat(sl.value);
+            sentinelSettings.attachBrightness[key] = v;
+            setText(`val-sentinel-br-${key}`, v.toFixed(2));
+            saveSentinelSettings();
+            postToSentinel({ attachBrightness: { [key]: v } });
+        });
+    });
+    // Eye Adjuster
+    const updateSentinelEye = (key, val) => {
+        if (sentinelSettings.eyeTarget === 'both') {
+            sentinelSettings.eyeLeft[key] = val;
+            sentinelSettings.eyeRight[key] = val;
+        }
+        else if (sentinelSettings.eyeTarget === 'left') {
+            sentinelSettings.eyeLeft[key] = val;
+        }
+        else {
+            sentinelSettings.eyeRight[key] = val;
+        }
+        syncEyeUi();
+        saveSentinelSettings();
+        postToSentinel({ eyeAdjust: { target: sentinelSettings.eyeTarget, [key]: val } });
+    };
+    document.querySelectorAll('[data-sentinel-eye-target]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+            const t = btn.dataset.sentinelEyeTarget;
+            if (!t)
+                return;
+            sentinelSettings.eyeTarget = t;
+            syncEyeUi();
+        });
+    });
+    document.getElementById('btn-sentinel-eye-reset')?.addEventListener('click', () => {
+        if (sentinelSettings.eyeTarget === 'both') {
+            sentinelSettings.eyeLeft = DEFAULT_EYE_ADJUST();
+            sentinelSettings.eyeRight = DEFAULT_EYE_ADJUST();
+        }
+        else if (sentinelSettings.eyeTarget === 'left') {
+            sentinelSettings.eyeLeft = DEFAULT_EYE_ADJUST();
+        }
+        else {
+            sentinelSettings.eyeRight = DEFAULT_EYE_ADJUST();
+        }
+        syncEyeUi();
+        saveSentinelSettings();
+        postToSentinel({
+            eyeAdjust: {
+                target: sentinelSettings.eyeTarget,
+                ...(sentinelSettings.eyeTarget === 'right' ? sentinelSettings.eyeRight : sentinelSettings.eyeLeft),
+            },
+        });
+    });
+    document.getElementById('ctrl-sentinel-eye-size')?.addEventListener('input', (e) => updateSentinelEye('size', parseFloat(e.target.value)));
+    document.getElementById('ctrl-sentinel-eye-width')?.addEventListener('input', (e) => updateSentinelEye('width', parseFloat(e.target.value)));
+    document.getElementById('ctrl-sentinel-eye-height')?.addEventListener('input', (e) => updateSentinelEye('height', parseFloat(e.target.value)));
+    document.getElementById('ctrl-sentinel-eye-y')?.addEventListener('input', (e) => updateSentinelEye('dy', parseFloat(e.target.value)));
+    document.getElementById('ctrl-sentinel-eye-x')?.addEventListener('input', (e) => updateSentinelEye('dx', parseFloat(e.target.value)));
+    document.getElementById('ctrl-sentinel-eye-tilt')?.addEventListener('input', (e) => updateSentinelEye('tilt', parseFloat(e.target.value)));
+    // Forward parent cursor coordinates to Sentinel so it sees the cursor even over HUD panels
+    window.addEventListener('pointermove', (e) => {
+        if (currentEngine !== 'sentinel' || !sentinelSettings.cursorTracking)
+            return;
+        const w = window.innerWidth || 1;
+        const h = window.innerHeight || 1;
+        const tx = Math.max(-1, Math.min(1, (e.clientX / w) * 2 - 1));
+        const ty = Math.max(-1, Math.min(1, (e.clientY / h) * 2 - 1));
+        postToSentinel({ cursorTrack: { tx, ty, active: true } });
+    }, { passive: true });
+    document.addEventListener('pointerleave', () => {
+        if (currentEngine === 'sentinel') {
+            postToSentinel({ cursorTrack: { tx: 0, ty: 0, active: false } });
+        }
+    }, { passive: true });
+    // Receive status updates back from Sentinel iframe (scan status, webcam sync status)
+    window.addEventListener('message', (e) => {
+        if (e.origin !== window.location.origin || !e.data?.sentinelStatus)
+            return;
+        const st = e.data.sentinelStatus;
+        if (typeof st.scanStatus === 'string') {
+            setText('sentinel-scan-status', st.scanStatus);
+        }
+        const camBtn = document.getElementById('btn-sentinel-cam-sync');
+        const camLbl = document.getElementById('sentinel-cam-sync-label');
+        const calBtn = document.getElementById('btn-sentinel-calibrate');
+        if (typeof st.camLoading === 'boolean' && st.camLoading) {
+            if (camLbl)
+                camLbl.textContent = 'Starting AI...';
+        }
+        else if (typeof st.camActive === 'boolean') {
+            camBtn?.classList.toggle('active', st.camActive);
+            if (camLbl)
+                camLbl.textContent = st.camActive ? 'Stop Head Sync' : 'Sync Human Head';
+            if (calBtn)
+                calBtn.style.display = st.camActive ? '' : 'none';
+        }
+    });
 }
 /* =========================================================================
  * SECTION 9: AUTO BOOTSTRAP

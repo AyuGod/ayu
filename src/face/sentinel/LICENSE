@@ -1,0 +1,18 @@
+PROPRIETARY LICENSE — ALL RIGHTS RESERVED
+
+This directory (`src/face/sentinel/`) and all encrypted bundle assets
+(`*.sen`) contained within it are proprietary and closed-source.
+
+They are explicitly EXCLUDED from any open-source license that may apply
+to the rest of this repository.
+
+Permissions and Restrictions:
+1. You may execute and use these assets solely as an integrated runtime
+   component of the A.Y.U. application.
+2. You may NOT decrypt, decompile, disassemble, extract, modify, create
+   derivative works from, or reverse engineer any file in this directory,
+   except where strictly permitted by applicable law.
+3. You may NOT redistribute, resell, or publish decrypted copies of these
+   assets without prior written permission from the copyright holder.
+
+THE ASSETS ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.

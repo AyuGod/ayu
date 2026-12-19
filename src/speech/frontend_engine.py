@@ -175,6 +175,11 @@ except ImportError:
     WakeDetector = None
 
 try:
+    from speech.tone.voice import UltronVoiceDSP
+except ImportError:
+    UltronVoiceDSP = None  # type: ignore[assignment,misc]
+
+try:
     from face.lypsyn.viseme import VisemeStream  # type: ignore
 except ImportError:
     class VisemeStream:  # type: ignore
@@ -257,6 +262,8 @@ ECHO_TAIL_MARGIN_SECONDS = 0.250
 _FIRST_SOUND_DELAY = CHUNK_SIZE / RECEIVE_SAMPLE_RATE
 _CURSOR_SLACK_SECONDS = 0.15
 _MAX_AUDIO_BATCH_BYTES = 9600
+_PREBUFFER_BYTES = 14400  # ~300 ms at 24 kHz mono PCM16 to prevent chunk-by-chunk underruns
+_PREBUFFER_MAX_WAIT_S = 0.18
 
 MIC_CALLBACK_QUEUE_SIZE = 8
 UPSTREAM_QUEUE_SIZE = 16
@@ -1112,6 +1119,15 @@ class LiveSessionEngine:
 
         self._echo = EchoGuard()
         self._visemes = VisemeStream()
+        self._sentinel_mode: bool = (
+            os.environ.get("LIVE_SENTINEL_MODE", "").strip().lower()
+            in {"1", "true", "yes"}
+        )
+        self._ultron_dsp = (
+            UltronVoiceDSP(RECEIVE_SAMPLE_RATE)
+            if UltronVoiceDSP is not None
+            else None
+        )
 
         self._thread_pool: ThreadPoolExecutor | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -1651,28 +1667,52 @@ class LiveSessionEngine:
 
         self._on_loop(_enqueue)
 
+    def _has_active_audio_or_speech(self) -> bool:
+        """True while AI audio is playing, buffered, staged, or in echo-tail/user-speech."""
+        now = time.monotonic()
+        audio_q = getattr(self, "audio_in_queue", None)
+        has_queued_audio = audio_q is not None and not audio_q.empty()
+        is_eval_running = (
+            self._is_eval_actively_running()
+            if hasattr(self, "_is_eval_actively_running")
+            else False
+        )
+        return bool(
+            self.is_speaking
+            or has_queued_audio
+            or now < getattr(self, "_play_cursor", 0.0)
+            or now < getattr(self, "_tail_until", 0.0)
+            or getattr(self, "_pending_assistant_chunks", None)
+            or getattr(self, "_pending_turn_audio_slices", None)
+            or getattr(self, "_user_speaking", False)
+            or is_eval_running
+        )
+
     async def _drain_speech_notifications(self) -> None:
         """Drain queued task updates without cutting off active AI speech."""
         while self._speech_notification_queue and getattr(self, "_running", False):
-            wait_deadline = time.monotonic() + 6.0
-            while time.monotonic() < wait_deadline and getattr(self, "_running", False):
-                speaking = (
-                    bool(self._pending_assistant_chunks)
-                    or time.monotonic() < getattr(self, "_tail_until", 0.0)
-                    or (
-                        self._turn_done_event is not None
-                        and not self._turn_done_event.is_set()
-                        and getattr(self, "_is_authorized_turn", False)
-                    )
+            turn_wait_deadline = time.monotonic() + 12.0
+            while getattr(self, "_running", False):
+                awaiting_turn_end = (
+                    self._turn_done_event is not None
+                    and not self._turn_done_event.is_set()
+                    and getattr(self, "_is_authorized_turn", False)
+                    and time.monotonic() < turn_wait_deadline
                 )
-                if not speaking:
+                if not self._has_active_audio_or_speech() and not awaiting_turn_end:
                     break
-                await asyncio.sleep(0.25)
+                await asyncio.sleep(0.2)
 
             if not self._speech_notification_queue or not getattr(self, "_running", False):
                 break
 
             _, msg = self._speech_notification_queue.popleft()
+            if msg.startswith("[TASK_PROGRESS]") and not (
+                getattr(self, "_tool_tasks", None)
+                or getattr(self, "_model_thinking_active", False)
+                or getattr(self, "_turn_thinking_started_at", 0.0) > 0.0
+            ):
+                continue
             preserve = bool(
                 getattr(self, "_tool_tasks", None)
                 or getattr(self, "_model_thinking_active", False)
@@ -1757,7 +1797,7 @@ class LiveSessionEngine:
             if (
                 thinking_started > 0.0
                 and (getattr(self, "_tool_tasks", None) or getattr(self, "_model_thinking_active", False))
-                and not self.is_speaking
+                and not self._has_active_audio_or_speech()
                 and getattr(self, "_is_authorized_turn", False)
                 and not getattr(self, "_suppress_current_turn_audio", False)
             ):
@@ -1816,12 +1856,25 @@ class LiveSessionEngine:
             self._text_prompt_authorized = False
             self._is_authorized_turn = False
         return bool(
-            self.is_speaking
+            self._has_active_audio_or_speech()
             or self._text_turn_active
-            or self._user_speaking
             or self._tool_tasks
-            or not self.audio_in_queue.empty()
+            or getattr(self, "_model_thinking_active", False)
         )
+
+    @property
+    def sentinel_mode(self) -> bool:
+        return bool(self._sentinel_mode)
+
+    def set_sentinel_mode(self, enabled: bool) -> bool:
+        """Toggle Sentinel heavy metallic Ultron voice DSP in real time."""
+        target = bool(enabled)
+        if target != self._sentinel_mode:
+            self._sentinel_mode = target
+            if self._ultron_dsp is not None:
+                self._ultron_dsp.reset()
+            _LOG.info("Sentinel voice DSP: %s", "ON" if target else "OFF")
+        return self._sentinel_mode
 
     def update_speaking_state(self, value: bool) -> None:
         with self._speaking_lock:
@@ -2265,6 +2318,7 @@ class LiveSessionEngine:
         except Exception:
             pass
         if self._addressee_pipeline is None or not _addressee_on:
+            self._is_authorized_turn = True
             self._suppress_current_turn_audio = False
             self._addressee_eval_pending = False
             return
@@ -2362,6 +2416,7 @@ class LiveSessionEngine:
             self._apply_arbiter_result(result, user_text, audio_samples)
         except Exception as e:
             _LOG.warning("Async addressee evaluation error (%s), passing through", e)
+            self._is_authorized_turn = True
             self._suppress_current_turn_audio = False
         finally:
             self._addressee_eval_pending = False
@@ -2389,6 +2444,7 @@ class LiveSessionEngine:
             self._apply_arbiter_result(result, user_text, audio_samples)
         except Exception as e:
             _LOG.warning("Sync addressee evaluation error (%s), passing through", e)
+            self._is_authorized_turn = True
             self._suppress_current_turn_audio = False
         finally:
             self._addressee_eval_pending = False
@@ -4290,7 +4346,7 @@ class LiveSessionEngine:
                 channels=CHANNELS,
                 dtype="int16",
                 blocksize=CHUNK_SIZE,
-                latency="low",
+                latency=0.12,
                 device=self._resolve_audio_device("output"),
             )
             try:
@@ -4406,6 +4462,31 @@ class LiveSessionEngine:
                     current_generation = self._playback_generation
 
                     batch = bytearray(chunk)
+                    # Pre-buffer briefly when starting a new utterance so arrival jitter
+                    # or high memory/CPU load doesn't cause stop-start chunk underruns.
+                    if not self.is_speaking and len(batch) < _PREBUFFER_BYTES:
+                        prebuf_deadline = time.monotonic() + _PREBUFFER_MAX_WAIT_S
+                        while len(batch) < _PREBUFFER_BYTES:
+                            turn_done_now = (
+                                self._turn_done_event is not None
+                                and self._turn_done_event.is_set()
+                            )
+                            if turn_done_now or self._interrupted or not self._awake:
+                                break
+                            remaining = prebuf_deadline - time.monotonic()
+                            if remaining <= 0.0:
+                                break
+                            try:
+                                extra = await asyncio.wait_for(
+                                    self.audio_in_queue.get(),
+                                    timeout=min(remaining, 0.02),
+                                )
+                            except TimeoutError:
+                                continue
+                            else:
+                                dequeued_count += 1
+                                batch.extend(extra)
+
                     while len(batch) < _MAX_AUDIO_BATCH_BYTES:
                         try:
                             extra = self.audio_in_queue.get_nowait()
@@ -4499,8 +4580,13 @@ class LiveSessionEngine:
                                     exc_info=True,
                                 )
 
+                        out_pcm = (
+                            self._ultron_dsp.process(pcm)
+                            if self._sentinel_mode and self._ultron_dsp is not None
+                            else pcm
+                        )
                         native_bytes = (
-                            pcm.astype(np.int16, copy=False).tobytes()
+                            out_pcm.astype(np.int16, copy=False).tobytes()
                         )
                         write_ok = False
                         try:
