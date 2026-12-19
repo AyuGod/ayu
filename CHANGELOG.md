@@ -6,6 +6,8 @@ Reverted and net-zero commits are automatically excluded.
 ## [2026-12-16]
 
 ### Added
+- **agent,ui:** add Hermes-inspired core resilience, skill_creation with AST audit, FTS5 session_search, and auto-focusing DevAgent live card (`91edc8d`)
+  - Files (15 added, 17 modified): `.gitignore`, `src/brain/cognitive/adapter.py`, `src/brain/cognitive/execution/self_check.py`, `src/brain/cognitive/memory/session_search.py`, `src/core/guardrails.py`, +27 more
 - Create README.md (`f92d00e`)
   - Files (1 added): `src/mgc/README.md`
 
