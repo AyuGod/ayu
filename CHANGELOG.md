@@ -9,6 +9,10 @@ Reverted and net-zero commits are automatically excluded.
 - **agent:** add Tier 1-3 upgrades, audit/live fixes, unified DB, and Vercel/Ollama providers (`c6d4476`)
   - Files (14 added, 21 modified): `.env.example`, `src/core/config.py`, `src/helpers/agent/__init__.py`, `src/helpers/agent/autonomous_runner.py`, `src/helpers/agent/cache_keepalive.py`, +30 more
 
+### Changed
+- commit remaining speech, tools, interceptor, and script cleanup changes (`bd8d610`)
+  - Files (7 modified, 2 deleted): `scripts/audit_win32_safety.py`, `scripts/capture_chat_ss.py`, `src/brain/cognitive/daemon/app.map`, `src/helpers/ai/interceptor.py`, `src/speech/frontend_engine.py`, +4 more
+
 ---
 
 ## [2026-12-19]
