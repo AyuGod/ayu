@@ -532,7 +532,8 @@ def format_operational_environment_limits(
     constraints = [
         "- Execute actions only through declared tools.",
         "- Never claim that an operation succeeded without a tool result.",
-        "- When asked to check, inspect, find, read, or examine any file, code, or system state (e.g. 'check echo.py', 'find memory.map'), immediately invoke the appropriate tool (locate_file, read_file, search_files). Never claim or pretend in natural language that you are scanning or checking without invoking a tool call.",
+        "- When asked to check, inspect, find, read, examine, test, verify, run, create, build, or develop any file, script, skill, code, or system state, IMMEDIATELY emit the appropriate tool call BEFORE speaking a status promise. NEVER reply with 'let me check/verify/test...', 'I am verifying...', or 'I will start developing...' without invoking a tool in the SAME turn.",
+        "- Creating new scripts or skills: NEVER write script files into the workspace root using `bash__run_script`. Use `skill_creation` (saves to `src/packages/skills/created/`) for skills, or `spawn_dev_agent` (saving standalone scripts to `src/packages/scripts/` and requiring a smoke test) for custom scripts/programs.",
         "- Tool scope is the local host and configured adapters.",
         "- Conversation context is limited to this session and explicit memory.",
         "- Code-level errors (ImportError, SyntaxError, AttributeError, NameError, TypeError, tracebacks): do NOT attempt to patch source files yourself. Immediately call spawn_dev_agent(goal=...) with the full error/traceback and tell the user you are investigating and fixing it in the background.",
@@ -1232,6 +1233,7 @@ class LiveSessionEngine:
         self._turn_thinking_started_at: float = 0.0
         self._turn_progress_ack_count: int = 0
         self._last_turn_progress_ack_at: float = 0.0
+        self._phantom_retry_fired: bool = False
         self._cancelled_turn_tool_calls: set[tuple[str, str]] = set()
         self._cancelled_turn_tool_ids: set[str] = set()
         try:
@@ -3357,6 +3359,7 @@ class LiveSessionEngine:
         self._turn_thinking_started_at = 0.0
         self._turn_progress_ack_count = 0
         self._last_turn_progress_ack_at = 0.0
+        self._phantom_retry_fired = False
         if hasattr(self, "_cancelled_turn_tool_calls"):
             self._cancelled_turn_tool_calls.clear()
         if hasattr(self, "_cancelled_turn_tool_ids"):
@@ -4242,8 +4245,44 @@ class LiveSessionEngine:
                             else:
                                 if not getattr(self, "_suppress_current_turn_audio", False):
                                     absorb_pending_assistant_chunks()
+                                    assistant_preview = "".join(assistant_chunks).strip()
                                     flush("user", user_chunks)
                                     flush("assistant", assistant_chunks)
+                                    no_tools_ran = (
+                                        not getattr(self, "_executed_turn_tools", {})
+                                        and not getattr(self, "_tool_tasks", {})
+                                        and not getattr(self, "_pending_turn_tool_calls", [])
+                                    )
+                                    if not no_tools_ran:
+                                        self._phantom_retry_fired = False
+                                    elif (
+                                        assistant_preview
+                                        and not getattr(self, "_system_turn_active", False)
+                                        and not getattr(self, "_phantom_retry_fired", False)
+                                        and re.search(
+                                            r"\b(?:let\s+me\s+(?:check|verify|test|run|inspect|create|build|develop)|"
+                                            r"i\s*(?:am|'m)\s+(?:verifying|checking|testing|running|creating|building|starting\s+the\s+development)|"
+                                            r"i\s+will\s+(?:get\s+that|check|verify|test|create|build|run))\b",
+                                            assistant_preview,
+                                            re.IGNORECASE,
+                                        )
+                                    ):
+                                        self._phantom_retry_fired = True
+                                        _LOG.warning(
+                                            "[PhantomActionGuard] Assistant promised action without calling a tool: %r",
+                                            assistant_preview[:140],
+                                        )
+                                        self._schedule(
+                                            lambda: self._send_text(
+                                                "[SYSTEM CORRECTION] You narrated an action without calling any tool. "
+                                                "Do NOT speak another filler promise. Immediately invoke the required tool "
+                                                "(e.g. spawn_dev_agent, skill_creation, bash__run_script, read_file, etc.) "
+                                                "right now, or honestly tell the user you have not run it yet.",
+                                                record=False,
+                                                allow_tools=True,
+                                            ),
+                                            name="phantom-action-guard",
+                                        )
                                     if self._addressee_pipeline:
                                         try:
                                             self._addressee_pipeline.record_action_lease()

@@ -1,4 +1,4 @@
-"""Self-registering skill creation tool saving skills to `src/packages/skills/sys/`."""
+"""Self-registering skill creation tool saving skills to `src/packages/skills/created/`."""
 
 from __future__ import annotations
 
@@ -101,7 +101,9 @@ async def _generate_skill_code(
         "1. Include a clear module docstring explaining usage, CLI arguments, and any required env/API keys.\n"
         "2. Implement clean functions and a `main()` entrypoint guarded by `if __name__ == '__main__':`.\n"
         "3. Use standard library or common packages (requests/httpx) with proper error handling and timeouts.\n"
-        "4. Return ONLY valid Python code (no prose outside Python comments/docstrings)."
+        "4. SECURITY: NEVER use `os.system()`, `os.popen()`, `subprocess` with `shell=True`, `eval()`, or `exec()`. "
+        "To clear the terminal, use ANSI escape codes (`sys.stdout.write('\\x1b[2J\\x1b[H')`) instead of `os.system('cls')`.\n"
+        "5. Return ONLY valid Python code (no prose outside Python comments/docstrings)."
     )
     resp = await dispatch_llm_completion(
         messages=[
@@ -122,7 +124,7 @@ async def execute_skill_creation(
     args: dict[str, Any],
     context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Create and save a Python skill module under `src/packages/skills/sys/`."""
+    """Create and save a Python skill module under `src/packages/skills/created/`."""
     ctx = context or {}
     goal = str(args.get("goal") or "").strip()
     extra_context = str(args.get("context") or "").strip()
@@ -148,7 +150,7 @@ async def execute_skill_creation(
 
     slug = _sanitize_skill_name(raw_name, goal or "custom_skill")
     workspace_root = Path(ctx.get("workspace_root") or _DEFAULT_WORKSPACE_ROOT).resolve()
-    skills_dir = workspace_root / "src" / "packages" / "skills" / "sys"
+    skills_dir = workspace_root / "src" / "packages" / "skills" / "created"
     skills_dir.mkdir(parents=True, exist_ok=True)
     target_path = (skills_dir / f"{slug}.py").resolve()
     if skills_dir.resolve() not in target_path.parents:
@@ -193,6 +195,26 @@ async def execute_skill_creation(
     from tools.registry.skill_auditor import SkillAstAuditor
 
     audit = SkillAstAuditor.audit_source(code)
+    if not audit.safe and not raw_code:
+        # One automatic self-repair retry when LLM-generated code trips AST security audit
+        repair_note = (
+            f"Previous draft was blocked by AST security audit: {'; '.join(audit.findings)}. "
+            "Rewrite cleanly WITHOUT those forbidden calls (e.g. use ANSI escape codes '\\x1b[2J\\x1b[H' "
+            "instead of os.system('cls'/'clear'))."
+        )
+        live_lines.append("[TOOL] AST audit flagged draft; attempting one safe rewrite...")
+        push_dev_agent_live_card(status="RUNNING", goal=goal or slug, turn="1 / 1", active_tool="skill_repair", lines=live_lines)
+        try:
+            code = await _generate_skill_code(
+                skill_name=slug,
+                goal=goal,
+                context=(f"{extra_context}\n\n{repair_note}").strip(),
+                fetched_links=fetched_links,
+            )
+            audit = SkillAstAuditor.audit_source(code)
+        except Exception as repair_exc:
+            logger.debug("[SkillCreation] AST repair retry failed: %s", repair_exc)
+
     if not audit.safe:
         live_lines.append(f"[ERR] Blocked by AST security audit: {'; '.join(audit.findings)}")
         push_dev_agent_live_card(status="FAILED", goal=goal or slug, turn="1 / 1", active_tool="ast_audit", lines=live_lines)
@@ -203,7 +225,7 @@ async def execute_skill_creation(
         }
 
     target_path.write_text(code, encoding="utf-8")
-    rel_path = f"src/packages/skills/sys/{slug}.py"
+    rel_path = f"src/packages/skills/created/{slug}.py"
     live_lines.append(f"[INFO] Saved {rel_path} ({len(code)} chars, AST audit: {audit.risk_level})")
     push_dev_agent_live_card(status="COMPLETED", goal=goal or slug, turn="1 / 1", active_tool="done", lines=live_lines)
     logger.info("[SkillCreation] Saved skill '%s' -> %s (%d bytes)", slug, target_path, len(code))
@@ -222,7 +244,7 @@ async def execute_skill_creation(
 _SKILL_CREATION_SCHEMA: dict[str, Any] = {
     "name": "skill_creation",
     "description": (
-        "Creates and saves a standalone Python skill script directly into `src/packages/skills/sys/<skill_name>.py`. "
+        "Creates and saves a standalone Python skill script directly into `src/packages/skills/created/<skill_name>.py`. "
         "ALWAYS use this tool whenever the user asks to create, build, code, or save a skill — including when "
         "the user provides reference links/URLs or extra context."
     ),

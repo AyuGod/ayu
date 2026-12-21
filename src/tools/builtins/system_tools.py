@@ -719,11 +719,13 @@ _SYSTEM_TOOLS = (
         {
             "name": "spawn_dev_agent",
             "description": (
-                "Launches an autonomous background developer agent ONLY for complex, multi-step engineering tasks "
-                "(e.g. building whole features, multi-file architectural refactoring, running and fixing test suites). "
-                "STRICT RULE: NEVER use for simple single-turn tasks, finding or locating files, scanning drives, "
-                "running shell commands, or opening apps — use locate_file, search_files, or open_app directly. "
-                "Returns immediately while the agent works in the background and announces [DEV_AGENT_DONE] upon completion."
+                "Launches an autonomous background developer agent for multi-step engineering tasks, "
+                "building new standalone scripts/programs (saved to `src/packages/scripts/`), creating "
+                "new custom skills (saved to `src/packages/skills/created/`), multi-file refactoring, "
+                "and running/fixing test suites. NEVER dump scripts into the workspace root via bash__run_script. "
+                "STRICT RULE: Do NOT use for simple file lookups, scanning drives, or opening apps — use "
+                "locate_file, search_files, or open_app directly. Returns immediately while the agent works "
+                "in the background and announces [DEV_AGENT_DONE] upon completion."
             ),
             "parameters": {
                 "type": "object",

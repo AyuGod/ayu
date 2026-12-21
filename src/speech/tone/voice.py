@@ -1,7 +1,6 @@
 """
 src/speech/tone/voice.py
-═══════════════════════════════════════════════════════════════════════════════
-Streaming, chunk-continuous Ultron voice DSP ported from OpenUltron
+
 (comb + 21 ms doubling + 260 Hz lowpass + 46 Hz ring mod).
 Tune with ULTRON_FX (0 = clean, 1 = default, 2 = heavy).
 """

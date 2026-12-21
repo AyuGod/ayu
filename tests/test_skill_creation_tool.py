@@ -50,10 +50,10 @@ def test_skill_creation_saves_with_link_context_and_llm(tmp_path: Path) -> None:
 
     assert res["success"] is True
     assert res["skill_name"] == "locate_all_vessels_sea"
-    assert res["relative_path"] == "src/packages/skills/sys/locate_all_vessels_sea.py"
+    assert res["relative_path"] == "src/packages/skills/created/locate_all_vessels_sea.py"
     assert res["links_fetched"] == ["https://example.com/ais-docs"]
     mock_fetch.assert_called_once_with("https://example.com/ais-docs")
-    saved = tmp_path / "src" / "packages" / "skills" / "sys" / "locate_all_vessels_sea.py"
+    saved = tmp_path / "src" / "packages" / "skills" / "created" / "locate_all_vessels_sea.py"
     assert saved.is_file()
     assert "def locate_vessels()" in saved.read_text(encoding="utf-8")
 
@@ -69,5 +69,5 @@ def test_skill_creation_rejects_invalid_syntax_code(tmp_path: Path) -> None:
     )
     assert res["success"] is False
     assert "syntax error" in res["error"].lower()
-    assert not (tmp_path / "src" / "packages" / "skills" / "sys" / "broken_skill.py").exists()
+    assert not (tmp_path / "src" / "packages" / "skills" / "created" / "broken_skill.py").exists()
 

@@ -143,7 +143,10 @@ def dynamic_classify_agent_goal(
     engineering_markers = (
         "unit test", "test suite", "refactor", "build", "deploy", "implement",
         "api", "endpoint", "database", "migration", "docker", "compose",
-        "fix bug", "fix", "patch", "modify", "create new", "debug", "multi-turn", "git",
+        "fix bug", "fix", "patch", "modify", "create", "write", "generate",
+        "develop", "script", "program", "skill", "code", "save", "module",
+        "function", "class", "feature", "edit", "update", "add", "test", "verify",
+        "debug", "multi-turn", "git",
         "pull request", "pipeline", "backend", "frontend", "architecture",
         "importerror", "syntaxerror", "attributeerror", "nameerror", "typeerror",
         "traceback", "cannot import", "exception",
@@ -163,8 +166,9 @@ def dynamic_classify_agent_goal(
     if target and raw_lookup_hits > 0 and not eng_score:
         lookup_score += 1
 
-    # Overkill condition: explicit lookup signals present with zero engineering signals
-    has_lookup_intent = (raw_lookup_hits > 0) or bool(detected_root) or is_grounded
+    # Overkill condition: explicit lookup verb present with zero engineering signals
+    # (Simply mentioning a path like `src/packages/scripts/` in a creation goal is NOT a lookup.)
+    has_lookup_intent = raw_lookup_hits > 0
     is_overkill = has_lookup_intent and (lookup_score > eng_score) and (eng_score == 0)
 
     # Fallback to regex only if intent is ambiguous and no engineering markers present

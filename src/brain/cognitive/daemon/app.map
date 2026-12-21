@@ -110,7 +110,13 @@
         "localhost",
         "scripting",
         "programming",
-        "interpreter"
+        "interpreter",
+        "llm",
+        "ai",
+        "local-inference",
+        "machine-learning",
+        "machine learning",
+        "local models"
       ],
       "classes": [
         "ConsoleWindowClass",
@@ -541,7 +547,14 @@
         "file transfer",
         "network utility",
         "wallpaper",
-        "customization"
+        "customization",
+        "os search",
+        "system utility",
+        "windows search",
+        "installer",
+        "setup",
+        "deployment",
+        "configuration"
       ],
       "classes": [
         "CabinetWClass",
@@ -758,7 +771,12 @@
     "photos.exe": "MEDIA",
     "photos": "MEDIA",
     "python3.12.exe": "DEVELOPMENT",
-    "python3.12": "DEVELOPMENT"
+    "python3.12": "DEVELOPMENT",
+    "searchhost.exe": "SYSTEM",
+    "searchhost": "SYSTEM",
+    "setup.tmp": "SYSTEM",
+    "ollama app.exe": "DEVELOPMENT",
+    "ollama app": "DEVELOPMENT"
   },
   "content_detection": {
     "file_extensions": {
@@ -1312,6 +1330,9 @@
     },
     "notepad.exe": {
       "Windows": "C:\\WINDOWS\\system32\\notepad.exe"
+    },
+    "duolingo": {
+      "Android": "com.duolingo"
     }
   }
 }
