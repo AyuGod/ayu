@@ -114,7 +114,7 @@ def test_llm_router_repairs_payload_without_poisoning_breaker() -> None:
 
 
 def test_context_compactor_evicts_media_and_spills_tool_output(tmp_path: Path) -> None:
-    from helpers.agent.context_engine import AyuContextCompactor
+    from helpers.agent.context.context_engine import AyuContextCompactor
 
     compactor = AyuContextCompactor(context_budget_tokens=4000, spill_dir=tmp_path)
     big_text = "A" * 3000
@@ -173,7 +173,7 @@ def test_session_search_fts5(tmp_path: Path) -> None:
 
 
 def test_context_engine_full_compaction_and_tail_demotion(tmp_path: Path) -> None:
-    from helpers.agent.context_engine import (
+    from helpers.agent.context.context_engine import (
         AyuContextCompactor,
         UNVERIFIED_SECTION_HEADING,
         build_compaction_prompt,
@@ -212,14 +212,14 @@ def test_context_engine_full_compaction_and_tail_demotion(tmp_path: Path) -> Non
 
 
 def test_context_engine_safeguards_reasoning_fallback_skills_and_salvage(tmp_path: Path) -> None:
-    from helpers.agent.context_engine import (
+    from helpers.agent.context.context_engine import (
         AyuContextCompactor,
         build_extractive_fallback_summary,
         collect_pruned_skills,
         prune_stale_reasoning,
         salvage_if_grown,
     )
-    from helpers.agent.token_window import count_transcript_tokens
+    from helpers.agent.context.token_window import count_transcript_tokens
 
     # 1. Stale reasoning replay pruning
     msgs = [

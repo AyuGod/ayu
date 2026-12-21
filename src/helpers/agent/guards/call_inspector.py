@@ -16,7 +16,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
-from helpers.agent.transcript_hygiene import assign_unique_call_ids, resolve_call_id
+from helpers.agent.context.transcript_hygiene import assign_unique_call_ids, resolve_call_id
 
 MAX_INVALID_CALL_STREAK = 3
 

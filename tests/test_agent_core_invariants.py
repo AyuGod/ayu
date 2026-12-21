@@ -5,27 +5,27 @@ from __future__ import annotations
 import asyncio
 from unittest.mock import patch
 
-from helpers.agent.call_inspector import collapse_duplicate_calls, inspect_proposed_calls
-from helpers.agent.execution_ledger import StepQuota
-from helpers.agent.fault_handler import categorize_runtime_fault, repair_encoding_fault
-from helpers.agent.inline_capabilities import AyuTaskChecklist, AyuWorkingNotes, execute_inline_tool
-from helpers.agent.output_sentinel import (
+from helpers.agent.guards.call_inspector import collapse_duplicate_calls, inspect_proposed_calls
+from helpers.agent.guards.execution_ledger import StepQuota
+from helpers.agent.guards.fault_handler import categorize_runtime_fault, repair_encoding_fault
+from helpers.agent.core.inline_capabilities import AyuTaskChecklist, AyuWorkingNotes, execute_inline_tool
+from helpers.agent.guards.output_sentinel import (
     BlankReplyMonitor,
     LengthCutoffMonitor,
     StreamThoughtFilter,
     detect_echo_loop,
     extract_visible_reply,
 )
-from helpers.agent.scoped_guides import DirectoryGuideLoader
-from helpers.agent.session_journal import AgentRunJournal
-from helpers.agent.token_window import AyuTokenWindow
-from helpers.agent.transcript_hygiene import (
+from helpers.agent.core.scoped_guides import DirectoryGuideLoader
+from helpers.agent.memory.session_journal import AgentRunJournal
+from helpers.agent.context.token_window import AyuTokenWindow
+from helpers.agent.context.transcript_hygiene import (
     align_compaction_slice,
     assign_unique_call_ids,
     scrub_transcript_surrogates,
     seal_dangling_tool_calls,
 )
-from helpers.agent.watchdog import StepDeadlineError, WallClockQuota, await_with_deadline
+from helpers.agent.guards.watchdog import StepDeadlineError, WallClockQuota, await_with_deadline
 from providers.base import NormalizedLLMResponse, NormalizedToolCall
 
 
@@ -137,7 +137,7 @@ def test_dev_agent_overflow_recovery_wiring(tmp_path):
 
     with (
         patch.object(agent.registry, "get_active_providers", return_value=[fake_provider]),
-        patch("helpers.agent.autonomous_runner.dispatch_llm_completion", side_effect=_fake_complete),
+        patch("helpers.agent.core.autonomous_runner.dispatch_llm_completion", side_effect=_fake_complete),
     ):
         res = asyncio.run(agent.run("Test overflow recovery"))
 
@@ -292,7 +292,7 @@ def test_dev_agent_plan_mode_steer_side_question_and_subagent(tmp_path):
 
     with (
         patch.object(agent.registry, "get_active_providers", return_value=[fake_provider]),
-        patch("helpers.agent.autonomous_runner.dispatch_llm_completion", side_effect=_fake_complete),
+        patch("helpers.agent.core.autonomous_runner.dispatch_llm_completion", side_effect=_fake_complete),
     ):
         res = asyncio.run(agent.run("Create plan for worker.py", plan_only=True, resume_run_id="plan_run_1"))
         side_ans = asyncio.run(agent.ask_side_question("What was planned?"))

@@ -12,14 +12,14 @@ SRC_DIR = Path(__file__).resolve().parents[1] / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from helpers.agent.goal_tracker import (
+from helpers.agent.memory.goal_tracker import (
     AgentGoalStore,
     GoalRoundDriver,
     execute_goal_manage_tool,
 )
-from helpers.agent.session_journal import AgentRunJournal
-from helpers.agent.subagent_spawner import AyuSubagentSpawner, SubtaskRequest
-from helpers.agent.task_board import SharedTaskBoard, execute_team_board_tool
+from helpers.agent.memory.session_journal import AgentRunJournal
+from helpers.agent.orchestration.subagent_spawner import AyuSubagentSpawner, SubtaskRequest
+from helpers.agent.orchestration.task_board import SharedTaskBoard, execute_team_board_tool
 
 
 def test_journal_backup_fallback_and_recovered_turn(tmp_path: Path) -> None:

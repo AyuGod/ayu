@@ -18,7 +18,7 @@ for _p in (_SRC, _PROJECT_ROOT):
         sys.path.insert(0, str(_p))
 
 from helpers.agent import ActionCycleBreaker, DevAgent, DevAgent
-from helpers.agent.autonomous_runner import _DESTRUCTIVE_PATTERN
+from helpers.agent.core.autonomous_runner import _DESTRUCTIVE_PATTERN
 from tools.registry.tool import find_tool_by_name, fetch_active_tool_declarations
 
 

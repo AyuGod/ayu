@@ -122,7 +122,7 @@ def test_hard_stress_end_to_end_all_agent_modules(tmp_path):
 
     with (
         patch.object(agent.registry, "get_active_providers", return_value=[fake_provider]),
-        patch("helpers.agent.autonomous_runner.dispatch_llm_completion", side_effect=_adversarial_llm),
+        patch("helpers.agent.core.autonomous_runner.dispatch_llm_completion", side_effect=_adversarial_llm),
         patch.object(agent.sandbox, "execute_bash", new=AsyncMock(return_value={"success": True, "exit_code": 0, "output": "ok"})),
     ):
         res = asyncio.run(agent.run("Fix divide() in service/calc.py and verify"))

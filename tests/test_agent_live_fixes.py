@@ -11,7 +11,7 @@ SRC_DIR = Path(__file__).resolve().parents[1] / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from helpers.agent.autonomous_runner import DevAgent
+from helpers.agent.core.autonomous_runner import DevAgent
 from helpers.ai.micro_reflection import micro_reflect_and_heal
 from tools.registry.dispatcher import _coerce_llm_args, dispatch_tool
 
@@ -107,7 +107,7 @@ def test_dev_agent_return_dict_includes_telemetry_and_hides_unattached_goal_mana
             },
         )()
 
-    with patch("helpers.agent.autonomous_runner.dispatch_llm_completion", new=AsyncMock(side_effect=_fake_llm)):
+    with patch("helpers.agent.core.autonomous_runner.dispatch_llm_completion", new=AsyncMock(side_effect=_fake_llm)):
         out = asyncio.run(agent.run("Quick smoke test"))
 
     assert out["success"] is True

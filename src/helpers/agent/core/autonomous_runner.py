@@ -27,21 +27,21 @@ from core.config import (
 
 _CURRENT_DIR = HELPERS_DIR / "agent"
 
-from helpers.agent.cache_keepalive import (
+from helpers.agent.context.cache_keepalive import (
     KEEPALIVE_TOOL_NAMES,
     run_with_cache_keepalive,
 )
-from helpers.agent.call_inspector import (
+from helpers.agent.guards.call_inspector import (
     collapse_duplicate_calls,
     collect_declared_tool_names,
     inspect_proposed_calls,
 )
-from helpers.agent.progress_monitor import SilenceProgressMonitor
-from helpers.agent.profiles import AgentProfile, resolve_profile
-from helpers.agent.cycle_breaker import ActionCycleBreaker
-from helpers.agent.execution_ledger import AttemptRecoveryFlags, StepQuota
-from helpers.agent.fault_handler import categorize_runtime_fault, repair_encoding_fault
-from helpers.agent.inline_capabilities import (
+from helpers.agent.guards.progress_monitor import SilenceProgressMonitor
+from helpers.agent.core.profiles import AgentProfile, resolve_profile
+from helpers.agent.guards.cycle_breaker import ActionCycleBreaker
+from helpers.agent.guards.execution_ledger import AttemptRecoveryFlags, StepQuota
+from helpers.agent.guards.fault_handler import categorize_runtime_fault, repair_encoding_fault
+from helpers.agent.core.inline_capabilities import (
     INLINE_TOOL_SCHEMAS,
     MUTATING_TOOL_NAMES,
     AyuTaskChecklist,
@@ -49,39 +49,43 @@ from helpers.agent.inline_capabilities import (
     build_plan_mode_directive,
     execute_inline_tool,
 )
-from helpers.agent.output_sentinel import (
+from helpers.agent.guards.output_sentinel import (
     BlankReplyMonitor,
     LengthCutoffMonitor,
     extract_visible_reply,
 )
-from helpers.agent.goal_tracker import (
+from helpers.agent.memory.goal_tracker import (
     GOAL_MANAGE_SCHEMA,
     AgentGoalStore,
     execute_goal_manage_tool,
 )
-from helpers.agent.scoped_guides import DirectoryGuideLoader
-from helpers.agent.session_journal import AgentRunJournal
-from helpers.agent.subagent_spawner import (
+from helpers.agent.core.parallel_dispatch import (
+    partition_tool_batches,
+    run_parallel_bounded,
+)
+from helpers.agent.core.scoped_guides import DirectoryGuideLoader
+from helpers.agent.memory.session_journal import AgentRunJournal
+from helpers.agent.orchestration.subagent_spawner import (
     DELEGATE_SUBTASK_SCHEMA,
     MAX_DELEGATION_DEPTH,
     AyuSubagentSpawner,
     SubtaskRequest,
 )
-from helpers.agent.task_board import (
+from helpers.agent.orchestration.task_board import (
     TEAM_BOARD_SCHEMA,
     SharedTaskBoard,
     execute_team_board_tool,
 )
-from helpers.agent.context_engine import (
+from helpers.agent.context.context_engine import (
     AyuContextCompactor,
     offload_images_on_overflow,
 )
-from helpers.agent.session_recall import (
+from helpers.agent.memory.session_recall import (
     RECALL_PAST_RUNS_SCHEMA,
     SessionRecallIndex,
     execute_recall_tool,
 )
-from helpers.agent.working_memory import (
+from helpers.agent.memory.working_memory import (
     WORKING_MEMORY_SCHEMA,
     WorkingMemoryFile,
     execute_working_memory_tool,
@@ -90,11 +94,11 @@ from helpers.agent.tools.diagnostics.verification_ledger import (
     check_completion_readiness,
     get_verification_ledger,
 )
-from helpers.agent.transcript_hygiene import (
+from helpers.agent.context.transcript_hygiene import (
     scrub_transcript_surrogates,
     seal_dangling_tool_calls,
 )
-from helpers.agent.watchdog import (
+from helpers.agent.guards.watchdog import (
     StepDeadlineError,
     WallClockQuota,
     await_with_deadline,
@@ -206,6 +210,8 @@ class DevAgent:
         profile: str | AgentProfile | None = None,
         enable_working_memory: bool = True,
         run_id: str | None = None,
+        enable_parallel_reads: bool = True,
+        max_parallel_reads: int = 4,
     ) -> None:
         resolved_profile = resolve_profile(profile)
         self.profile = resolved_profile
@@ -228,6 +234,8 @@ class DevAgent:
         self.goal_store = goal_store
         self.active_goal_id = active_goal_id
         self.enable_working_memory = enable_working_memory
+        self.enable_parallel_reads = enable_parallel_reads
+        self.max_parallel_reads = max(1, max_parallel_reads)
         self._stable_run_id = (run_id or "").strip() or f"dev_{id(self)}"
         self.working_memory = WorkingMemoryFile(
             self.workspace_root / ".logs" / ".ayu" / "memory" / f"{self._stable_run_id}.md"
@@ -723,7 +731,60 @@ class DevAgent:
                 }
 
             n_valid = len(report.valid_calls)
-            for idx_tc, v_call in enumerate(report.valid_calls):
+
+            def _finalize_tool_result(
+                idx_tc: int,
+                v_call: Any,
+                tool_output: str,
+            ) -> None:
+                fn_name_f = v_call.name
+                fn_args_f = v_call.args
+                guide_block = self.guide_loader.load_for_call(fn_name_f, fn_args_f)
+                if guide_block:
+                    tool_output = f"{tool_output.rstrip()}\n\n{guide_block}" if tool_output.strip() else guide_block
+
+                if idx_tc == n_valid - 1:
+                    if self.enable_progress_reminders:
+                        reminder = self.progress_monitor.pop_reminder()
+                        if reminder:
+                            self.token_window.queue_advisory(reminder)
+                    if self.enable_meter_line:
+                        self.token_window.queue_advisory(
+                            self.token_window.format_meter_line(
+                                turn=turn,
+                                max_turns=self.max_turns,
+                                elapsed_s=wall_clock.elapsed_seconds,
+                            )
+                        )
+                    tool_output = self.token_window.fold_advisory_into_observation(tool_output)
+
+                step_record = {
+                    "turn": turn,
+                    "tool": fn_name_f,
+                    "args": fn_args_f,
+                    "output": tool_output[:300],
+                }
+                turn_log.append(step_record)
+                if on_step_callback:
+                    try:
+                        on_step_callback(step_record)
+                    except Exception:
+                        pass
+
+                messages.append({
+                    "role": "tool",
+                    "tool_call_id": v_call.call_id,
+                    "name": fn_name_f,
+                    "content": tool_output,
+                })
+
+            batches = (
+                partition_tool_batches(report.valid_calls, name_fn=lambda c: c.name)
+                if self.enable_parallel_reads
+                else [(False, [(i, c)]) for i, c in enumerate(report.valid_calls)]
+            )
+
+            for is_parallel, group in batches:
                 if self._interrupt_requested:
                     seal_dangling_tool_calls(messages, "[Interrupted by operator before tool execution.]")
                     self._persist_journal(run_id, goal, "interrupted", messages, turn_log)
@@ -734,6 +795,85 @@ class DevAgent:
                         "history": turn_log,
                     }
 
+                if is_parallel:
+                    to_run: list[tuple[int, Any]] = []
+                    pre_outputs: dict[int, str] = {}
+                    for idx_tc, v_call in group:
+                        fn_name = v_call.name
+                        fn_args = v_call.args
+                        print(f"[DevAgent:Turn {turn}] Action proposed (parallel): {fn_name}({fn_args})")
+                        is_allowed, loop_warning = self.cycle_breaker.check_and_record(fn_name, fn_args)
+                        if not is_allowed:
+                            pre_outputs[idx_tc] = str(loop_warning or "Cycle breaker blocked repetitive call.")
+                            self.cycle_breaker.record_outcome(exit_code=1, has_error=True, tool_name=fn_name, args=fn_args)
+                            continue
+                        is_safe, safety_warning = self._check_safety(fn_name, fn_args)
+                        if not is_safe:
+                            pre_outputs[idx_tc] = str(safety_warning or "Blocked by safety policy.")
+                            self.cycle_breaker.record_outcome(exit_code=1, has_error=True, tool_name=fn_name, args=fn_args)
+                            continue
+                        to_run.append((idx_tc, v_call))
+
+                    async def _exec_read(entry: tuple[int, Any]) -> dict[str, Any]:
+                        _, vc = entry
+                        return await await_with_deadline(
+                            dispatch_tool(
+                                name=vc.name,
+                                args=vc.args,
+                                context={
+                                    "sandbox": self.sandbox,
+                                    "workspace_root": self.workspace_root,
+                                    "tool_scope": "dev",
+                                    "task_id": self.task_id,
+                                    "session_id": self.task_id,
+                                },
+                            ),
+                            timeout_s=self.step_timeout_seconds,
+                            label=f"tool:{vc.name}",
+                        )
+
+                    raw_results = await run_parallel_bounded(
+                        to_run,
+                        _exec_read,
+                        max_concurrency=self.max_parallel_reads,
+                    )
+                    by_idx: dict[int, Any] = {
+                        entry[0]: result for entry, result in zip(to_run, raw_results)
+                    }
+
+                    for idx_tc, v_call in group:
+                        if idx_tc in pre_outputs:
+                            _finalize_tool_result(idx_tc, v_call, pre_outputs[idx_tc])
+                            continue
+                        fn_name = v_call.name
+                        fn_args = v_call.args
+                        raw_res = by_idx[idx_tc]
+                        if isinstance(raw_res, StepDeadlineError):
+                            logger.warning("[DevAgent:Timeout] %s", raw_res)
+                            tool_output = f"[TOOL TIMEOUT] {raw_res}"
+                            self.cycle_breaker.record_outcome(exit_code=1, has_error=True, tool_name=fn_name, args=fn_args)
+                        elif isinstance(raw_res, BaseException):
+                            tool_output = f"[TOOL ERROR] {raw_res}"
+                            self.cycle_breaker.record_outcome(exit_code=1, has_error=True, tool_name=fn_name, args=fn_args)
+                        else:
+                            is_success = bool(raw_res.get("success", False))
+                            exit_code = int(raw_res.get("exit_code", 0 if is_success else 1))
+                            tool_output = self.cycle_breaker.stub_duplicate_output(
+                                fn_name,
+                                fn_args,
+                                str(raw_res.get("output") or ""),
+                                is_error=(not is_success or exit_code != 0),
+                            )
+                            self.cycle_breaker.record_outcome(
+                                exit_code=exit_code,
+                                has_error=not is_success,
+                                tool_name=fn_name,
+                                args=fn_args,
+                            )
+                        _finalize_tool_result(idx_tc, v_call, tool_output)
+                    continue
+
+                idx_tc, v_call = group[0]
                 fn_name = v_call.name
                 fn_args = v_call.args
                 print(f"[DevAgent:Turn {turn}] Action proposed: {fn_name}({fn_args})")
@@ -865,44 +1005,7 @@ class DevAgent:
                                         args=fn_args,
                                     )
 
-                guide_block = self.guide_loader.load_for_call(fn_name, fn_args)
-                if guide_block:
-                    tool_output = f"{tool_output.rstrip()}\n\n{guide_block}" if tool_output.strip() else guide_block
-
-                if idx_tc == n_valid - 1:
-                    if self.enable_progress_reminders:
-                        reminder = self.progress_monitor.pop_reminder()
-                        if reminder:
-                            self.token_window.queue_advisory(reminder)
-                    if self.enable_meter_line:
-                        self.token_window.queue_advisory(
-                            self.token_window.format_meter_line(
-                                turn=turn,
-                                max_turns=self.max_turns,
-                                elapsed_s=wall_clock.elapsed_seconds,
-                            )
-                        )
-                    tool_output = self.token_window.fold_advisory_into_observation(tool_output)
-
-                step_record = {
-                    "turn": turn,
-                    "tool": fn_name,
-                    "args": fn_args,
-                    "output": tool_output[:300],
-                }
-                turn_log.append(step_record)
-                if on_step_callback:
-                    try:
-                        on_step_callback(step_record)
-                    except Exception:
-                        pass
-
-                messages.append({
-                    "role": "tool",
-                    "tool_call_id": v_call.call_id,
-                    "name": fn_name,
-                    "content": tool_output,
-                })
+                _finalize_tool_result(idx_tc, v_call, tool_output)
 
             # Inject any live operator steering instructions after tool round (role-safe)
             for steer_text in self._drain_steer_messages():

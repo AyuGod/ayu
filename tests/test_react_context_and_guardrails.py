@@ -15,7 +15,7 @@ for p in (str(ROOT), str(SRC)):
 
 
 def test_context_engine_micro_compaction_and_advisory_seam():
-    from helpers.agent.token_window import AyuTokenWindow, prune_aged_observations
+    from helpers.agent.context.token_window import AyuTokenWindow, prune_aged_observations
 
     big_payload = "A" * 1500
     msgs = [
@@ -118,7 +118,7 @@ def test_prompt_caching_isolates_anthropic_vs_gemini_and_failover():
 
 
 def test_coding_aware_loop_guard_tdd_resets_and_output_stubbing():
-    from helpers.agent.cycle_breaker import ActionCycleBreaker
+    from helpers.agent.guards.cycle_breaker import ActionCycleBreaker
 
     lg = ActionCycleBreaker(max_consecutive_errors=3)
 
@@ -197,7 +197,7 @@ def test_diagnostics_security_warnings_and_verification_stop_gate(tmp_path):
 
 
 def test_react_agent_holds_unverified_goal_and_avoids_midloop_user_advisory(tmp_path):
-    from helpers.agent.autonomous_runner import DevAgent
+    from helpers.agent.core.autonomous_runner import DevAgent
     from helpers.agent.tools.diagnostics.verification_ledger import get_verification_ledger
     from providers.base import NormalizedLLMResponse, NormalizedToolCall
 
@@ -243,7 +243,7 @@ def test_react_agent_holds_unverified_goal_and_avoids_midloop_user_advisory(tmp_
 
     with (
         patch.object(agent.registry, "get_active_providers", return_value=[fake_provider]),
-        patch("helpers.agent.autonomous_runner.dispatch_llm_completion", side_effect=_fake_complete),
+        patch("helpers.agent.core.autonomous_runner.dispatch_llm_completion", side_effect=_fake_complete),
         patch.object(agent.sandbox, "execute_bash", new=AsyncMock(return_value={"success": True, "exit_code": 0, "output": "ok"})),
     ):
         res = asyncio.run(agent.run("Update app.py"))

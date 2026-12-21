@@ -22,8 +22,8 @@ from pathlib import Path
 from typing import Any
 
 from core.sqlite_safe import open_resilient_sqlite
-from helpers.agent.session_journal import DEFAULT_JOURNAL_DB
-from helpers.agent.task_board import SharedTaskBoard
+from helpers.agent.memory.session_journal import DEFAULT_JOURNAL_DB
+from helpers.agent.orchestration.task_board import SharedTaskBoard
 
 logger = logging.getLogger("AYU.Agent.GoalTracker")
 
@@ -376,7 +376,7 @@ class GoalRoundDriver:
                     active_goal_id=goal_id,
                 )
             else:
-                from helpers.agent.autonomous_runner import DevAgent
+                from helpers.agent.core.autonomous_runner import DevAgent
 
                 agent = DevAgent(
                     workspace_root=self.workspace_root,

@@ -13,14 +13,14 @@ SRC_DIR = Path(__file__).resolve().parents[1] / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from helpers.agent.autonomous_runner import _DESTRUCTIVE_PATTERN, DevAgent
-from helpers.agent.context_engine import AyuContextCompactor, salvage_if_grown
-from helpers.agent.cycle_breaker import PROGRESS_TOOL_ALLOWLIST
-from helpers.agent.goal_tracker import AgentGoalStore, GoalRoundDriver
-from helpers.agent.profiles import RESEARCH_TOOLS
-from helpers.agent.session_journal import AgentRunJournal
-from helpers.agent.subagent_spawner import _READ_ONLY_ALLOWED_TOOLS
-from helpers.agent.token_window import AyuTokenWindow
+from helpers.agent.core.autonomous_runner import _DESTRUCTIVE_PATTERN, DevAgent
+from helpers.agent.context.context_engine import AyuContextCompactor, salvage_if_grown
+from helpers.agent.guards.cycle_breaker import PROGRESS_TOOL_ALLOWLIST
+from helpers.agent.memory.goal_tracker import AgentGoalStore, GoalRoundDriver
+from helpers.agent.core.profiles import RESEARCH_TOOLS
+from helpers.agent.memory.session_journal import AgentRunJournal
+from helpers.agent.orchestration.subagent_spawner import _READ_ONLY_ALLOWED_TOOLS
+from helpers.agent.context.token_window import AyuTokenWindow
 from helpers.agent.tools.diagnostics.security_scanner import CodeRiskScanner
 from helpers.agent.tools.editing.bundle_patcher import dry_run_patch_bundle, parse_patch_bundle
 from helpers.agent.tools.file_workspace import (
@@ -29,7 +29,7 @@ from helpers.agent.tools.file_workspace import (
     execute_search_files,
     execute_write_file,
 )
-from helpers.agent.watchdog import WallClockQuota
+from helpers.agent.guards.watchdog import WallClockQuota
 
 
 def test_p0_file_workspace_blocks_path_traversal(tmp_path: Path) -> None:
@@ -124,7 +124,7 @@ def test_p0_ask_side_question_drops_dangling_assistant_tool_calls(tmp_path: Path
         captured["messages"] = kwargs["messages"]
         return type("Resp", (), {"content": "Answer", "tool_calls": [], "finish_reason": "stop", "usage_tokens": {}})()
 
-    with patch("helpers.agent.autonomous_runner.dispatch_llm_completion", new=AsyncMock(side_effect=_fake_llm)):
+    with patch("helpers.agent.core.autonomous_runner.dispatch_llm_completion", new=AsyncMock(side_effect=_fake_llm)):
         ans = asyncio.run(agent.ask_side_question("What happened?"))
 
     assert ans == "Answer"

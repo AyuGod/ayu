@@ -10,9 +10,9 @@ SRC_DIR = Path(__file__).resolve().parents[1] / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from helpers.agent.cache_keepalive import run_with_cache_keepalive
-from helpers.agent.progress_monitor import PROGRESS_REMINDER_TEXT, SilenceProgressMonitor
-from helpers.agent.token_window import AyuTokenWindow
+from helpers.agent.context.cache_keepalive import run_with_cache_keepalive
+from helpers.agent.guards.progress_monitor import PROGRESS_REMINDER_TEXT, SilenceProgressMonitor
+from helpers.agent.context.token_window import AyuTokenWindow
 
 
 def test_token_window_record_usage_and_meter_openai_shape() -> None:
@@ -150,7 +150,7 @@ def test_cache_keepalive_pings_and_swallows_ping_errors() -> None:
 
 
 def test_prompt_mentions_deferred_mcp_bridge() -> None:
-    runner_src = (SRC_DIR / "helpers" / "agent" / "autonomous_runner.py").read_text(encoding="utf-8")
+    runner_src = (SRC_DIR / "helpers" / "agent" / "core" / "autonomous_runner.py").read_text(encoding="utf-8")
     assert "tool_search" in runner_src
     assert "tool_describe" in runner_src
     assert "tool_call" in runner_src

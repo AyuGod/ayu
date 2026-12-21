@@ -18,7 +18,7 @@ import logging
 from collections.abc import Callable, Coroutine
 from typing import Any
 
-from helpers.agent.transcript_hygiene import align_compaction_slice
+from helpers.agent.context.transcript_hygiene import align_compaction_slice
 from tools.registry.runtime_utils import redact_secrets
 
 logger = logging.getLogger("AYU.Agent.TokenWindow")

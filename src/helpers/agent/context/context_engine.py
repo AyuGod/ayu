@@ -23,8 +23,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from helpers.agent.token_window import AyuTokenWindow, count_transcript_tokens
-from helpers.agent.transcript_hygiene import align_compaction_slice
+from helpers.agent.context.token_window import AyuTokenWindow, count_transcript_tokens
+from helpers.agent.context.transcript_hygiene import align_compaction_slice
 from routers.payload_repair import close_dangling_tool_calls
 
 logger = logging.getLogger("AYU.Agent.ContextEngine")

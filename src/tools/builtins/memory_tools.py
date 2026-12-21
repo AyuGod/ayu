@@ -274,7 +274,7 @@ def execute_session_search(
 ) -> dict[str, Any]:
     """Search past DevAgent & conversation sessions using SQLite FTS5."""
     from brain.cognitive.memory.session_search import SessionSearchIndex
-    from helpers.agent.session_journal import DEFAULT_JOURNAL_DB
+    from helpers.agent.memory.session_journal import DEFAULT_JOURNAL_DB
 
     query = str(args.get("query") or "").strip()
     limit = int(args.get("limit", 5))

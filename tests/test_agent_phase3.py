@@ -11,11 +11,11 @@ SRC_DIR = Path(__file__).resolve().parents[1] / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from helpers.agent.context_engine import offload_images_on_overflow
-from helpers.agent.profiles import MINIMAL_FRONTIER_PROMPT, resolve_profile
-from helpers.agent.session_journal import AgentRunJournal
-from helpers.agent.session_recall import SessionRecallIndex, execute_recall_tool
-from helpers.agent.working_memory import WorkingMemoryFile, execute_working_memory_tool
+from helpers.agent.context.context_engine import offload_images_on_overflow
+from helpers.agent.core.profiles import MINIMAL_FRONTIER_PROMPT, resolve_profile
+from helpers.agent.memory.session_journal import AgentRunJournal
+from helpers.agent.memory.session_recall import SessionRecallIndex, execute_recall_tool
+from helpers.agent.memory.working_memory import WorkingMemoryFile, execute_working_memory_tool
 
 
 def test_resolve_profile_modes_and_invalid() -> None:

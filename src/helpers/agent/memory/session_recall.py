@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from core.sqlite_safe import open_resilient_sqlite
-from helpers.agent.session_journal import DEFAULT_JOURNAL_DB
+from helpers.agent.memory.session_journal import DEFAULT_JOURNAL_DB
 
 logger = logging.getLogger("AYU.Agent.SessionRecall")
 

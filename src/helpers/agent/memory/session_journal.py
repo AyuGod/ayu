@@ -18,7 +18,7 @@ from typing import Any
 
 from core.config import LOGS_DIR
 from core.sqlite_safe import open_resilient_sqlite
-from helpers.agent.transcript_hygiene import (
+from helpers.agent.context.transcript_hygiene import (
     scrub_transcript_surrogates,
     seal_dangling_tool_calls,
 )
@@ -180,7 +180,7 @@ class AgentRunJournal:
 
         if status in ("completed", "failed", "exhausted", "timeout") and valid:
             try:
-                from helpers.agent.session_recall import SessionRecallIndex
+                from helpers.agent.memory.session_recall import SessionRecallIndex
 
                 SessionRecallIndex(db_path=self.db_path).index_run(
                     run_id,

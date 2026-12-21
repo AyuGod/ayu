@@ -18,7 +18,7 @@ from typing import Any
 logger = logging.getLogger("AYU.Agent.SubagentSpawner")
 
 MAX_DELEGATION_DEPTH = 2
-from helpers.agent.profiles import RESEARCH_TOOLS as _READ_ONLY_ALLOWED_TOOLS
+from helpers.agent.core.profiles import RESEARCH_TOOLS as _READ_ONLY_ALLOWED_TOOLS
 
 DELEGATE_SUBTASK_SCHEMA: dict[str, Any] = {
     "type": "function",
@@ -106,7 +106,7 @@ class AyuSubagentSpawner:
                 task_board=self.task_board,
             )
         else:
-            from helpers.agent.autonomous_runner import DevAgent
+            from helpers.agent.core.autonomous_runner import DevAgent
 
             child = DevAgent(
                 workspace_root=self.workspace_root,

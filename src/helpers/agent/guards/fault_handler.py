@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from helpers.agent.transcript_hygiene import (
+from helpers.agent.context.transcript_hygiene import (
     scrub_transcript_non_ascii,
     scrub_transcript_surrogates,
 )

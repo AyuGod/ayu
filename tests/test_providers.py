@@ -348,7 +348,7 @@ class TestDevAgentMultiProviderIntegration(unittest.IsolatedAsyncioTestCase):
                 call_count += 1
                 return res
 
-            with patch("helpers.agent.autonomous_runner.dispatch_llm_completion", side_effect=_mock_dispatch):
+            with patch("helpers.agent.core.autonomous_runner.dispatch_llm_completion", side_effect=_mock_dispatch):
                 # Ensure active providers check passes
                 with patch.object(agent.registry, "get_active_providers", return_value=[MagicMock()]):
                     result = await agent.run("Create out.txt with hello providers!")

@@ -11,11 +11,11 @@ if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
 from core.config import AGENT_WORKSPACE_DIR, PROJECT_ROOT
-from helpers.agent.autonomous_runner import DevAgent
-from helpers.agent.goal_tracker import AgentGoalStore
-from helpers.agent.session_journal import AgentRunJournal, DEFAULT_JOURNAL_DB
-from helpers.agent.session_recall import SessionRecallIndex
-from helpers.agent.task_board import SharedTaskBoard
+from helpers.agent.core.autonomous_runner import DevAgent
+from helpers.agent.memory.goal_tracker import AgentGoalStore
+from helpers.agent.memory.session_journal import AgentRunJournal, DEFAULT_JOURNAL_DB
+from helpers.agent.memory.session_recall import SessionRecallIndex
+from helpers.agent.orchestration.task_board import SharedTaskBoard
 
 
 def test_dev_agent_defaults_to_isolated_workspace() -> None:
