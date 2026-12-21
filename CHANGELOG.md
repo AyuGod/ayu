@@ -3,6 +3,14 @@
 All notable changes to **A.Y.U.** are automatically generated from git history.
 Reverted and net-zero commits are automatically excluded.
 
+## [2026-12-21]
+
+### Added
+- **agent:** add Tier 1-3 upgrades, audit/live fixes, unified DB, and Vercel/Ollama providers (`c6d4476`)
+  - Files (14 added, 21 modified): `.env.example`, `src/core/config.py`, `src/helpers/agent/__init__.py`, `src/helpers/agent/autonomous_runner.py`, `src/helpers/agent/cache_keepalive.py`, +30 more
+
+---
+
 ## [2026-12-19]
 
 ### Added
