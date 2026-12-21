@@ -71,6 +71,18 @@ class CodeRiskScanner:
             seen.add(rule)
             findings.append(SecurityFinding(rule, "WARN", advice, int(getattr(node, "lineno", 0))))
 
+        module_aliases: dict[str, str] = {}
+        from_aliases: dict[str, tuple[str, str]] = {}
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Import):
+                for alias in n.names:
+                    local = alias.asname or alias.name.split(".")[0]
+                    module_aliases[local] = alias.name
+            elif isinstance(n, ast.ImportFrom) and n.module:
+                for alias in n.names:
+                    local = alias.asname or alias.name
+                    from_aliases[local] = (n.module, alias.name)
+
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue
@@ -80,10 +92,13 @@ class CodeRiskScanner:
             root_name = ""
             if isinstance(node.func, ast.Name):
                 fn_name = node.func.id
+                if fn_name in from_aliases:
+                    root_name, attr_name = from_aliases[fn_name]
             elif isinstance(node.func, ast.Attribute):
                 attr_name = node.func.attr
                 if isinstance(node.func.value, ast.Name):
-                    root_name = node.func.value.id
+                    raw_root = node.func.value.id
+                    root_name = module_aliases.get(raw_root, raw_root)
 
             if fn_name in ("eval", "exec"):
                 _add(
@@ -126,14 +141,18 @@ class CodeRiskScanner:
                         node,
                     )
 
-            if attr_name in ("run", "Popen", "call", "check_output", "check_call") or fn_name == "system":
+            if (
+                attr_name in ("run", "Popen", "call", "check_output", "check_call")
+                or (root_name == "os" and attr_name == "system")
+                or fn_name == "system"
+            ):
                 shell_true = any(
                     kw.arg == "shell"
                     and isinstance(kw.value, ast.Constant)
                     and kw.value.value is True
                     for kw in node.keywords
                 )
-                if shell_true or (root_name == "os" and attr_name == "system"):
+                if shell_true or (root_name == "os" and attr_name == "system") or fn_name == "system":
                     _add(
                         "py-shell-injection",
                         "Pass an argv list without `shell=True` (and avoid `os.system`) to prevent command injection.",
@@ -165,14 +184,21 @@ class CodeRiskScanner:
         if low.endswith(_PY_EXTS):
             return self.scan_python_ast(content)
         if low.endswith(_JS_EXTS):
+            def _strip_js_comments(src: str) -> str:
+                src = re.sub(r"/\*[\s\S]*?\*/", lambda mm: "\n" * mm.group(0).count("\n"), src)
+                return re.sub(r"//[^\n]*", "", src)
+
+            stripped = _strip_js_comments(content)
             out: list[SecurityFinding] = []
             for rule_id, rx, advice in self._JS_RULES:
-                m = rx.search(content)
+                m = rx.search(stripped)
                 if m:
-                    line_no = content[: m.start()].count("\n") + 1
+                    line_no = stripped[: m.start()].count("\n") + 1
                     out.append(SecurityFinding(rule_id, "WARN", advice, line_no))
-            if self._GENERIC_EXEC_RE.search(content):
-                out.append(SecurityFinding("js-eval", "WARN", "Avoid `eval()` on dynamic strings."))
+            em = self._GENERIC_EXEC_RE.search(stripped)
+            if em:
+                eval_line = stripped[: em.start()].count("\n") + 1
+                out.append(SecurityFinding("js-eval", "WARN", "Avoid `eval()` on dynamic strings.", eval_line))
             return out
         return []
 

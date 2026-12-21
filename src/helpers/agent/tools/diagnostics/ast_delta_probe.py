@@ -110,13 +110,22 @@ class PrePostDiagnosticTracker:
                 )
                 if res.returncode != 0:
                     combined = f"{res.stdout}\n{res.stderr}"
+                    last_line_no = 0
+                    loc_rx = re.compile(r":(\d+):\d+")
                     for raw_line in combined.splitlines():
+                        loc_m = loc_rx.search(raw_line)
+                        if loc_m:
+                            try:
+                                last_line_no = int(loc_m.group(1))
+                            except ValueError:
+                                pass
                         m = _PYREFLY_LINE_RE.match(raw_line)
                         if m:
                             findings.append(
                                 DiagnosticFinding(
                                     severity=m.group(1).upper(),
                                     message=m.group(2).strip()[:220],
+                                    line=last_line_no,
                                     source=Path(self._checker_cmd[0]).stem,
                                 )
                             )
@@ -125,6 +134,7 @@ class PrePostDiagnosticTracker:
                                 DiagnosticFinding(
                                     severity="ERROR",
                                     message=raw_line.strip()[:220],
+                                    line=last_line_no,
                                     source=Path(self._checker_cmd[0]).stem,
                                 )
                             )

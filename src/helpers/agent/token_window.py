@@ -124,6 +124,10 @@ class AyuTokenWindow:
         self.last_prompt_tokens: int = 0
         self.last_completion_tokens: int = 0
         self.last_total_tokens: int = 0
+        self.last_cached_tokens: int = 0
+        self.total_prompt_tokens: int = 0
+        self.total_cached_tokens: int = 0
+        self.total_completion_tokens: int = 0
         self.compaction_count: int = 0
         self.pruned_count: int = 0
         self._queued_advisories: list[str] = []
@@ -131,9 +135,45 @@ class AyuTokenWindow:
     def record_usage(self, usage: dict[str, Any] | None) -> None:
         if not isinstance(usage, dict):
             return
-        self.last_prompt_tokens = int(usage.get("prompt_tokens") or 0)
-        self.last_completion_tokens = int(usage.get("completion_tokens") or 0)
-        self.last_total_tokens = int(usage.get("total_tokens") or 0)
+        prompt_t = int(usage.get("prompt_tokens") or 0)
+        comp_t = int(usage.get("completion_tokens") or 0)
+        total_t = int(usage.get("total_tokens") or (prompt_t + comp_t))
+        details = usage.get("prompt_tokens_details")
+        cached_t = int(
+            (details.get("cached_tokens") if isinstance(details, dict) else 0)
+            or usage.get("cache_read_input_tokens")
+            or usage.get("cached_tokens")
+            or 0
+        )
+        self.last_prompt_tokens = prompt_t
+        self.last_completion_tokens = comp_t
+        self.last_total_tokens = total_t
+        self.last_cached_tokens = cached_t
+        self.total_prompt_tokens += prompt_t
+        self.total_cached_tokens += cached_t
+        self.total_completion_tokens += comp_t
+
+    def format_meter_line(
+        self,
+        *,
+        turn: int,
+        max_turns: int,
+        elapsed_s: float,
+        current_tokens: int | None = None,
+    ) -> str:
+        """Render a compact one-line budget/cache/time meter for the model."""
+        ctx_used = current_tokens if current_tokens is not None else self.last_prompt_tokens
+        denom = max(1, self.context_budget_tokens)
+        pct = int(min(999, round((ctx_used / denom) * 100)))
+        cache_part = ""
+        if self.total_prompt_tokens > 0 and self.total_cached_tokens > 0:
+            hit_pct = int(round((self.total_cached_tokens / self.total_prompt_tokens) * 100))
+            cache_part = f" | cached {hit_pct}%"
+        return (
+            f"[ayu] turn {turn}/{max_turns} | ctx {ctx_used:,}/{self.context_budget_tokens:,} ({pct}%)"
+            f" | total in {self.total_prompt_tokens:,}{cache_part} out {self.total_completion_tokens:,}"
+            f" | {max(0.0, elapsed_s) / 60.0:.1f} min"
+        )
 
     def queue_advisory(self, note: str) -> None:
         clean = (note or "").strip()

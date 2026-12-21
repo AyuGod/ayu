@@ -18,14 +18,7 @@ from typing import Any
 logger = logging.getLogger("AYU.Agent.SubagentSpawner")
 
 MAX_DELEGATION_DEPTH = 2
-_READ_ONLY_ALLOWED_TOOLS = frozenset({
-    "read_file",
-    "search_files",
-    "locate_file",
-    "search_web",
-    "todo_manage",
-    "scratchpad_note",
-})
+from helpers.agent.profiles import RESEARCH_TOOLS as _READ_ONLY_ALLOWED_TOOLS
 
 DELEGATE_SUBTASK_SCHEMA: dict[str, Any] = {
     "type": "function",
@@ -74,12 +67,14 @@ class AyuSubagentSpawner:
         preferred_provider: str | None = None,
         preferred_model: str | None = None,
         agent_factory: Callable[..., Any] | None = None,
+        task_board: Any | None = None,
     ) -> None:
         self.workspace_root = Path(workspace_root)
         self.depth = int(depth)
         self.preferred_provider = preferred_provider
         self.preferred_model = preferred_model
         self._agent_factory = agent_factory
+        self.task_board = task_board
         self._active_children: list[Any] = []
 
     def interrupt_all(self) -> None:
@@ -108,6 +103,7 @@ class AyuSubagentSpawner:
                 preferred_model=self.preferred_model,
                 delegation_depth=self.depth + 1,
                 max_wall_seconds=req.max_wall_seconds,
+                task_board=self.task_board,
             )
         else:
             from helpers.agent.autonomous_runner import DevAgent
@@ -122,6 +118,7 @@ class AyuSubagentSpawner:
                 verify_on_stop=not req.read_only,
                 delegation_depth=self.depth + 1,
                 max_wall_seconds=req.max_wall_seconds,
+                task_board=self.task_board,
             )
 
         if req.read_only and hasattr(child, "tools") and isinstance(child.tools, list):

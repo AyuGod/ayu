@@ -134,9 +134,21 @@ def _split_hunk(hunk: PatchHunk) -> tuple[list[str], list[str]]:
     return search, replace
 
 
-def _resolve_target(rel_or_abs: str, workspace_root: Path) -> Path:
+def _resolve_target(
+    rel_or_abs: str,
+    workspace_root: Path,
+    *,
+    allow_outside_workspace: bool = False,
+) -> Path:
+    root_resolved = workspace_root.resolve()
     p = Path(rel_or_abs)
-    return p.resolve() if p.is_absolute() else (workspace_root / p).resolve()
+    resolved = p.resolve() if p.is_absolute() else (workspace_root / p).resolve()
+    if not allow_outside_workspace and not resolved.is_relative_to(root_resolved):
+        raise ValueError(
+            f"Patch target escapes workspace root ('{resolved}' is outside '{root_resolved}'). "
+            "Ask the user for explicit permission via `clarify(...)` before patching files outside the workspace."
+        )
+    return resolved
 
 
 def _hint_occurrences(text: str, hint: str) -> int:
@@ -208,6 +220,8 @@ def _apply_hunk_list(
 def dry_run_patch_bundle(
     ops: list[FilePatchOp],
     workspace_root: Path,
+    *,
+    allow_outside_workspace: bool = False,
 ) -> tuple[list[str], dict[str, str | None]]:
     """Validate every operation atomically in memory before touching disk.
 
@@ -234,7 +248,11 @@ def dry_run_patch_bundle(
             return None, str(exc)
 
     for op in ops:
-        abs_src = str(_resolve_target(op.file_path, workspace_root))
+        try:
+            abs_src = str(_resolve_target(op.file_path, workspace_root, allow_outside_workspace=allow_outside_workspace))
+        except ValueError as exc:
+            errors.append(f"[CLARIFICATION REQUIRED] {op.file_path}: {exc}")
+            continue
         if op.kind is PatchOpKind.ADD:
             real_changes += 1
             add_lines = [txt for hunk in op.hunks for pfx, txt in hunk.lines if pfx == "+"]
@@ -264,7 +282,11 @@ def dry_run_patch_bundle(
             if not op.new_path:
                 errors.append(f"{op.file_path}: MOVE missing destination.")
                 continue
-            abs_dst = str(_resolve_target(op.new_path, workspace_root))
+            try:
+                abs_dst = str(_resolve_target(op.new_path, workspace_root, allow_outside_workspace=allow_outside_workspace))
+            except ValueError as exc:
+                errors.append(f"[CLARIFICATION REQUIRED] {op.new_path}: {exc}")
+                continue
             src_text, src_err = _read_overlay(op.file_path)
             if src_err or src_text is None:
                 errors.append(f"{op.file_path}: {src_err}")
@@ -291,6 +313,7 @@ def apply_patch_bundle(
     workspace_root: Path,
     task_id: str = "default",
     checkpoint_dir: Path | None = None,
+    allow_outside_workspace: bool = False,
 ) -> dict[str, Any]:
     """Validate and apply a multi-file V4A patch safely with checkpoint + rollback."""
     ops, parse_err = parse_patch_bundle(patch_text)
@@ -299,20 +322,15 @@ def apply_patch_bundle(
     if not ops:
         return {"success": False, "error": "Empty patch.", "output": "Error: Empty patch provided."}
 
-    errors, staged = dry_run_patch_bundle(ops, workspace_root)
+    errors, staged = dry_run_patch_bundle(ops, workspace_root, allow_outside_workspace=allow_outside_workspace)
     if errors:
         msg = "Patch validation failed (no files modified):\n" + "\n".join(f"  • {e}" for e in errors)
         return {"success": False, "error": msg, "output": msg}
 
-    # Check cross-agent stale reads before mutating existing files
+    # Check cross-agent stale reads & apply atomically while holding sorted locks (no TOCTOU window)
+    from contextlib import ExitStack
     from helpers.agent.tools.editing.concurrent_file_lock import get_file_guard
     guard = get_file_guard()
-    for abs_path in staged:
-        p_obj = Path(abs_path)
-        if p_obj.is_file():
-            stale = guard.detect_stale_write(task_id, str(p_obj))
-            if stale:
-                return {"success": False, "error": stale, "output": f"[Stale Write Blocked] {stale}"}
 
     # Capture pre-patch workspace snapshot if enabled
     try:
@@ -322,7 +340,6 @@ def apply_patch_bundle(
     except Exception:
         store = None
 
-    # Save in-memory backups + pre-patch diagnostic baselines
     backups: dict[str, bytes | None] = {}
     diag_tracker = None
     try:
@@ -331,24 +348,34 @@ def apply_patch_bundle(
     except Exception:
         diag_tracker = None
 
-    for abs_path in staged:
-        p = Path(abs_path)
-        backups[abs_path] = p.read_bytes() if p.is_file() else None
-        if diag_tracker is not None:
-            try:
-                diag_tracker.capture_baseline(abs_path)
-            except Exception:
-                pass
-
     diffs: list[str] = []
     modified: list[str] = []
     created: list[str] = []
     deleted: list[str] = []
 
-    try:
-        for abs_path, new_text in staged.items():
+    with ExitStack() as lock_stack:
+        for abs_path in sorted(staged):
+            lock_stack.enter_context(guard.lock_path(str(Path(abs_path))))
+
+        for abs_path in staged:
+            p_obj = Path(abs_path)
+            if p_obj.is_file():
+                stale = guard.detect_stale_write(task_id, str(p_obj))
+                if stale:
+                    return {"success": False, "error": stale, "output": f"[Stale Write Blocked] {stale}"}
+
+        for abs_path in staged:
             p = Path(abs_path)
-            with guard.lock_path(str(p)):
+            backups[abs_path] = p.read_bytes() if p.is_file() else None
+            if diag_tracker is not None:
+                try:
+                    diag_tracker.capture_baseline(abs_path)
+                except Exception:
+                    pass
+
+        try:
+            for abs_path, new_text in staged.items():
+                p = Path(abs_path)
                 raw_bak = backups[abs_path]
                 old_str = raw_bak.decode("utf-8", errors="replace") if raw_bak is not None else ""
                 if new_text is None:
@@ -380,24 +407,24 @@ def apply_patch_bundle(
                             )
                         )
                     )
-    except Exception as exc:
-        # Roll back partial disk writes cleanly
-        for abs_path, orig_bytes in backups.items():
-            p = Path(abs_path)
-            try:
-                if orig_bytes is None:
-                    if p.is_file():
-                        p.unlink()
-                else:
-                    p.parent.mkdir(parents=True, exist_ok=True)
-                    p.write_bytes(orig_bytes)
-            except OSError:
-                pass
-        return {
-            "success": False,
-            "error": f"Patch apply failed and rolled back cleanly: {exc}",
-            "output": f"Error: Patch failed during write and was rolled back: {exc}",
-        }
+        except Exception as exc:
+            # Roll back partial disk writes cleanly while still holding locks
+            for abs_path, orig_bytes in backups.items():
+                p = Path(abs_path)
+                try:
+                    if orig_bytes is None:
+                        if p.is_file():
+                            p.unlink()
+                    else:
+                        p.parent.mkdir(parents=True, exist_ok=True)
+                        p.write_bytes(orig_bytes)
+                except OSError:
+                    pass
+            return {
+                "success": False,
+                "error": f"Patch apply failed and rolled back cleanly: {exc}",
+                "output": f"Error: Patch failed during write and was rolled back: {exc}",
+            }
 
     summary = f"Patch applied: {len(modified)} modified, {len(created)} created, {len(deleted)} deleted."
     post_notices: list[str] = []

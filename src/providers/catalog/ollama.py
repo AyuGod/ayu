@@ -20,16 +20,23 @@ class OllamaProvider(OpenAICompatibleProvider):
         default_models: list[str] | None = None,
         escalation_models: list[str] | None = None,
     ) -> None:
-        url = base_url or read_env_var("OLLAMA_BASE_URL", "http://localhost:11434/v1")
-        models = default_models or [
-            "llama3.1",
+        url = (base_url or read_env_var("OLLAMA_BASE_URL", "http://localhost:11434/v1") or "http://localhost:11434/v1").strip()
+        env_model = (read_env_var("OLLAMA_MODEL", "") or "").strip()
+        models = list(default_models) if default_models else [
+            "qwen3.5:2b",
             "qwen2.5-coder",
+            "llama3.1",
             "mistral",
         ]
-        esc = escalation_models or [
+        if env_model:
+            models = [env_model] + [m for m in models if m != env_model]
+        esc = list(escalation_models) if escalation_models else [
+            "qwen3.5:2b",
             "qwen2.5-coder",
             "llama3.1",
         ]
+        if env_model and env_model not in esc:
+            esc = [env_model] + esc
         super().__init__(
             name="ollama",
             base_url=url,

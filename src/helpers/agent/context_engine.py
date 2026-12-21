@@ -114,6 +114,16 @@ def evict_stale_media(
     return out, evicted
 
 
+def offload_images_on_overflow(messages: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
+    """Aggressively strip all image/media parts after an overflow/payload rejection."""
+    cleaned, evicted = evict_stale_media(messages, protect_tail=0, keep_recent_images=0)
+    if evicted:
+        for msg in cleaned:
+            if msg.get("content") == "[stale media evicted to preserve context budget]":
+                msg["content"] = "[image offloaded to recover from context/payload limit]"
+    return cleaned, evicted
+
+
 def demote_stale_tail_tools(
     messages: list[dict[str, Any]],
     *,
@@ -271,10 +281,12 @@ def salvage_if_grown(
     if count_transcript_tokens(compacted) < orig_tokens:
         return compacted
 
-    # Hard-salvage: keep head + trimmed summary + protected tail
-    head = list(compacted[:protect_head])
-    tail = list(compacted[-protect_tail:]) if protect_tail > 0 else []
-    summary_msgs = [m for m in compacted[protect_head:len(compacted) - len(tail)] if _SUMMARY_MARKER in str(m.get("content") or "")]
+    # Hard-salvage: keep head + trimmed summary + protected tail (never overlap head/tail)
+    head_end = min(max(0, protect_head), len(compacted))
+    tail_start = max(head_end, len(compacted) - max(0, protect_tail))
+    head = list(compacted[:head_end])
+    tail = list(compacted[tail_start:])
+    summary_msgs = [m for m in compacted[head_end:tail_start] if _SUMMARY_MARKER in str(m.get("content") or "")]
     if summary_msgs:
         s_copy = dict(summary_msgs[-1])
         s_copy["content"] = elide_middle(str(s_copy["content"]), max_chars=1200)
@@ -412,7 +424,7 @@ class AyuContextCompactor(AyuTokenWindow):
         """Run media/reasoning eviction + iterative epistemic summarization + fallback + salvage."""
         staged, _ = evict_stale_media(messages, protect_tail=protect_tail)
         staged, _ = prune_stale_reasoning(staged, protect_tail=protect_tail)
-        trigger = int(self.context_budget_tokens * 0.80)
+        trigger = int(self.context_budget_tokens * self.threshold_ratio)
         if not force and count_transcript_tokens(staged) < trigger:
             return staged
 
@@ -430,8 +442,12 @@ class AyuContextCompactor(AyuTokenWindow):
             if summarizer is not None:
                 prompt_msgs = build_compaction_prompt(middle, prior_summary=prior)
                 try:
-                    raw_digest, _ = await summarizer(prompt_msgs)
-                    digest_text = (raw_digest or "").strip()
+                    raw_digest, finish_reason = await summarizer(prompt_msgs)
+                    if str(finish_reason or "").lower() == "length":
+                        logger.warning("[ContextCompactor] Discarding truncated (length) compaction digest.")
+                        digest_text = ""
+                    else:
+                        digest_text = (raw_digest or "").strip()
                 except Exception as exc:
                     logger.warning("[ContextCompactor] Summarizer failed (%s); using extractive fallback.", exc)
 

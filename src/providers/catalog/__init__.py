@@ -22,6 +22,7 @@ from providers.catalog.openai import OpenAIProvider
 from providers.catalog.openrouter import OpenRouterProvider
 from providers.catalog.perplexity import PerplexityProvider
 from providers.catalog.together import TogetherProvider
+from providers.catalog.vercel import VercelProvider
 from providers.catalog.xai import XAIProvider
 
 CATALOG_PROVIDERS: dict[str, type[BaseLLMProvider]] = {
@@ -35,6 +36,7 @@ CATALOG_PROVIDERS: dict[str, type[BaseLLMProvider]] = {
     "anthropic": AnthropicProvider,
     "mistral": MistralProvider,
     "together": TogetherProvider,
+    "vercel": VercelProvider,
     "xai": XAIProvider,
     "perplexity": PerplexityProvider,
     "cohere": CohereProvider,
@@ -77,6 +79,7 @@ __all__ = [
     "CloudflareProvider",
     "MistralProvider",
     "TogetherProvider",
+    "VercelProvider",
     "XAIProvider",
     "PerplexityProvider",
     "CohereProvider",

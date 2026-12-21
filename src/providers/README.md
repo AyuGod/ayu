@@ -16,7 +16,7 @@ src/
 │   ├── circuit_breaker.py   # Circuit breaker with 0ms in-memory availability checks
 │   ├── health_monitor.py    # Async parallel pings, diagnostics, and latency measurement
 │   ├── __init__.py          # Public package interface re-exporting llm_router
-│   └── catalog/             # Modular provider implementations (14 adapters)
+│   └── catalog/             # Modular provider implementations (15 adapters)
 │       ├── anthropic.py     # Native Anthropic Messages SDK (Claude)
 │       ├── cloudflare.py    # Cloudflare Workers AI
 │       ├── cohere.py        # Native Cohere Command V2 Chat API
@@ -30,6 +30,7 @@ src/
 │       ├── openrouter.py    # OpenRouter Multi-Model Aggregator
 │       ├── perplexity.py    # Perplexity Sonar Search
 │       ├── together.py      # Together AI Open-Source Cloud
+│       ├── vercel.py        # Vercel AI Gateway Multi-Model Aggregator
 │       └── xai.py           # xAI Grok API
 ```
 
@@ -46,6 +47,7 @@ LLM_PROVIDER_ORDER=groq,openrouter,gemini,openai,deepseek
 # API Keys
 GROQ_API_KEY=gsk_...
 OPENROUTER_API_KEY=sk-or-v1-...
+VERCEL_API_KEY=...
 GEMINI_API_KEY=AIzaSy...
 OPENAI_API_KEY=sk-proj-...
 DEEPSEEK_API_KEY=sk-...

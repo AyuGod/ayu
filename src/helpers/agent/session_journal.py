@@ -33,11 +33,30 @@ CREATE TABLE IF NOT EXISTS agent_runs (
     goal TEXT NOT NULL,
     status TEXT NOT NULL,
     transcript_json TEXT NOT NULL,
+    last_good_transcript_json TEXT NOT NULL DEFAULT '[]',
     checklist_json TEXT NOT NULL,
+    task_board_json TEXT NOT NULL DEFAULT '[]',
     step_log_json TEXT NOT NULL,
     updated_at REAL NOT NULL
 )
 """
+
+
+def _is_valid_transcript_list(obj: Any) -> bool:
+    return isinstance(obj, list) and all(isinstance(item, dict) for item in obj)
+
+
+def _infer_recovered_turn(step_log: Any) -> int:
+    if not isinstance(step_log, list):
+        return 0
+    best = 0
+    for entry in step_log:
+        if isinstance(entry, dict):
+            try:
+                best = max(best, int(entry.get("turn") or 0))
+            except (TypeError, ValueError):
+                continue
+    return best
 
 
 class AgentRunJournal:
@@ -55,6 +74,15 @@ class AgentRunJournal:
         conn = self._connect()
         try:
             conn.execute(_CREATE_TABLE_SQL)
+            cols = {row[1] for row in conn.execute("PRAGMA table_info(agent_runs)").fetchall()}
+            if "last_good_transcript_json" not in cols:
+                conn.execute(
+                    "ALTER TABLE agent_runs ADD COLUMN last_good_transcript_json TEXT NOT NULL DEFAULT '[]'"
+                )
+            if "task_board_json" not in cols:
+                conn.execute(
+                    "ALTER TABLE agent_runs ADD COLUMN task_board_json TEXT NOT NULL DEFAULT '[]'"
+                )
             conn.commit()
         finally:
             conn.close()
@@ -67,62 +95,227 @@ class AgentRunJournal:
         status: str,
         transcript: list[dict[str, Any]],
         checklist: list[dict[str, Any]] | None = None,
+        task_board: list[dict[str, Any]] | None = None,
         step_log: list[dict[str, Any]] | None = None,
     ) -> None:
-        """Persist current run state atomically."""
+        """Persist current run state atomically, preserving the last validated transcript."""
+        safe_transcript: list[dict[str, Any]] = []
+        if isinstance(transcript, list):
+            import copy
+            safe_transcript = copy.deepcopy(transcript)
+            scrub_transcript_surrogates(safe_transcript)
+        valid = _is_valid_transcript_list(safe_transcript) and len(safe_transcript) > 0
+        encoded_transcript = json.dumps(safe_transcript, ensure_ascii=False, default=str)
+        encoded_checklist = json.dumps(checklist or [], ensure_ascii=False, default=str)
+        encoded_board = json.dumps(task_board or [], ensure_ascii=False, default=str)
+        encoded_steps = json.dumps(step_log or [], ensure_ascii=False, default=str)
         conn = self._connect()
         try:
-            conn.execute(
-                """
-                INSERT INTO agent_runs (run_id, goal, status, transcript_json, checklist_json, step_log_json, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(run_id) DO UPDATE SET
-                    goal = excluded.goal,
-                    status = excluded.status,
-                    transcript_json = excluded.transcript_json,
-                    checklist_json = excluded.checklist_json,
-                    step_log_json = excluded.step_log_json,
-                    updated_at = excluded.updated_at
-                """,
-                (
-                    str(run_id),
-                    str(goal),
-                    str(status),
-                    json.dumps(transcript, ensure_ascii=False, default=str),
-                    json.dumps(checklist or [], ensure_ascii=False, default=str),
-                    json.dumps(step_log or [], ensure_ascii=False, default=str),
-                    time.time(),
-                ),
-            )
+            if valid:
+                conn.execute(
+                    """
+                    INSERT INTO agent_runs (
+                        run_id, goal, status, transcript_json, last_good_transcript_json,
+                        checklist_json, task_board_json, step_log_json, updated_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(run_id) DO UPDATE SET
+                        goal = excluded.goal,
+                        status = excluded.status,
+                        transcript_json = excluded.transcript_json,
+                        last_good_transcript_json = excluded.last_good_transcript_json,
+                        checklist_json = excluded.checklist_json,
+                        task_board_json = excluded.task_board_json,
+                        step_log_json = excluded.step_log_json,
+                        updated_at = excluded.updated_at
+                    """,
+                    (
+                        str(run_id),
+                        str(goal),
+                        str(status),
+                        encoded_transcript,
+                        encoded_transcript,
+                        encoded_checklist,
+                        encoded_board,
+                        encoded_steps,
+                        time.time(),
+                    ),
+                )
+            else:
+                conn.execute(
+                    """
+                    INSERT INTO agent_runs (
+                        run_id, goal, status, transcript_json, last_good_transcript_json,
+                        checklist_json, task_board_json, step_log_json, updated_at
+                    )
+                    VALUES (?, ?, ?, ?, '[]', ?, ?, ?, ?)
+                    ON CONFLICT(run_id) DO UPDATE SET
+                        goal = excluded.goal,
+                        status = excluded.status,
+                        transcript_json = excluded.transcript_json,
+                        checklist_json = excluded.checklist_json,
+                        task_board_json = excluded.task_board_json,
+                        step_log_json = excluded.step_log_json,
+                        updated_at = excluded.updated_at
+                    """,
+                    (
+                        str(run_id),
+                        str(goal),
+                        str(status),
+                        encoded_transcript,
+                        encoded_checklist,
+                        encoded_board,
+                        encoded_steps,
+                        time.time(),
+                    ),
+                )
             conn.commit()
+            if status in ("completed", "failed", "exhausted", "timeout", "interrupted"):
+                try:
+                    conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                except Exception:
+                    pass
         finally:
             conn.close()
 
+        if status in ("completed", "failed", "exhausted", "timeout") and valid:
+            try:
+                from helpers.agent.session_recall import SessionRecallIndex
+
+                SessionRecallIndex(db_path=self.db_path).index_run(
+                    run_id,
+                    goal=goal,
+                    status=status,
+                    transcript=transcript,
+                )
+            except Exception as exc:
+                logger.debug("[SessionJournal] FTS5 index skipped: %s", exc)
+
     def load_for_resume(self, run_id: str) -> dict[str, Any] | None:
-        """Load and repair a persisted run snapshot for clean continuation."""
+        """Load and repair a persisted run snapshot, falling back to `last_good_transcript_json`."""
         conn = self._connect()
         try:
             row = conn.execute(
-                "SELECT run_id, goal, status, transcript_json, checklist_json, step_log_json, updated_at "
+                "SELECT run_id, goal, status, transcript_json, last_good_transcript_json, "
+                "checklist_json, task_board_json, step_log_json, updated_at "
                 "FROM agent_runs WHERE run_id = ?",
                 (str(run_id),),
             ).fetchone()
             if row is None:
                 return None
-            transcript = json.loads(row[3] or "[]")
-            if isinstance(transcript, list):
-                scrub_transcript_surrogates(transcript)
-                seal_dangling_tool_calls(transcript, "[Previous run interrupted; resuming.]")
-            else:
-                transcript = []
+
+            recovered_from_backup = False
+            try:
+                transcript = json.loads(row[3] or "[]")
+                if not _is_valid_transcript_list(transcript):
+                    raise ValueError("transcript is not a list of dicts")
+                if len(transcript) == 0:
+                    backup_candidate = json.loads(row[4] or "[]")
+                    if _is_valid_transcript_list(backup_candidate) and len(backup_candidate) > 0:
+                        logger.warning(
+                            "[SessionJournal] Empty primary transcript for run '%s'; falling back to last_good snapshot.",
+                            run_id,
+                        )
+                        transcript = backup_candidate
+                        recovered_from_backup = True
+            except (ValueError, TypeError) as exc:
+                logger.warning(
+                    "[SessionJournal] Corrupt transcript for run '%s' (%s); falling back to last_good snapshot.",
+                    run_id,
+                    exc,
+                )
+                recovered_from_backup = True
+                try:
+                    transcript = json.loads(row[4] or "[]")
+                except (ValueError, TypeError):
+                    transcript = []
+                if not _is_valid_transcript_list(transcript):
+                    transcript = []
+
+            scrub_transcript_surrogates(transcript)
+            seal_dangling_tool_calls(transcript, "[Previous run interrupted; resuming.]")
+
+            try:
+                checklist = json.loads(row[5] or "[]")
+            except (ValueError, TypeError):
+                checklist = []
+            try:
+                task_board = json.loads(row[6] or "[]")
+            except (ValueError, TypeError):
+                task_board = []
+            try:
+                step_log = json.loads(row[7] or "[]")
+            except (ValueError, TypeError):
+                step_log = []
+
             return {
                 "run_id": row[0],
                 "goal": row[1],
                 "status": row[2],
                 "transcript": transcript,
-                "checklist": json.loads(row[4] or "[]"),
-                "step_log": json.loads(row[5] or "[]"),
-                "updated_at": float(row[6] or 0.0),
+                "checklist": checklist if isinstance(checklist, list) else [],
+                "task_board": task_board if isinstance(task_board, list) else [],
+                "step_log": step_log if isinstance(step_log, list) else [],
+                "recovered_turn": _infer_recovered_turn(step_log),
+                "recovered_from_backup": recovered_from_backup,
+                "updated_at": float(row[8] or 0.0),
+            }
+        finally:
+            conn.close()
+
+    def list_runs(
+        self,
+        *,
+        status: str | None = None,
+        limit: int = 20,
+    ) -> list[dict[str, Any]]:
+        """List recent run summaries without loading full transcripts."""
+        safe_limit = max(1, min(200, int(limit)))
+        conn = self._connect()
+        try:
+            if status:
+                rows = conn.execute(
+                    "SELECT run_id, goal, status, updated_at FROM agent_runs "
+                    "WHERE status = ? ORDER BY updated_at DESC LIMIT ?",
+                    (str(status), safe_limit),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT run_id, goal, status, updated_at FROM agent_runs "
+                    "ORDER BY updated_at DESC LIMIT ?",
+                    (safe_limit,),
+                ).fetchall()
+            return [
+                {
+                    "run_id": r[0],
+                    "goal": r[1],
+                    "status": r[2],
+                    "updated_at": float(r[3] or 0.0),
+                }
+                for r in rows
+            ]
+        finally:
+            conn.close()
+
+
+    def get_db_summary(self) -> dict[str, Any]:
+        """Return row counts across the unified SQLite DB and file size in bytes."""
+        conn = self._connect()
+        try:
+            def _safe_count(table: str) -> int:
+                try:
+                    row = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()
+                    return int(row[0] or 0) if row else 0
+                except Exception:
+                    return 0
+
+            size_bytes = self.db_path.stat().st_size if self.db_path.is_file() else 0
+            return {
+                "db_path": str(self.db_path),
+                "size_bytes": size_bytes,
+                "runs": _safe_count("agent_runs"),
+                "goals": _safe_count("agent_goals"),
+                "fts_docs": _safe_count("agent_runs_fts"),
             }
         finally:
             conn.close()

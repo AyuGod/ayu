@@ -29,6 +29,7 @@ logger = logging.getLogger("AYU.Routers.LLMRouter")
 DEFAULT_CASCADE_ORDER: list[str] = [
     "groq",
     "openrouter",
+    "vercel",
     "gemini",
     "cloudflare",
     "openai",

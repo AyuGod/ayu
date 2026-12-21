@@ -89,6 +89,10 @@ SDK_DIR = PACKAGES_DIR / "sdk"
 TERMINAL_SDK_ROOT = SDK_DIR / "terminal"
 TERMINAL_SDK_SRC = TERMINAL_SDK_ROOT / "src"
 SKILLS_DIR = PACKAGES_DIR / "skills"
+CREATED_SKILLS_DIR = SKILLS_DIR / "created"
+CREATED_SCRIPTS_DIR = PACKAGES_DIR / "scripts"
+CREATED_SKILLS_DIR.mkdir(parents=True, exist_ok=True)
+CREATED_SCRIPTS_DIR.mkdir(parents=True, exist_ok=True)
 MODELS_DIR = DOT_CONFIG_DIR / "models"
 MODELS_DIR.mkdir(parents=True, exist_ok=True)
 MEDIAPIPE_MODELS_DIR = MODELS_DIR / "mediapipe"
@@ -110,6 +114,7 @@ LIVE_SESSION_STATE_FILE = STATE_DIR / "live-session.json"
 PIDS_FILE = AYU_DIR / "pids.json"
 STATE_FILE = AYU_DIR / "state.json"
 DELIVERABLES_DIR = AYU_DIR / "deliverables"
+AGENT_WORKSPACE_DIR = AYU_DIR / "workspace"
 CALL_REPORTS_DIR = DELIVERABLES_DIR / "call_reports"
 STUDY_SESSIONS_DIR = DELIVERABLES_DIR / "study_sessions"
 STUDY_HISTORY_FILE = STUDY_SESSIONS_DIR / "study_history.json"
@@ -454,7 +459,7 @@ def get_config_path(*subpaths: str | Path, ensure_parent: bool = False) -> Path:
 
 def ensure_config_dirs() -> None:
     """Ensure all standard config directories exist on disk."""
-    for d in (CONFIG_DIR, USER_CONFIG_DIR, INSTA_CONFIG_DIR, AYU_DIR, LOGS_DIR, STATE_DIR, PROACTIVE_DIR, ROUTINE_DIR):
+    for d in (CONFIG_DIR, USER_CONFIG_DIR, INSTA_CONFIG_DIR, AYU_DIR, AGENT_WORKSPACE_DIR, LOGS_DIR, STATE_DIR, PROACTIVE_DIR, ROUTINE_DIR):
         d.mkdir(parents=True, exist_ok=True)
 
 

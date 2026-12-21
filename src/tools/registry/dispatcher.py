@@ -131,6 +131,38 @@ auto_discover_mirror_routes()
 
 # ── Central Dispatch Function ─────────────────────────────────────────────────
 
+def _coerce_llm_args(args: dict[str, Any]) -> dict[str, Any]:
+    """Normalize stringified booleans/nulls/JSON-lists emitted by non-native tool callers."""
+    out: dict[str, Any] = {}
+    for k, v in args.items():
+        if isinstance(v, str):
+            s = v.strip()
+            low = s.lower()
+            if low == "true":
+                out[k] = True
+                continue
+            if low == "false":
+                out[k] = False
+                continue
+            if low in ("null", "none"):
+                out[k] = None
+                continue
+            if k in ("start_line", "end_line", "max_lines", "max_results", "timeout", "offset", "limit", "max_turns", "item_id", "task_id"):
+                if s.lstrip("-").isdigit():
+                    out[k] = int(s)
+                    continue
+            if s.startswith("[") and s.endswith("]"):
+                try:
+                    parsed = json.loads(s)
+                    if isinstance(parsed, list):
+                        out[k] = parsed
+                        continue
+                except (ValueError, TypeError):
+                    pass
+        out[k] = v
+    return out
+
+
 async def dispatch_tool(
     name: str,
     args: dict[str, Any] | None = None,
@@ -142,7 +174,7 @@ async def dispatch_tool(
     """
     ctx = context or {}
     clean_name = (name or "").strip()
-    clean_args = dict(args or {})
+    clean_args = _coerce_llm_args(dict(args or {}))
 
     # 0. Deferred Tool Discovery & Execution Bridge (tool_search / tool_describe / tool_call)
     from tools.registry.catalog_index import (
@@ -231,31 +263,35 @@ async def dispatch_tool(
         logger.warning("[Dispatcher:PreFlight] Interceptor notice: %s", intercept_err)
 
     # 1.1 Cognitive Security & Provenance ActionGate (Stage P-28 / P-29) via core.guardrails
+    # Exempt `clarify` (must never block asking the user) and autonomous `tool_scope="dev"`
+    # runs (which enforce their own Tier-3 safety gate, plan_only, and workspace containment).
     _cog_bridge = None
-    try:
-        from core.cognitive_bridge import get_cognitive_bridge
-        from core.guardrails import authorize_tool_safe
+    _tool_scope = str(ctx.get("tool_scope") or "").strip().lower()
+    if clean_name != "clarify" and _tool_scope != "dev":
+        try:
+            from core.cognitive_bridge import get_cognitive_bridge
+            from core.guardrails import authorize_tool_safe
 
-        _cog_bridge = get_cognitive_bridge()
-        auth_res = authorize_tool_safe(clean_name, clean_args, context=ctx)
-        if not auth_res["allowed"]:
-            logger.warning(
-                "[Dispatcher:CognitiveGate] Blocked '%s' (verdict=%s, reason=%s)",
-                clean_name,
-                auth_res["verdict"],
-                auth_res["reason"],
-            )
-            return {
-                "success": False,
-                "blocked_by_cognitive_gate": True,
-                "verdict": auth_res["verdict"],
-                "requires_confirmation": auth_res["requires_confirmation"],
-                "why_card": auth_res["why_card"],
-                "error": f"Blocked by Cognitive Security Gate ({auth_res['verdict']}): {auth_res['reason']}",
-                "output": f"Action '{clean_name}' blocked pending confirmation ({auth_res['verdict']}): {auth_res['reason']}",
-            }
-    except Exception as gate_err:
-        logger.debug("[Dispatcher:CognitiveGate] Pre-flight gate note: %s", gate_err)
+            _cog_bridge = get_cognitive_bridge()
+            auth_res = authorize_tool_safe(clean_name, clean_args, context=ctx)
+            if not auth_res["allowed"]:
+                logger.warning(
+                    "[Dispatcher:CognitiveGate] Blocked '%s' (verdict=%s, reason=%s)",
+                    clean_name,
+                    auth_res["verdict"],
+                    auth_res["reason"],
+                )
+                return {
+                    "success": False,
+                    "blocked_by_cognitive_gate": True,
+                    "verdict": auth_res["verdict"],
+                    "requires_confirmation": auth_res["requires_confirmation"],
+                    "why_card": auth_res["why_card"],
+                    "error": f"Blocked by Cognitive Security Gate ({auth_res['verdict']}): {auth_res['reason']}",
+                    "output": f"Action '{clean_name}' blocked pending confirmation ({auth_res['verdict']}): {auth_res['reason']}",
+                }
+        except Exception as gate_err:
+            logger.debug("[Dispatcher:CognitiveGate] Pre-flight gate note: %s", gate_err)
 
     # 1.2 Pre-Flight Universal Experiential Grounding & DoubtClarifier (<15ms, no network LLM)
     already_clarified = bool(clean_args.pop("_clarified", False))

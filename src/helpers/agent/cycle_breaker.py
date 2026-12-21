@@ -37,8 +37,6 @@ PROGRESS_TOOL_ALLOWLIST = frozenset({
     "edit_file",
     "patch_files",
     "workspace_checkpoint",
-    "ayu_exec_code",
-    "bash__run_script",
 })
 
 

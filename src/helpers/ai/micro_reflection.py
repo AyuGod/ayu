@@ -166,8 +166,11 @@ async def micro_reflect_and_heal(
                 except Exception as exc:
                     logger.debug("[MicroReflection] Secondary retry failed: %s", exc)
 
-    # ── Recovery Strategy 3: Large CLI Output Distillation ───────────────────────
-    if is_success and len(output) > 500:
+    # ── Recovery Strategy 3: Large CLI Output Distillation (Voice/TTS only) ──────
+    # Never truncate tool outputs for autonomous coding agents (`tool_scope == "dev"`):
+    # they need full file contents, diffs, and pytest tracebacks to act accurately.
+    tool_scope = str((context or {}).get("tool_scope") or "").strip().lower()
+    if tool_scope != "dev" and is_success and len(output) > 500:
         distilled = distill_spoken_output(output)
         if distilled != output:
             initial_result["output"] = distilled

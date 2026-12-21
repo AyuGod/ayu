@@ -21,19 +21,23 @@ from pathlib import Path
 from typing import Any
 
 from core.config import (
+    AGENT_WORKSPACE_DIR,
     HELPERS_DIR,
-)
-from core.config import (
-    PROJECT_ROOT as _WORKSPACE_ROOT,
 )
 
 _CURRENT_DIR = HELPERS_DIR / "agent"
 
+from helpers.agent.cache_keepalive import (
+    KEEPALIVE_TOOL_NAMES,
+    run_with_cache_keepalive,
+)
 from helpers.agent.call_inspector import (
     collapse_duplicate_calls,
     collect_declared_tool_names,
     inspect_proposed_calls,
 )
+from helpers.agent.progress_monitor import SilenceProgressMonitor
+from helpers.agent.profiles import AgentProfile, resolve_profile
 from helpers.agent.cycle_breaker import ActionCycleBreaker
 from helpers.agent.execution_ledger import AttemptRecoveryFlags, StepQuota
 from helpers.agent.fault_handler import categorize_runtime_fault, repair_encoding_fault
@@ -50,6 +54,11 @@ from helpers.agent.output_sentinel import (
     LengthCutoffMonitor,
     extract_visible_reply,
 )
+from helpers.agent.goal_tracker import (
+    GOAL_MANAGE_SCHEMA,
+    AgentGoalStore,
+    execute_goal_manage_tool,
+)
 from helpers.agent.scoped_guides import DirectoryGuideLoader
 from helpers.agent.session_journal import AgentRunJournal
 from helpers.agent.subagent_spawner import (
@@ -58,7 +67,25 @@ from helpers.agent.subagent_spawner import (
     AyuSubagentSpawner,
     SubtaskRequest,
 )
-from helpers.agent.context_engine import AyuContextCompactor
+from helpers.agent.task_board import (
+    TEAM_BOARD_SCHEMA,
+    SharedTaskBoard,
+    execute_team_board_tool,
+)
+from helpers.agent.context_engine import (
+    AyuContextCompactor,
+    offload_images_on_overflow,
+)
+from helpers.agent.session_recall import (
+    RECALL_PAST_RUNS_SCHEMA,
+    SessionRecallIndex,
+    execute_recall_tool,
+)
+from helpers.agent.working_memory import (
+    WORKING_MEMORY_SCHEMA,
+    WorkingMemoryFile,
+    execute_working_memory_tool,
+)
 from helpers.agent.tools.diagnostics.verification_ledger import (
     check_completion_readiness,
     get_verification_ledger,
@@ -83,7 +110,7 @@ from tools.registry.tool import dispatch_tool, get_tools
 logger = logging.getLogger("AYU.Agent.Runner")
 
 _DESTRUCTIVE_PATTERN = re.compile(
-    r"\b(rm\s+-rf|rmdir\s+/[sq]|Remove-Item\s+.*-Recurse|del\s+/[fqs]|git\s+reset\s+--hard|git\s+clean\s+-[fxd]+|format\s+[a-z]:|diskpart|taskkill\s+/f)\b",
+    r"\b(rm\s+-[a-z]*r[a-z]*f|rm\s+-r\s+-f|rmdir\s+/[sq]|Remove-Item\s+.*-(?:Recurse|Force)|del\s+/[fqs]|git\s+reset\s+--hard|git\s+clean\s+-[fxd]+|shutil\.rmtree|format\s+[a-z]:|diskpart|taskkill\s+/f)\b",
     re.IGNORECASE,
 )
 
@@ -112,6 +139,10 @@ AVAILABLE CAPABILITIES:
 - todo_manage(action, item, item_id): Track structured subtasks (`add`, `complete`, `fail`, `list`).
 - scratchpad_note(action, key, value): Store/recall working notes for this run.
 - delegate_subtask(goal, max_turns, read_only): Delegate a bounded subtask to a child DevAgent.
+- tool_search(query) / tool_describe(names) / tool_call(name, arguments): Discover and invoke deferred external MCP tools on demand.
+- team_board(action, title, task_id, blocked_by, result): Coordinate shared subtasks with dependencies across parent and child agents.
+- working_memory(action, content): Read/write/append persistent working_memory.md (survives compaction).
+- recall_past_runs(query, limit): Search past journaled runs via SQLite FTS5 (when journaling is enabled).
 
 STRICT EXECUTION PROTOCOL:
 1. INVESTIGATE FIRST: Inspect files using read_file or search_files before making changes.
@@ -120,6 +151,11 @@ STRICT EXECUTION PROTOCOL:
 4. REPETITION FORBIDDEN: If an action fails, adjust your hypothesis before retrying.
 5. TERMINATION: When verified complete, emit [GOAL_ACHIEVED] followed by an executive summary.
 6. BLOCKERS: If blocked by an unresolvable roadblock, emit [GOAL_FAILED] and explain why.
+7. OUTPUT DIRECTORY CONVENTION (NEVER DUMP NEW FILES IN WORKSPACE ROOT):
+   - Newly created skills -> `src/packages/skills/created/<skill_name>.py`
+   - Newly created standalone scripts/utilities -> `src/packages/scripts/<script_name>.py`
+   - Only place files elsewhere if the user explicitly names a different path or you are editing an existing project module.
+   - Always run a syntax/smoke test on every created script or skill before declaring completion.
 """
 
 
@@ -160,18 +196,46 @@ class DevAgent:
         delegation_depth: int = 0,
         enable_journal: bool = False,
         journal_db_path: Path | None = None,
+        enable_meter_line: bool = True,
+        enable_progress_reminders: bool = True,
+        enable_cache_keepalive: bool = True,
+        keepalive_interval_s: float = 240.0,
+        task_board: SharedTaskBoard | None = None,
+        goal_store: AgentGoalStore | None = None,
+        active_goal_id: str | None = None,
+        profile: str | AgentProfile | None = None,
+        enable_working_memory: bool = True,
+        run_id: str | None = None,
     ) -> None:
-        self.workspace_root = workspace_root or _WORKSPACE_ROOT
+        resolved_profile = resolve_profile(profile)
+        self.profile = resolved_profile
+        self.workspace_root = Path(workspace_root) if workspace_root is not None else AGENT_WORKSPACE_DIR
+        self.workspace_root.mkdir(parents=True, exist_ok=True)
         self.sandbox = CodeSandboxTool(workspace_root=self.workspace_root, timeout=timeout_seconds)
         self.cycle_breaker = ActionCycleBreaker(max_consecutive_errors=3, history_window=8)
         self.token_window = AyuContextCompactor(
             context_budget_tokens=context_budget_tokens,
             spill_dir=self.workspace_root / ".logs" / ".ayu" / "exec_cache",
         )
+        self.progress_monitor = SilenceProgressMonitor()
+        self.enable_meter_line = enable_meter_line and resolved_profile.enable_meter_line
+        self.enable_progress_reminders = (
+            enable_progress_reminders and resolved_profile.enable_progress_reminders
+        )
+        self.enable_cache_keepalive = enable_cache_keepalive
+        self.keepalive_interval_s = keepalive_interval_s
+        self.task_board: SharedTaskBoard = task_board if task_board is not None else SharedTaskBoard()
+        self.goal_store = goal_store
+        self.active_goal_id = active_goal_id
+        self.enable_working_memory = enable_working_memory
+        self._stable_run_id = (run_id or "").strip() or f"dev_{id(self)}"
+        self.working_memory = WorkingMemoryFile(
+            self.workspace_root / ".logs" / ".ayu" / "memory" / f"{self._stable_run_id}.md"
+        )
         self.guide_loader = DirectoryGuideLoader(self.workspace_root)
         self.checklist = AyuTaskChecklist()
         self.working_notes = AyuWorkingNotes()
-        self.verify_on_stop = verify_on_stop
+        self.verify_on_stop = verify_on_stop and resolved_profile.verify_on_stop
         self.max_turns = max_turns
         self.confirm_callback = confirm_callback
         self.max_tokens_per_turn = max_tokens_per_turn
@@ -197,9 +261,23 @@ class DevAgent:
             deferred=deferred_tools,
         )
         inline_tools = list(INLINE_TOOL_SCHEMAS)
+        inline_tools.append(TEAM_BOARD_SCHEMA)
+        if self.enable_working_memory:
+            inline_tools.append(WORKING_MEMORY_SCHEMA)
+        if self.goal_store is not None and self.active_goal_id:
+            inline_tools.append(GOAL_MANAGE_SCHEMA)
+        if enable_journal:
+            inline_tools.append(RECALL_PAST_RUNS_SCHEMA)
         if self.delegation_depth < MAX_DELEGATION_DEPTH:
             inline_tools.append(DELEGATE_SUBTASK_SCHEMA)
-        self.tools = list(base_tools) + inline_tools
+        combined_tools = list(base_tools) + inline_tools
+        if resolved_profile.allowed_tools is not None:
+            combined_tools = [
+                t
+                for t in combined_tools
+                if ((t.get("function") or {}).get("name") or t.get("name")) in resolved_profile.allowed_tools
+            ]
+        self.tools = combined_tools
         self.valid_tool_names = collect_declared_tool_names(self.tools)
         self.registry = get_provider_registry()
 
@@ -208,8 +286,10 @@ class DevAgent:
             depth=self.delegation_depth,
             preferred_provider=self.preferred_provider,
             preferred_model=self.preferred_model,
+            task_board=self.task_board,
         )
         self.journal = AgentRunJournal(db_path=journal_db_path) if enable_journal else None
+        self.recall_index = SessionRecallIndex(db_path=self.journal.db_path) if self.journal is not None else None
 
     def request_interrupt(self) -> None:
         """Signal cooperative cancellation to this agent and any active child agents."""
@@ -236,6 +316,8 @@ class DevAgent:
         """Answer a side question using a read-only snapshot without mutating live context."""
         snapshot = copy.deepcopy(self._live_messages)
         while snapshot and snapshot[-1].get("role") != "assistant":
+            snapshot.pop()
+        while snapshot and snapshot[-1].get("role") == "assistant" and snapshot[-1].get("tool_calls"):
             snapshot.pop()
         if not snapshot:
             snapshot = [{"role": "system", "content": "Answer concisely based on the current goal."}]
@@ -274,7 +356,7 @@ class DevAgent:
         return True, None
 
     def _persist_journal(self, run_id: str, goal: str, status: str, messages: list[dict[str, Any]], turn_log: list[dict[str, Any]]) -> None:
-        if status in ("completed", "failed", "interrupted"):
+        if status in ("completed", "failed", "interrupted", "timeout", "exhausted"):
             try:
                 from brain.awareness.proactive.system.runtime_signals import (
                     emit_job_completion_signal,
@@ -295,6 +377,7 @@ class DevAgent:
                 status=status,
                 transcript=messages,
                 checklist=self.checklist.to_list(),
+                task_board=self.task_board.to_list(),
                 step_log=turn_log,
             )
         except Exception as exc:
@@ -315,6 +398,7 @@ class DevAgent:
         self.guide_loader.reset()
         self.checklist.reset()
         self.working_notes.reset()
+        self.progress_monitor.reset()
         get_verification_ledger().reset_task(self.task_id, self.workspace_root)
 
         active_providers = self.registry.get_active_providers(preferred_provider=self.preferred_provider)
@@ -338,10 +422,17 @@ class DevAgent:
             if loaded and loaded.get("transcript"):
                 messages = loaded["transcript"]
                 self.checklist.load_items(loaded.get("checklist") or [])
+                self.task_board.load_items(loaded.get("task_board") or [])
                 turn_log = loaded.get("step_log") or []
 
         if not messages:
-            system_inst = AUTONOMOUS_SYSTEM_PROMPT.format(goal=goal)
+            prompt_tpl = self.profile.system_prompt_override or AUTONOMOUS_SYSTEM_PROMPT
+            system_inst = prompt_tpl.format(goal=goal)
+            if self.goal_store is not None and self.active_goal_id:
+                system_inst = (
+                    f"{system_inst}\n- goal_manage(action, progress_summary): "
+                    "Read or update the active multi-round goal."
+                )
             if plan_only:
                 system_inst = f"{system_inst}\n\n{build_plan_mode_directive(goal)}"
             messages = [
@@ -356,8 +447,26 @@ class DevAgent:
         blank_monitor = BlankReplyMonitor(max_retries=2)
         cutoff_monitor = LengthCutoffMonitor(max_continuations=3)
         invalid_tool_streak = 0
+        last_provider_used = ""
+        last_model_used = ""
         pending_verification_reply: str | None = None
         effective_max_tokens = self.max_tokens_per_turn
+
+        def _build_result(success: bool, turns: int, summary: str) -> dict[str, Any]:
+            return {
+                "success": success,
+                "turns": turns,
+                "summary": summary,
+                "history": turn_log,
+                "provider": last_provider_used,
+                "model": last_model_used,
+                "token_usage": {
+                    "last_prompt_tokens": self.token_window.last_prompt_tokens,
+                    "total_prompt_tokens": self.token_window.total_prompt_tokens,
+                    "total_cached_tokens": self.token_window.total_cached_tokens,
+                    "total_completion_tokens": self.token_window.total_completion_tokens,
+                },
+            }
 
         async def _compact_digest(summary_msgs: list[dict[str, Any]]) -> tuple[str, str]:
             resp = await dispatch_llm_completion(
@@ -416,7 +525,12 @@ class DevAgent:
 
             scrub_transcript_surrogates(messages)
             messages = self.token_window.proactive_prune(messages)
+            pre_compact_len = len(messages)
             messages = await self.token_window.compact_transcript(messages, summarizer=_compact_digest)
+            if self.enable_working_memory and len(messages) < pre_compact_len:
+                wm_block = self.working_memory.render_injection_block()
+                if wm_block:
+                    self.token_window.queue_advisory(wm_block)
             self._live_messages = messages
 
             try:
@@ -434,6 +548,8 @@ class DevAgent:
                     label="LLM completion",
                 )
                 self.token_window.record_usage(assistant_msg.usage_tokens)
+                last_provider_used = str(getattr(assistant_msg, "provider_name", "") or last_provider_used)
+                last_model_used = str(getattr(assistant_msg, "model_name", "") or last_model_used)
                 effective_max_tokens = self.max_tokens_per_turn
             except Exception as gen_err:
                 fault_kind = categorize_runtime_fault(gen_err)
@@ -448,10 +564,19 @@ class DevAgent:
                     quota.refund()
                     continue
                 if fault_kind in ("context_overflow", "payload_too_large") and recovery_flags.overflow_compactions < 2:
-                    logger.warning("[DevAgent] Overflow (%s); forcing compaction and retrying.", fault_kind)
-                    messages = await self.token_window.compact_transcript(
-                        messages, summarizer=_compact_digest, force=True
-                    )
+                    logger.warning("[DevAgent] Overflow (%s); attempting image offload / compaction.", fault_kind)
+                    offloaded, n_evicted = offload_images_on_overflow(messages)
+                    if n_evicted > 0:
+                        logger.info("[DevAgent] Offloaded %d image/media part(s); retrying without summarization.", n_evicted)
+                        messages = offloaded
+                    else:
+                        messages = await self.token_window.compact_transcript(
+                            messages, summarizer=_compact_digest, force=True
+                        )
+                        if self.enable_working_memory:
+                            wm_block = self.working_memory.render_injection_block()
+                            if wm_block:
+                                self.token_window.queue_advisory(wm_block)
                     self._live_messages = messages
                     recovery_flags.overflow_compactions += 1
                     quota.refund()
@@ -509,12 +634,7 @@ class DevAgent:
                         continue
                     summary = full_text.split("[GOAL_ACHIEVED]", 1)[1].strip()
                     self._persist_journal(run_id, goal, "completed", messages, turn_log)
-                    return {
-                        "success": True,
-                        "turns": turn,
-                        "summary": summary or full_text,
-                        "history": turn_log,
-                    }
+                    return _build_result(True, turn, summary or full_text)
 
                 if "[GOAL_FAILED]" in full_text:
                     summary = full_text.split("[GOAL_FAILED]", 1)[1].strip()
@@ -541,6 +661,8 @@ class DevAgent:
                             "summary": "Model returned repeated blank responses with no actionable output.",
                             "history": turn_log,
                         }
+                else:
+                    blank_monitor.reset()
 
                 nudge_extra = self.token_window.drain_advisories()
                 prompt_next = (
@@ -556,6 +678,9 @@ class DevAgent:
             # ── Path B: Tool-calling round ──────────────────────────────────────
             blank_monitor.reset()
             cutoff_monitor.reset()
+            if self.enable_progress_reminders:
+                visible_progress, _ = extract_visible_reply(response_text)
+                self.progress_monitor.observe(visible_progress)
 
             deduped_calls = collapse_duplicate_calls(raw_tool_calls)
             report, invalid_tool_streak = inspect_proposed_calls(
@@ -624,12 +749,36 @@ class DevAgent:
                     )
                     if inline_res is not None:
                         tool_output = str(inline_res.get("output") or "")
+                    elif fn_name.strip().lower() == "team_board":
+                        board_res = execute_team_board_tool(
+                            fn_args,
+                            board=self.task_board,
+                            agent_id=self.task_id,
+                        )
+                        tool_output = str(board_res.get("output") or "")
+                    elif (
+                        fn_name.strip().lower() == "goal_manage"
+                        and self.goal_store is not None
+                        and self.active_goal_id
+                    ):
+                        goal_res = execute_goal_manage_tool(
+                            fn_args,
+                            goal_store=self.goal_store,
+                            goal_id=self.active_goal_id,
+                        )
+                        tool_output = str(goal_res.get("output") or "")
+                    elif fn_name.strip().lower() == "working_memory" and self.enable_working_memory:
+                        wm_res = execute_working_memory_tool(fn_args, memory=self.working_memory)
+                        tool_output = str(wm_res.get("output") or "")
+                    elif fn_name.strip().lower() == "recall_past_runs" and self.recall_index is not None:
+                        rec_res = execute_recall_tool(fn_args, recall=self.recall_index)
+                        tool_output = str(rec_res.get("output") or "")
                     elif fn_name.strip().lower() == "delegate_subtask":
                         sub_res = await self.spawner.spawn(
                             SubtaskRequest(
                                 goal=str(fn_args.get("goal") or ""),
                                 max_turns=int(fn_args.get("max_turns") or 6),
-                                read_only=bool(fn_args.get("read_only", False)),
+                                read_only=True if plan_only else bool(fn_args.get("read_only", False)),
                             )
                         )
                         tool_output = str(sub_res.get("output") or "")
@@ -645,7 +794,7 @@ class DevAgent:
                                 self.cycle_breaker.record_outcome(exit_code=1, has_error=True, tool_name=fn_name, args=fn_args)
                             else:
                                 try:
-                                    exec_res = await await_with_deadline(
+                                    tool_coro = await_with_deadline(
                                         dispatch_tool(
                                             name=fn_name,
                                             args=fn_args,
@@ -660,6 +809,38 @@ class DevAgent:
                                         timeout_s=self.step_timeout_seconds,
                                         label=f"tool:{fn_name}",
                                     )
+                                    if self.enable_cache_keepalive and fn_name.strip().lower() in KEEPALIVE_TOOL_NAMES:
+                                        _keep_provider = str(
+                                            getattr(assistant_msg, "provider_name", "")
+                                            or (self.preferred_provider or "")
+                                        )
+                                        _keep_model = str(
+                                            getattr(assistant_msg, "model_name", "")
+                                            or (self.preferred_model or "")
+                                        )
+                                        _keep_msgs = copy.deepcopy(messages)
+
+                                        async def _ping_cache() -> None:
+                                            await dispatch_llm_completion(
+                                                messages=_keep_msgs,
+                                                tools=self.tools,
+                                                max_tokens=1,
+                                                temperature=0.0,
+                                                preferred_provider=_keep_provider or None,
+                                                preferred_model=_keep_model or None,
+                                            )
+
+                                        exec_res = await run_with_cache_keepalive(
+                                            tool_coro,
+                                            enabled=True,
+                                            provider_name=_keep_provider,
+                                            model_name=_keep_model,
+                                            ping_fn=_ping_cache,
+                                            interval_s=self.keepalive_interval_s,
+                                            is_interrupted=lambda: self._interrupt_requested,
+                                        )
+                                    else:
+                                        exec_res = await tool_coro
                                     is_success = bool(exec_res.get("success", False))
                                     exit_code = int(exec_res.get("exit_code", 0 if is_success else 1))
                                     tool_output = self.cycle_breaker.stub_duplicate_output(
@@ -689,6 +870,18 @@ class DevAgent:
                     tool_output = f"{tool_output.rstrip()}\n\n{guide_block}" if tool_output.strip() else guide_block
 
                 if idx_tc == n_valid - 1:
+                    if self.enable_progress_reminders:
+                        reminder = self.progress_monitor.pop_reminder()
+                        if reminder:
+                            self.token_window.queue_advisory(reminder)
+                    if self.enable_meter_line:
+                        self.token_window.queue_advisory(
+                            self.token_window.format_meter_line(
+                                turn=turn,
+                                max_turns=self.max_turns,
+                                elapsed_s=wall_clock.elapsed_seconds,
+                            )
+                        )
                     tool_output = self.token_window.fold_advisory_into_observation(tool_output)
 
                 step_record = {

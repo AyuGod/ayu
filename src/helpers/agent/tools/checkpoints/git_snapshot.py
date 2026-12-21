@@ -306,6 +306,30 @@ class WorkspaceCheckpointStore:
         if not ok_add:
             return None
 
+        # Enforce max_file_size_mb: unstage oversized files before write-tree
+        max_bytes = int(max(1.0, float(self.max_file_size_mb)) * 1024 * 1024)
+        ok_ls, ls_out, _ = _run_git(
+            ["ls-files", "--cached", "-z"], store, abs_str, index_file=idx_file
+        )
+        if ok_ls and ls_out:
+            oversized: list[str] = []
+            for rel_entry in ls_out.split("\0"):
+                if not rel_entry:
+                    continue
+                try:
+                    fp = Path(abs_str) / rel_entry
+                    if fp.is_file() and fp.stat().st_size > max_bytes:
+                        oversized.append(rel_entry)
+                except OSError:
+                    continue
+            if oversized:
+                _run_git(
+                    ["rm", "--cached", "--ignore-unmatch", "--", *oversized],
+                    store,
+                    abs_str,
+                    index_file=idx_file,
+                )
+
         ok_tree, tree_sha, _ = _run_git(["write-tree"], store, abs_str, index_file=idx_file)
         if not ok_tree or not tree_sha:
             return None

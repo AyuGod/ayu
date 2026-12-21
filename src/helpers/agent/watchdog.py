@@ -18,7 +18,7 @@ from typing import TypeVar
 T = TypeVar("T")
 
 WALL_CLOCK_WRAPUP_NOTICE = (
-    "[SYSTEM NOTICE — wall-clock budget checkpoint] Over 80% of the wall-clock run "
+    "[SYSTEM NOTICE — wall-clock budget checkpoint] Over {pct}% of the wall-clock run "
     "budget has elapsed ({elapsed:.0f}s / {limit:.0f}s). Stop new discovery and "
     "complete final verification or summary now."
 )
@@ -69,6 +69,7 @@ class WallClockQuota:
             return ""
         self._wrapup_emitted = True
         return WALL_CLOCK_WRAPUP_NOTICE.format(
+            pct=int(round(self.wrapup_ratio * 100)),
             elapsed=elapsed,
             limit=self.max_wall_seconds,
         )

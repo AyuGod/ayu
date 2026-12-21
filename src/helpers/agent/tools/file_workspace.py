@@ -32,11 +32,18 @@ def _resolve_path(
     workspace_root: Path | None = None,
     *,
     allow_fuzzy_locate: bool = True,
+    allow_outside_workspace: bool = False,
 ) -> Path:
-    """Safely resolve path against workspace root with optional read-only nested fallback."""
+    """Safely resolve path strictly within workspace root unless explicitly approved."""
     root = workspace_root or _detect_project_root()
+    root_resolved = root.resolve()
     p = Path(rel_or_abs)
-    resolved = p if p.is_absolute() else (root / p).resolve()
+    resolved = p.resolve() if p.is_absolute() else (root / p).resolve()
+    if not allow_outside_workspace and not resolved.is_relative_to(root_resolved):
+        raise ValueError(
+            f"Path escapes workspace root ('{resolved}' is outside '{root_resolved}'). "
+            "Ask the user for explicit permission via `clarify(...)` before accessing files outside the workspace."
+        )
     if resolved.is_file():
         return resolved
 
@@ -44,30 +51,37 @@ def _resolve_path(
     # still allow root-level guesses like `_PROJECT_ROOT / "echo.py"` for read/locate recovery.
     if not allow_fuzzy_locate:
         return resolved
-    is_root_level_guess = (not p.is_absolute() and len(p.parts) == 1) or (resolved.parent == root.resolve())
+    is_root_level_guess = (not p.is_absolute() and len(p.parts) == 1) or (resolved.parent == root_resolved)
     if not is_root_level_guess:
         return resolved
 
-    if root.is_dir() and p.name:
+    if root_resolved.is_dir() and p.name:
         filename = p.name
         try:
             from helpers.ai.locator import locate_file_hierarchy
-            loc = locate_file_hierarchy(query=filename, workspace_root=str(root))
+            loc = locate_file_hierarchy(query=filename, workspace_root=str(root_resolved))
             if loc.get("found") and loc.get("matches"):
-                found_path = Path(loc["matches"][0]["path"])
-                if found_path.is_file():
+                found_path = Path(loc["matches"][0]["path"]).resolve()
+                if found_path.is_file() and found_path.is_relative_to(root_resolved):
                     return found_path
         except Exception:
             pass
 
         try:
             norm_target = str(rel_or_abs).replace("\\", "/").lower().lstrip("./")
-            for match in root.rglob(filename):
+            first_fallback: Path | None = None
+            for match in root_resolved.rglob(filename):
                 if match.is_file() and not any(part in IGNORED_WORKSPACE_DIRS for part in match.parts):
-                    norm_match = str(match).replace("\\", "/").lower()
+                    resolved_match = match.resolve()
+                    if not resolved_match.is_relative_to(root_resolved):
+                        continue
+                    norm_match = str(resolved_match).replace("\\", "/").lower()
                     if norm_match.endswith(norm_target):
-                        return match
-                    return match
+                        return resolved_match
+                    if first_fallback is None:
+                        first_fallback = resolved_match
+            if first_fallback is not None:
+                return first_fallback
         except Exception:
             pass
 
@@ -81,9 +95,18 @@ def execute_read_file(
     max_lines: int = 300,
     workspace_root: Path | None = None,
     task_id: str = "default",
+    allow_outside_workspace: bool = False,
 ) -> dict[str, Any]:
     """Read line-numbered ranges from a file and record read state for stale-write protection."""
-    target_path = _resolve_path(path, workspace_root)
+    try:
+        target_path = _resolve_path(path, workspace_root, allow_outside_workspace=allow_outside_workspace)
+    except ValueError as exc:
+        return {
+            "success": False,
+            "needs_clarification": True,
+            "error": str(exc),
+            "output": f"[CLARIFICATION REQUIRED] {exc}",
+        }
     if not target_path.is_file():
         return {
             "success": False,
@@ -140,11 +163,25 @@ def execute_write_file(
     workspace_root: Path | None = None,
     task_id: str = "default",
     checkpoint_dir: Path | None = None,
+    allow_outside_workspace: bool = False,
 ) -> dict[str, Any]:
     """Write full content to a file with shared path locking, stale guard, and checkpoint tracking."""
     from helpers.agent.tools.editing.concurrent_file_lock import run_guarded_write
 
-    target_path = _resolve_path(path, workspace_root, allow_fuzzy_locate=False)
+    try:
+        target_path = _resolve_path(
+            path,
+            workspace_root,
+            allow_fuzzy_locate=False,
+            allow_outside_workspace=allow_outside_workspace,
+        )
+    except ValueError as exc:
+        return {
+            "success": False,
+            "needs_clarification": True,
+            "error": str(exc),
+            "output": f"[CLARIFICATION REQUIRED] {exc}",
+        }
     cp_root = str(checkpoint_dir or workspace_root or _detect_project_root())
 
     def _writer() -> dict[str, Any]:
@@ -188,12 +225,21 @@ def execute_edit_file(
     workspace_root: Path | None = None,
     task_id: str = "default",
     checkpoint_dir: Path | None = None,
+    allow_outside_workspace: bool = False,
 ) -> dict[str, Any]:
     """Surgically replace matching text via 9-strategy fuzzy matching + shared guard/checkpoints."""
     from helpers.agent.tools.editing.concurrent_file_lock import run_guarded_write
     from helpers.agent.tools.editing.smart_replacer import format_no_match_hint, surgical_replace
 
-    target_path = _resolve_path(path, workspace_root)
+    try:
+        target_path = _resolve_path(path, workspace_root, allow_outside_workspace=allow_outside_workspace)
+    except ValueError as exc:
+        return {
+            "success": False,
+            "needs_clarification": True,
+            "error": str(exc),
+            "output": f"[CLARIFICATION REQUIRED] {exc}",
+        }
     if not target_path.is_file():
         return {
             "success": False,
@@ -308,9 +354,18 @@ def execute_search_files(
     file_pattern: str = "*",
     max_results: int = 50,
     workspace_root: Path | None = None,
+    allow_outside_workspace: bool = False,
 ) -> dict[str, Any]:
     """Recursively grep files for a regex or text substring."""
-    root_dir = _resolve_path(path, workspace_root)
+    try:
+        root_dir = _resolve_path(path, workspace_root, allow_outside_workspace=allow_outside_workspace)
+    except ValueError as exc:
+        return {
+            "success": False,
+            "needs_clarification": True,
+            "error": str(exc),
+            "output": f"[CLARIFICATION REQUIRED] {exc}",
+        }
     if not root_dir.exists():
         return {
             "success": False,
