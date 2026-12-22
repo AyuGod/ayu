@@ -653,7 +653,9 @@ class CognitiveAdapter:
             )
         )
         draft = DeliberationSelfCheck(
-            reasonable_now=bool(veto_class(hw) != "ABSOLUTE"),
+            reasonable_now=bool(
+                ctx_p >= Prov.USER_EXPLICIT or veto_class(hw) != "ABSOLUTE"
+            ),
             confidence=0.88 if not is_tainted_input else 0.40,
             reversibility=risk,
             risk_if_wrong=(

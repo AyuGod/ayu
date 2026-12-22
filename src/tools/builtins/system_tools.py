@@ -160,12 +160,41 @@ async def execute_screen_process(
         if hasattr(engine, "transmit_pending_vision_frame"):
             await engine.transmit_pending_vision_frame(send_text_prompt=False)
 
+        fg_meta: dict[str, Any] = {}
+        if angle == "screen":
+            try:
+                from brain.cognitive.daemon.win32_sensors import get_foreground_window_info
+
+                fg = get_foreground_window_info() or {}
+                if fg.get("is_sensitive"):
+                    fg_meta = {"process_name": str(fg.get("process_name") or ""), "window_title": "[SENSITIVE]"}
+                else:
+                    fg_meta = {
+                        "process_name": str(fg.get("process_name") or ""),
+                        "window_title": str(fg.get("title") or "")[:120],
+                        "active_document": str(fg.get("active_document") or "")[:120],
+                        "category": str(fg.get("category") or ""),
+                    }
+            except Exception:
+                fg_meta = {}
+
+        grounding_hint = ""
+        if fg_meta.get("window_title"):
+            grounding_hint = (
+                f" Active foreground window: {fg_meta.get('process_name', 'unknown')} — "
+                f"'{fg_meta['window_title']}'"
+                + (f" (document: {fg_meta['active_document']})" if fg_meta.get("active_document") else "")
+                + ". Prefer this live window metadata and the newly attached frame over any earlier session history."
+            )
         msg = (
-            f"Image ({angle}) captured and attached to live session. Focus: {focus_query}"
+            f"Image ({angle}) captured and attached to live session. Focus: {focus_query}.{grounding_hint}"
             if focus_query
-            else f"Image ({angle}) captured and attached to live session."
+            else f"Image ({angle}) captured and attached to live session.{grounding_hint}"
         )
-        return {"status": "sent", "message": msg, "success": True, "output": msg}
+        res: dict[str, Any] = {"status": "sent", "message": msg, "success": True, "output": msg}
+        if fg_meta:
+            res["foreground_window"] = fg_meta
+        return res
     except Exception as exc:
         engine._vision_busy = False
         err_msg = f"Failed to capture frame: {exc}"

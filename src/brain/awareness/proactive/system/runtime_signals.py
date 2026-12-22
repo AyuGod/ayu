@@ -91,8 +91,9 @@ class SystemRuntimeSignals:
                 confidence=0.95,
                 dedup_key=f"sys:job:{job_name}:{int(time.time() // 30)}",
                 ttl_s=600.0,
-                requires_breakpoint=True,
-                min_tier=ModalityTier.HUD_WHISPER,
+                requires_breakpoint=False,
+                allow_coalesce=bool(success),
+                min_tier=ModalityTier.SOFT_VOICE_NUDGE,
                 max_tier=ModalityTier.SOFT_VOICE_NUDGE,
             )
         )

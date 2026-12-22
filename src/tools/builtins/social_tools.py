@@ -26,20 +26,23 @@ async def execute_instagram_mcp(
     if not has_chromium:
         logger.info("[Social:instagram_mcp] Chromium not found, installing Playwright browsers.")
         try:
-            result = subprocess.run(
+            result = await asyncio.to_thread(
+                subprocess.run,
                 [sys.executable, "-m", "playwright", "install", "chromium"],
                 stdin=subprocess.DEVNULL,
                 check=True,
                 capture_output=True,
                 text=True,
+                timeout=300,
             )
             logger.info("[Social:instagram_mcp] Playwright install output: %s", result.stdout)
-        except subprocess.CalledProcessError as cpe:
-            logger.error("[Social:instagram_mcp] Playwright install failed: %s", cpe.stderr)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+            detail = (getattr(exc, "stderr", "") or getattr(exc, "stdout", "") or str(exc)).strip()
+            logger.error("[Social:instagram_mcp] Playwright install failed: %s", detail)
             return {
                 "success": False,
                 "error": "Playwright install failed",
-                "output": f"Failed to install Chromium: {cpe.stderr}",
+                "output": f"Failed to install Chromium: {detail}",
             }
 
     try:

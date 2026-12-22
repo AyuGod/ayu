@@ -209,8 +209,15 @@ class CompanionPhrasing:
                 tone_cue = f" | vocal={active_prof.preset.value}:{active_prof.pace}"
             except Exception:
                 pass
+            flow_hint = ""
+            if (
+                not getattr(getattr(sit, "screen", None), "is_sensitive", False)
+                and getattr(sit, "recent_event_summary", "")
+                and any(e.event_type in ("CURIOSITY_INFO_GAP", "DMN_ASSOCIATIVE_CALLBACK") for e in events)
+            ):
+                flow_hint = f" [Recent flow: {sit.recent_event_summary[:220]}]"
             spoken_prompt = (
-                f"[Direct Companion Context for {user_name} (events={ev_types}, opener={opener}, tone={tone}, stance={stance_hint}{tone_cue}){commit_hint}]: "
+                f"[Direct Companion Context for {user_name} (events={ev_types}, opener={opener}, tone={tone}, stance={stance_hint}{tone_cue}){commit_hint}{flow_hint}]: "
                 f"{bullets}. Persona: {soul_cue}{wit_cue}{prep_hint} "
                 f"Speak directly to {user_name} in 1-2 natural first/second-person sentences; "
                 f"never repeat system headers or third-person narration."

@@ -253,20 +253,8 @@ class BackgroundProcessRegistry:
                 except Exception:
                     pass
             self._persist_checkpoint()
-            try:
-                from brain.awareness.proactive.system.runtime_signals import (
-                    emit_job_completion_signal,
-                )
-                _cmd_preview = redact_secrets(sess.command)[:80]
-                _ok = (sess.exit_code == 0 and sess.completion_reason == "exited")
-                emit_job_completion_signal(
-                    f"bg:{_cmd_preview}",
-                    f"Process {sess.id} {sess.completion_reason} (exit_code={sess.exit_code})",
-                    success=_ok,
-                )
-            except Exception:
-                pass
-            if sess.notify_on_complete and callable(sess._event_callback):
+            has_cb = bool(sess.notify_on_complete and callable(sess._event_callback))
+            if has_cb:
                 try:
                     tail_txt = redact_secrets(sess.output_buffer[-1200:])
                     sess._event_callback({
@@ -280,6 +268,24 @@ class BackgroundProcessRegistry:
                     })
                 except Exception as exc:
                     logger.debug("[BgProcess] completion callback failed: %s", exc)
+            else:
+                # Only emit through SystemRuntimeSignals when no direct callback
+                # is registered, preventing duplicate announcements for voice jobs.
+                try:
+                    from brain.awareness.proactive.system.runtime_signals import (
+                        emit_job_completion_signal,
+                    )
+                    _cmd_preview = redact_secrets(sess.command)[:80]
+                    _ok = (sess.exit_code == 0 and sess.completion_reason == "exited")
+                    _lines = [ln.strip() for ln in redact_secrets(sess.output_buffer[-400:]).splitlines() if ln.strip()]
+                    _last_line = f" | {_lines[-1][:100]}" if _lines else ""
+                    emit_job_completion_signal(
+                        f"bg:{_cmd_preview}",
+                        f"Process {sess.id} {sess.completion_reason} (exit_code={sess.exit_code}){_last_line}",
+                        success=_ok,
+                    )
+                except Exception:
+                    pass
 
     def spawn(
         self,

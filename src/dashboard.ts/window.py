@@ -995,7 +995,9 @@ class DashWindow:
         if self.window is not None:
             self.window.events.loaded += self._on_loaded
             self.window.events.closed += self._on_closed
-        webview.start(gui="edgechromium", debug=True)
+        _wv_storage = Path(__file__).resolve().parents[2] / ".logs" / "webview2"
+        _wv_storage.mkdir(parents=True, exist_ok=True)
+        webview.start(gui="edgechromium", debug=True, storage_path=str(_wv_storage), private_mode=False)
         return 0
 
 

@@ -303,3 +303,60 @@ def test_situation_and_curiosity_respect_context_tier():
     assert evs[0].metadata["context_tier"] == "specific"
     assert evs[0].metadata["context_confidence"] == 0.9
 
+
+def test_curiosity_mood_adaptive_cooldowns_and_dmn_gating():
+    from types import SimpleNamespace
+
+    class _FakeRetriever:
+        def __init__(self, score: float) -> None:
+            self.score = score
+
+        def retrieve(self, q: str, top_k: int = 3):
+            return [SimpleNamespace(id="mem1", score=self.score, content="Earlier note about ollama")]
+
+    def _make_snap(*, mood: str, frustration: float = 0.0, err: str = "", doc: str = "ollama.py"):
+        return SituationSnapshot(
+            timestamp=20000.0,
+            flow_state=UserFlowState.IDLE_PRESENT,
+            veto_class="NONE",
+            r_soft=0.8,
+            r_effective=0.8,
+            intervenability=0.8,
+            timing_action="ACT_NOW",
+            recommended_delay_s=0.0,
+            idle_s=20.0,
+            vad_prob=0.0,
+            in_call=False,
+            screen_share=False,
+            dnd=False,
+            password_focus=False,
+            ai_speaking=False,
+            focus_mode=False,
+            dwell_s=200.0,
+            mood_label=mood,
+            frustration_score=frustration,
+            active_error_signature=err,
+            screen=ScreenContext(process_name="code.exe", window_title=doc, active_document=doc),
+        )
+
+    # 1. Frustrated suppresses random DMN callbacks completely
+    cog_hit = SimpleNamespace(engine=SimpleNamespace(retriever=_FakeRetriever(0.95)))
+    p_frust = CuriositySignalProducer(cognitive_adapter=cog_hit)
+    evs_frust = p_frust.poll(_make_snap(mood="frustrated", frustration=0.7), now=20000.0)
+    assert all(e.event_type != "DMN_ASSOCIATIVE_CALLBACK" for e in evs_frust)
+
+    # 2. Focused raises DMN score threshold (0.76 rejected, >=0.82 allowed)
+    cog_mid = SimpleNamespace(engine=SimpleNamespace(retriever=_FakeRetriever(0.76)))
+    p_focus = CuriositySignalProducer(cognitive_adapter=cog_mid)
+    evs_focus = p_focus.poll(_make_snap(mood="focused", doc="focus_doc.py"), now=20000.0)
+    assert all(e.event_type != "DMN_ASSOCIATIVE_CALLBACK" for e in evs_focus)
+
+    # 3. Upbeat allows DMN at lower threshold and records 0.6x mood gap multiplier
+    p_up = CuriositySignalProducer(cognitive_adapter=cog_mid)
+    evs_up = p_up.poll(_make_snap(mood="upbeat", doc="upbeat_doc.py"), now=20000.0)
+    types = {e.event_type for e in evs_up}
+    assert "DMN_ASSOCIATIVE_CALLBACK" in types
+    cur_ev = next(e for e in evs_up if e.event_type == "CURIOSITY_INFO_GAP")
+    assert cur_ev.metadata["mood_label"] == "upbeat"
+    assert cur_ev.metadata["mood_gap_multiplier"] == 0.6
+

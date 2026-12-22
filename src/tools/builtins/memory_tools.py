@@ -45,29 +45,70 @@ def execute_save_memory(
         }
 
     memory = _resolve_memory(ctx)
+    sync_info: dict[str, Any] = {}
+    try:
+        from pathlib import Path
+
+        from core.cognitive_bridge import get_cognitive_bridge
+
+        vault_target = None
+        if memory is not None:
+            vault = getattr(memory, "vault", None)
+            if vault is not None:
+                t_low = str(target or "").lower()
+                vault_target = getattr(vault, "user_file", None) if t_low in ("operator", "user", "profile") else getattr(vault, "memories_file", None)
+        if vault_target is None:
+            raw_dir = Path(__file__).resolve().parents[2] / "brain" / "memory" / "vault" / "raw"
+            vault_target = raw_dir / ("USER.md" if str(target or "").lower() in ("operator", "user", "profile") else "MEMORIES.md")
+
+        bridge = get_cognitive_bridge()
+        sync_info = bridge.sync_memory_fact(
+            key=key,
+            value=val,
+            target=str(target),
+            section=str(section),
+            vault_path=vault_target,
+        )
+    except Exception as sync_exc:
+        logger.debug("[Memory:save_memory] Dynamic sync skipped: %s", sync_exc)
+
     if memory is not None:
         try:
             if hasattr(memory, "save_memory"):
+                # Keep memory_kv updated; if DynamicSync already updated the Markdown
+                # in place, prefer the canonical key so duplicates are never written.
+                canon_key = str(sync_info.get("canonical_key") or key)
                 res = memory.save_memory(
-                    key=key,
+                    key=canon_key,
                     value=val,
                     target=target,
                     section=section,
                     category=args.get("category", target),
                 )
-                saved_loc = f"{target}/{key}"
+                saved_loc = f"{target}/{canon_key}"
+                action = str(sync_info.get("action") or "saved")
+                sup_old = sync_info.get("superseded_object")
+                out_msg = (
+                    f"Memory updated ({action}, replaced '{sup_old}'): {saved_loc} = {val}"
+                    if sup_old
+                    else f"Memory {action}: {saved_loc} = {val}"
+                )
                 return {
                     "status": "ok",
                     "saved": saved_loc,
+                    "action": action,
+                    "superseded": sup_old,
                     "details": res,
+                    "sync": sync_info,
                     "success": True,
-                    "output": f"Memory saved successfully: {saved_loc} = {val}",
+                    "output": out_msg,
                 }
             if hasattr(memory, "update"):
                 memory.update({section or "general": {key: {"value": val}}})
             return {
                 "status": "ok",
                 "saved": f"{target}/{key}",
+                "action": str(sync_info.get("action") or "saved"),
                 "success": True,
                 "output": f"Memory saved: {target}/{key}",
             }

@@ -351,7 +351,7 @@ class StartupGreeter:
                             notes.append(title)
 
         # Persisted proactive turns from earlier today (survives restarts; skip transient notifications/alerts)
-        _skip_ev_types = {"INFORMATIVE_MESSAGE_VOICE", "PHONE_CONNECTED", "HOST_RESOURCE_CRITICAL"}
+        _skip_ev_types = {"INFORMATIVE_MESSAGE_VOICE", "PHONE_CONNECTED", "HOST_RESOURCE_CRITICAL", "LOW_BATTERY_WARNING"}
         if len(notes) < 2:
             for item in reversed(_read_tail_jsonl(self.proactive_events_log)):
                 if float(item.get("ts") or 0.0) < midnight_ts:

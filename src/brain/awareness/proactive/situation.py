@@ -98,11 +98,22 @@ class SituationEngine:
             self._screen_glimpse: Any | None = ScreenGlimpseReader()
         except Exception:
             self._screen_glimpse = None
+        try:
+            from brain.cognitive.sensory.activity_timeline import ActivityTimeline
+
+            self._activity_timeline: Any | None = ActivityTimeline()
+        except Exception:
+            self._activity_timeline = None
 
     def bind_screen_glimpse(self, reader: Any) -> None:
         """Bind a custom ScreenGlimpseReader (or test double)."""
         with self._lock:
             self._screen_glimpse = reader
+
+    def bind_activity_timeline(self, timeline: Any) -> None:
+        """Bind a custom ActivityTimeline (or test double)."""
+        with self._lock:
+            self._activity_timeline = timeline
 
     # ── External Live Hooks ──────────────────────────────────────────────────
 
@@ -433,6 +444,22 @@ class SituationEngine:
                 cross_state = "PC_DEEP"
 
             active_err_sig = ""
+            ui_context_preview = ""
+            context_confidence = 0.0
+            context_tier = "silent" if is_sens else "fallback"
+            app_hint = ""
+            if self._activity_timeline is not None:
+                try:
+                    self._activity_timeline.record_window_switch(
+                        process_name=screen.process_name,
+                        category=screen.category,
+                        active_document=screen.active_document,
+                        dwell_s=dwell_s,
+                        is_sensitive=is_sens,
+                        now=curr,
+                    )
+                except Exception:
+                    pass
             if self._screen_glimpse is not None and not is_sens:
                 try:
                     gl = self._screen_glimpse.maybe_glimpse(
@@ -440,12 +467,43 @@ class SituationEngine:
                         is_sensitive=is_sens,
                         dwell_s=dwell_s,
                         frustration_score=frustration,
+                        window_title=title,
+                        category=cat,
+                        visual_changed=bool(visual_bp or self._last_visual_delta >= 12),
+                        hwnd=int(win.get("hwnd") or 0),
                         now=curr,
                     )
-                    if gl is not None and gl.error_signature:
-                        active_err_sig = gl.error_signature
+                    if gl is not None:
+                        if gl.error_signature:
+                            active_err_sig = gl.error_signature
+                        ui_context_preview = " ".join(str(gl.text_preview or "").split())[:160]
+                        context_confidence = float(getattr(gl, "confidence", 0.0) or 0.0)
+                        context_tier = str(getattr(gl, "speech_tier", "fallback") or "fallback")
+                        app_hint = str(getattr(gl, "app_hint", "") or "")
+                        if self._activity_timeline is not None:
+                            self._activity_timeline.record_glimpse(
+                                process_name=screen.process_name,
+                                ui_hint=ui_context_preview or app_hint,
+                                error_signature=active_err_sig,
+                                speech_tier=context_tier,
+                                is_sensitive=is_sens,
+                                dwell_s=dwell_s,
+                                now=curr,
+                            )
                 except Exception:
                     pass
+
+            screen.ui_context_preview = ui_context_preview
+            screen.context_confidence = context_confidence
+            screen.context_tier = context_tier
+            screen.app_hint = app_hint
+
+            recent_summary = ""
+            if self._activity_timeline is not None:
+                try:
+                    recent_summary = str(self._activity_timeline.format_summary(now=curr) or "")
+                except Exception:
+                    recent_summary = ""
 
             snap = SituationSnapshot(
                 timestamp=curr,
@@ -484,6 +542,7 @@ class SituationEngine:
                 phone_app=phone_app,
                 active_error_signature=active_err_sig,
                 screen=screen,
+                recent_event_summary=recent_summary,
             )
             self._latest_snapshot = snap
             return snap

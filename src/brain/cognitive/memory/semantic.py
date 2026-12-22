@@ -121,10 +121,38 @@ class SemanticMemoryManager:
         provenance: int | str | Provenance = Provenance.EXTERNAL_UNTRUSTED,
         user_verified: bool = False,
         now: float | None = None,
+        force_supersede: bool = False,
     ) -> SemanticFact:
         """
         Adds or revises a semantic fact using Bayesian updates with provenance tracking.
+        When `force_supersede=True` or `provenance >= USER_EXPLICIT` on a conflicting
+        object value, the old fact is immediately marked SUPERSEDED.
         """
+        return self.upsert_fact(
+            subject=subject,
+            predicate=predicate,
+            object_=object_,
+            initial_confidence=initial_confidence,
+            evidence_id=evidence_id,
+            provenance=provenance,
+            user_verified=user_verified,
+            now=now,
+            force_supersede=force_supersede,
+        )["fact"]
+
+    def upsert_fact(
+        self,
+        subject: str,
+        predicate: str,
+        object_: str,
+        initial_confidence: float = 0.80,
+        evidence_id: str | None = None,
+        provenance: int | str | Provenance = Provenance.EXTERNAL_UNTRUSTED,
+        user_verified: bool = False,
+        now: float | None = None,
+        force_supersede: bool = False,
+    ) -> dict[str, Any]:
+        """Upsert a fact and return `{action, fact, superseded_object}`."""
         curr_time = now if now is not None else time.time()
         sub_low = subject.strip()
         pred_low = predicate.strip()
@@ -156,40 +184,49 @@ class SemanticMemoryManager:
                 logger.debug("[Semantic] Confirmed fact '%s %s %s' (conf=%.2f, prov=%s)",
                              existing.subject, existing.predicate, existing.object,
                              existing.confidence, existing.provenance.name)
-                return existing
+                return {"action": "reinforced", "fact": existing, "superseded_object": None}
             else:
-                # Contradiction: existing object differs from new evidence
-                existing.confidence *= self.gamma_contradict
+                old_obj = existing.object
+                immediate_override = bool(
+                    force_supersede or (prov >= Provenance.USER_EXPLICIT)
+                )
+                if immediate_override:
+                    existing.confidence = 0.0
+                    logger.info("[Semantic] User override on '%s %s': '%s' -> '%s'",
+                                sub_low, pred_low, old_obj, obj_low)
+                else:
+                    # Contradiction: existing object differs from new evidence
+                    existing.confidence *= self.gamma_contradict
+                    logger.info("[Semantic] Contradiction on '%s %s': '%s' vs '%s' (conf dropped to %.2f)",
+                                sub_low, pred_low, old_obj, obj_low, existing.confidence)
                 existing.last_confirmed = curr_time
-                logger.info("[Semantic] Contradiction on '%s %s': '%s' vs '%s' (conf dropped to %.2f)",
-                            sub_low, pred_low, existing.object, obj_low, existing.confidence)
 
-                # Check if existing drops below supersede threshold
-                if existing.confidence < self.supersede_th:
+                # Check if existing drops below supersede threshold (or explicit override)
+                if immediate_override or existing.confidence < self.supersede_th:
                     existing.status = "SUPERSEDED"
                     self._persist_fact(existing)
                     self._facts.pop(existing.id, None)
 
-                    # Spawn new fact replacing it
+                    new_conf = max(initial_confidence, 0.90) if immediate_override else initial_confidence
                     new_fact = SemanticFact(
                         id=f"fact_{uuid.uuid4().hex[:8]}",
                         subject=sub_low,
                         predicate=pred_low,
                         object=obj_low,
-                        confidence=initial_confidence,
+                        confidence=new_conf,
                         status="ACTIVE",
                         first_seen=curr_time,
                         last_confirmed=curr_time,
                         evidence_ids=[evidence_id] if evidence_id else [],
                         provenance=prov,
-                        user_verified=user_verified,
+                        user_verified=bool(user_verified or immediate_override),
                     )
                     self._facts[new_fact.id] = new_fact
                     self._persist_fact(new_fact)
-                    return new_fact
+                    return {"action": "superseded", "fact": new_fact, "superseded_object": old_obj}
                 else:
                     self._persist_fact(existing)
-                    return existing
+                    return {"action": "decayed", "fact": existing, "superseded_object": None}
 
         # Create new fact
         fact = SemanticFact(
@@ -209,7 +246,7 @@ class SemanticMemoryManager:
         self._persist_fact(fact)
         logger.info("[Semantic] Learned new fact '%s %s %s' (conf=%.2f, prov=%s)",
                     fact.subject, fact.predicate, fact.object, fact.confidence, fact.provenance.name)
-        return fact
+        return {"action": "inserted", "fact": fact, "superseded_object": None}
 
     def _persist_fact(self, fact: SemanticFact):
         logger.debug("[SemanticMemory] Persisting fact %s", fact.triple_key)

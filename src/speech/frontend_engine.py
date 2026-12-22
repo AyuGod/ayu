@@ -261,9 +261,9 @@ ECHO_TAIL_MARGIN_SECONDS = 0.250
 
 _FIRST_SOUND_DELAY = CHUNK_SIZE / RECEIVE_SAMPLE_RATE
 _CURSOR_SLACK_SECONDS = 0.15
-_MAX_AUDIO_BATCH_BYTES = 9600
-_PREBUFFER_BYTES = 14400  # ~300 ms at 24 kHz mono PCM16 to prevent chunk-by-chunk underruns
-_PREBUFFER_MAX_WAIT_S = 0.18
+_MAX_AUDIO_BATCH_BYTES = 19200  # ~400 ms at 24 kHz mono PCM16 for smoother burst playback
+_PREBUFFER_BYTES = 24000  # ~500 ms at 24 kHz mono PCM16 to prevent chunk-by-chunk underruns
+_PREBUFFER_MAX_WAIT_S = 0.40
 
 MIC_CALLBACK_QUEUE_SIZE = 8
 UPSTREAM_QUEUE_SIZE = 16
@@ -1551,6 +1551,17 @@ class LiveSessionEngine:
         session = self._require_session()
         self._last_interaction_time = time.monotonic()
 
+        # Hard turn-isolation guard: never allow a system/proactive announcement
+        # to increment _active_turn_serial and abort an active user tool call.
+        if (
+            not record
+            and not allow_tools
+            and not preserve_turn
+            and getattr(self, "_tool_tasks", None)
+        ):
+            self.queue_speech_turn(text, priority="normal")
+            return
+
         # Pre-authorize the response to an explicit system/UI text turn so the
         # microphone VAD/voiceprint AddresseeGate never suppresses startup
         # greetings or typed prompts. Keep _authorized_voice_id untouched.
@@ -1591,10 +1602,7 @@ class LiveSessionEngine:
         self.arm_watchdog_timer()
 
     def inject_verbal_speech(self, instruction: str) -> None:
-        self._schedule(
-            lambda: self._send_text(instruction, record=False),
-            name="plugin-speech",
-        )
+        self.queue_speech_turn(instruction, priority="normal")
 
     def send_text_prompt(self, text: str) -> None:
         self._schedule(
@@ -1691,17 +1699,25 @@ class LiveSessionEngine:
         )
 
     async def _drain_speech_notifications(self) -> None:
-        """Drain queued task updates without cutting off active AI speech."""
+        """Drain queued task updates without cutting off active AI speech or hijacking tool calls."""
         while self._speech_notification_queue and getattr(self, "_running", False):
-            turn_wait_deadline = time.monotonic() + 12.0
+            next_is_progress = self._speech_notification_queue[0][1].startswith("[TASK_PROGRESS]")
+            turn_wait_deadline = time.monotonic() + 60.0
             while getattr(self, "_running", False):
+                active_tools = bool(getattr(self, "_tool_tasks", None))
+                thinking = bool(getattr(self, "_model_thinking_active", False))
                 awaiting_turn_end = (
                     self._turn_done_event is not None
                     and not self._turn_done_event.is_set()
                     and getattr(self, "_is_authorized_turn", False)
-                    and time.monotonic() < turn_wait_deadline
                 )
-                if not self._has_active_audio_or_speech() and not awaiting_turn_end:
+                # Progress updates speak *during* a long tool call using preserve_turn=True;
+                # all other announcements wait until tools & thinking finish.
+                if next_is_progress:
+                    busy = self._has_active_audio_or_speech()
+                else:
+                    busy = self._has_active_audio_or_speech() or active_tools or thinking or awaiting_turn_end
+                if not busy or time.monotonic() >= turn_wait_deadline:
                     break
                 await asyncio.sleep(0.2)
 
@@ -2045,10 +2061,10 @@ class LiveSessionEngine:
 
             screenshot = ImageGrab.grab()
             screenshot = screenshot.convert("RGB")
-            screenshot.thumbnail((1024, 768), Image.Resampling.LANCZOS)
+            screenshot.thumbnail((1440, 810), Image.Resampling.LANCZOS)
 
             output = io.BytesIO()
-            screenshot.save(output, format="JPEG", quality=65)
+            screenshot.save(output, format="JPEG", quality=80)
             return output.getvalue()
         except Exception as exc:
             raise RuntimeError("Desktop screenshot capture failed.") from exc
@@ -3639,9 +3655,16 @@ class LiveSessionEngine:
                                     except Exception:
                                         pass
                         speaking_or_tail = self.is_speaking or self.is_echo_tail_active()
+                        system_turn_protected = speaking_or_tail and self._is_system_turn_active()
                         echo_user_speech = True
 
-                        if speaking_or_tail and not self._assume_headphones:
+                        if system_turn_protected:
+                            # Proactive & startup announcements are immune to barge-in:
+                            # send zeroed PCM so neither local nor server VAD interrupts them.
+                            echo_user_speech = False
+                            raw = bytes(len(raw))
+                            energy = 0.0
+                        elif speaking_or_tail and not self._assume_headphones:
                             if _ECHO_AVAILABLE and self._echo:
                                 # Speaker mode: assistant audio plays in room. Use EchoGuard to discriminate.
                                 detector = getattr(
@@ -3714,7 +3737,8 @@ class LiveSessionEngine:
 
                         # Post-VAD multi-frame barge-in: require neural VAD speech confirmation and
                         # consecutive vocal frames so single-frame clicks/bleed cannot abort an entire turn.
-                        if speaking_or_tail and has_vocal_speech and echo_user_speech:
+                        # Proactive/startup system turns are strictly immune to barge-in and always complete.
+                        if speaking_or_tail and not self._is_system_turn_active() and has_vocal_speech and echo_user_speech:
                             for pre_arr in pending_preroll_samples:
                                 pre_barge_buffer.append(pre_arr)
                             if is_active_vocal:
@@ -4008,11 +4032,16 @@ class LiveSessionEngine:
                     )
 
                     if interrupted:
-                        absorb_pending_assistant_chunks()
-                        flush("assistant", assistant_chunks)
-                        self._interrupt_playback_local(
-                            drop_until_turn_end=False
-                        )
+                        if self._is_system_turn_active():
+                            _LOG.debug(
+                                "Ignoring server interrupt during protected proactive/startup turn."
+                            )
+                        else:
+                            absorb_pending_assistant_chunks()
+                            flush("assistant", assistant_chunks)
+                            self._interrupt_playback_local(
+                                drop_until_turn_end=False
+                            )
 
                     calls: list[Any] = []
                     top_level_calls = getattr(response, "tool_call", None)
@@ -4385,7 +4414,7 @@ class LiveSessionEngine:
                 channels=CHANNELS,
                 dtype="int16",
                 blocksize=CHUNK_SIZE,
-                latency=0.12,
+                latency=0.20,
                 device=self._resolve_audio_device("output"),
             )
             try:
@@ -4479,6 +4508,7 @@ class LiveSessionEngine:
                         and drained
                     ):
                         self.update_speaking_state(False)
+                        self._system_turn_active = False
                         self._ui("update_mouth", 0.0, 0.0)
                         wakeup = getattr(self, "_proactive_wakeup", None)
                         if isinstance(wakeup, asyncio.Event):
@@ -4619,24 +4649,27 @@ class LiveSessionEngine:
                                     exc_info=True,
                                 )
 
-                        out_pcm = (
-                            self._ultron_dsp.process(pcm)
-                            if self._sentinel_mode and self._ultron_dsp is not None
-                            else pcm
-                        )
-                        native_bytes = (
-                            out_pcm.astype(np.int16, copy=False).tobytes()
-                        )
+                        def _process_dsp_and_write() -> Any:
+                            out_pcm = (
+                                self._ultron_dsp.process(pcm)
+                                if self._sentinel_mode and self._ultron_dsp is not None
+                                else pcm
+                            )
+                            native_bytes = out_pcm.astype(np.int16, copy=False).tobytes()
+                            return stream.write(native_bytes)
+
                         write_ok = False
                         try:
                             if stream is None or not getattr(stream, "active", True):
                                 await _reopen_stream()
-                            underflowed = await audio_call(
-                                stream.write,
-                                native_bytes,
-                            )
+                            underflowed = await audio_call(_process_dsp_and_write)
                             if underflowed:
                                 self._metrics["output_underflows"] += 1
+                                if self._metrics["output_underflows"] in (1, 10, 50):
+                                    _LOG.warning(
+                                        "Speaker output underflow detected (count=%d).",
+                                        self._metrics["output_underflows"],
+                                    )
                             write_ok = True
                         except Exception as write_err:
                             _LOG.warning(
@@ -4645,10 +4678,7 @@ class LiveSessionEngine:
                             )
                             try:
                                 await _reopen_stream()
-                                underflowed = await audio_call(
-                                    stream.write,
-                                    native_bytes,
-                                )
+                                underflowed = await audio_call(_process_dsp_and_write)
                                 if underflowed:
                                     self._metrics["output_underflows"] += 1
                                 write_ok = True
@@ -4680,7 +4710,7 @@ class LiveSessionEngine:
     # ------------------------------------------------------------------
 
     async def deliver_startup_briefing(self) -> None:
-        await asyncio.sleep(0.5)
+        await asyncio.sleep(1.5)
         if not self._awake or self._briefing_sent:
             return
 
@@ -4699,7 +4729,7 @@ class LiveSessionEngine:
             try:
                 from brain.awareness.proactive.startup import build_startup_greeting_prompt
 
-                prompt = build_startup_greeting_prompt(engine=self)
+                prompt = await asyncio.to_thread(build_startup_greeting_prompt, engine=self)
             except Exception:
                 _LOG.debug("Proactive startup greeter unavailable; using minimal fallback.", exc_info=True)
                 now = datetime.now()
@@ -4729,24 +4759,31 @@ class LiveSessionEngine:
             return
 
         psutil.cpu_percent(interval=None)
+        high_cpu_streak = 0
 
         while True:
             await asyncio.sleep(30.0)
             if not self._awake:
+                high_cpu_streak = 0
                 continue
 
             cpu = psutil.cpu_percent(interval=None)
             now = time.monotonic()
+            if cpu >= 95.0:
+                high_cpu_streak += 1
+            else:
+                high_cpu_streak = 0
 
             if (
-                cpu >= 95.0
-                and not self.is_speaking
+                high_cpu_streak >= 2
+                and not self.is_proactive_turn_busy
                 and now - self._last_health_warning >= 300.0
             ):
                 self._last_health_warning = now
+                high_cpu_streak = 0
                 self.inject_verbal_speech(
                     f"Briefly inform the user that host CPU utilization "
-                    f"is approximately {cpu:.0f}%."
+                    f"has stayed around {cpu:.0f}%."
                 )
 
     async def _run_service_hook(

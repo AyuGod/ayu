@@ -16,7 +16,7 @@ from collections.abc import Sequence
 
 _LOG = logging.getLogger("transcript_normalizer")
 
-_DEFAULT_TIMEOUT_MS = 1800
+_DEFAULT_TIMEOUT_MS = 9000
 _DEFAULT_MODEL_TIER = "fast"
 
 _STOPWORDS: frozenset[str] = frozenset({

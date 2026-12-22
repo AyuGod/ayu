@@ -74,6 +74,10 @@ dependencies = [
     "lingua-language-detector>=2.0.0",
     "kaldi-native-fbank",
     "mediapipe",
+    "rapidocr-onnxruntime>=1.4.4",
+    "winrt-windows-media-ocr>=4!10.0.28000.3231 ; sys_platform == 'win32'",
+    "winrt-windows-graphics-imaging>=4!10.0.28000.3231 ; sys_platform == 'win32'",
+    "winrt-windows-storage-streams>=4!10.0.28000.3231 ; sys_platform == 'win32'",
 ]
 
 [project.scripts]
@@ -131,6 +135,7 @@ testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
+addopts = "--basetemp=.cache/pytest"
 
 [tool.ruff]
 line-length = 100

@@ -48,6 +48,26 @@ class CuriositySignalProducer:
     def bind_cognitive(self, cognitive_adapter: Any) -> None:
         self._cog = cognitive_adapter
 
+    @staticmethod
+    def _mood_profile(sit: SituationSnapshot) -> tuple[float, float, bool]:
+        """
+        Compute dynamic timing/gating from live user mood:
+        returns `(gap_multiplier, dmn_min_score, allow_dmn)`.
+        """
+        mood = str(getattr(sit, "mood_label", "calm") or "calm").strip().lower()
+        frustration = float(getattr(sit, "frustration_score", 0.0) or 0.0)
+        has_err = bool((getattr(sit, "active_error_signature", "") or "").strip())
+
+        if mood in ("frustrated", "stressed", "exhausted") or frustration >= 0.55:
+            # Never interrupt with random associative callbacks when tense/tired;
+            # keep concrete error-help nudges responsive while backing off general curiosity.
+            return (1.0 if has_err else 2.0), 0.90, False
+        if mood == "focused":
+            return 1.5, 0.82, True
+        if mood == "upbeat":
+            return 0.6, 0.68, True
+        return 1.0, 0.72, True
+
     def poll(self, sit: SituationSnapshot, now: float | None = None) -> list[ProactiveEvent]:
         curr = float(time.time() if now is None else now)
         events: list[ProactiveEvent] = []
@@ -58,16 +78,28 @@ class CuriositySignalProducer:
             return events
 
         # 1. Information-Gap Curiosity on prolonged non-sensitive dwell
+        ctx_tier = str(getattr(sit.screen, "context_tier", "fallback") or "fallback").lower()
+        if ctx_tier == "silent":
+            return events
+        ui_preview = " ".join(str(getattr(sit.screen, "ui_context_preview", "") or "").split())[:90]
+        ctx_conf = float(getattr(sit.screen, "context_confidence", 0.0) or 0.0)
+        timeline_summary = str(getattr(sit, "recent_event_summary", "") or "")[:240]
+
+        gap_mult, dmn_min_score, allow_dmn = self._mood_profile(sit)
+        eff_curiosity_gap = self.min_curiosity_gap_s * gap_mult
+        eff_dmn_gap = self.min_dmn_gap_s * gap_mult
+        mood_label = str(getattr(sit, "mood_label", "calm") or "calm").strip().lower()
+
         doc = (sit.screen.active_document or sit.screen.window_title or "").strip()
         proc = (sit.screen.process_name or "").strip()
         topic_key = f"{proc}:{doc[:60]}".lower().strip(":")
         if (
             doc
             and sit.dwell_s >= 120.0
-            and (curr - self._last_curiosity_ts) >= self.min_curiosity_gap_s
+            and (curr - self._last_curiosity_ts) >= eff_curiosity_gap
             and (curr - self._seen_topics.get(topic_key, 0.0)) >= 3600.0
         ):
-            familiarity = self._estimate_familiarity(doc)
+            familiarity = self._estimate_familiarity(ui_preview or doc)
             novelty = 1.0 - familiarity
             dwell_factor = min(1.0, sit.dwell_s / max(30.0, self.tau_dwell_s))
             c_score = novelty * dwell_factor * float(sit.r_effective)
@@ -76,11 +108,14 @@ class CuriositySignalProducer:
                 self._seen_topics[topic_key] = curr
                 short_doc = doc[:48]
                 err_sig = (getattr(sit, "active_error_signature", "") or "").strip()
-                msg = (
-                    f"Still hitting '{err_sig}' in '{short_doc}' — want me to look into it, or are you already on it?"
-                    if err_sig
-                    else f"You've been deep in '{short_doc}' for a bit — exploring something new or chasing a tricky edge case?"
-                )
+                if err_sig:
+                    msg = f"Still hitting '{err_sig}' in '{short_doc}' — want me to look into it, or are you already on it?"
+                elif ctx_tier == "specific" and ui_preview:
+                    msg = f"Looks like you've been deep in '{short_doc}' ({ui_preview}) — want a second pair of eyes on it?"
+                elif ctx_tier == "soft" and ui_preview:
+                    msg = f"Spending a bit of time in '{short_doc}' — exploring something new or chasing a tricky detail?"
+                else:
+                    msg = f"You've been deep in '{short_doc}' for a bit — exploring something new or chasing a tricky edge case?"
                 events.append(
                     ProactiveEvent(
                         pov=ProactivePOV.MEMORY,
@@ -96,19 +131,29 @@ class CuriositySignalProducer:
                         requires_breakpoint=True,
                         min_tier=ModalityTier.HUD_WHISPER,
                         max_tier=resolve_max_tier("speak_curiosity_nudge", ModalityTier.SOFT_VOICE_NUDGE),
-                        metadata={"curiosity_score": round(c_score, 3), "dwell_s": round(sit.dwell_s, 1)},
+                        metadata={
+                            "curiosity_score": round(c_score, 3),
+                            "dwell_s": round(sit.dwell_s, 1),
+                            "context_tier": ctx_tier,
+                            "context_confidence": round(ctx_conf, 3),
+                            "ui_context_preview": ui_preview,
+                            "activity_timeline": timeline_summary,
+                            "mood_label": mood_label,
+                            "mood_gap_multiplier": round(gap_mult, 2),
+                        },
                         created_at=curr,
                     )
                 )
 
         # 2. Default-Mode Network (DMN) Associative Drift during quiet openings
         if (
-            self._cog is not None
+            allow_dmn
+            and self._cog is not None
             and sit.flow_state in (UserFlowState.IDLE_PRESENT, UserFlowState.TASK_BREAKPOINT)
-            and (curr - self._last_dmn_ts) >= self.min_dmn_gap_s
+            and (curr - self._last_dmn_ts) >= eff_dmn_gap
             and doc
         ):
-            recall_ev = self._dmn_associative_recall(doc, sit, curr)
+            recall_ev = self._dmn_associative_recall(doc, sit, curr, min_score=dmn_min_score)
             if recall_ev is not None:
                 self._last_dmn_ts = curr
                 events.append(recall_ev)
@@ -126,7 +171,14 @@ class CuriositySignalProducer:
             pass
         return 0.25
 
-    def _dmn_associative_recall(self, query_text: str, sit: SituationSnapshot, curr: float) -> ProactiveEvent | None:
+    def _dmn_associative_recall(
+        self,
+        query_text: str,
+        sit: SituationSnapshot,
+        curr: float,
+        *,
+        min_score: float = 0.72,
+    ) -> ProactiveEvent | None:
         try:
             eng = getattr(self._cog, "engine", None)
             retriever = getattr(eng, "retriever", None)
@@ -139,7 +191,7 @@ class CuriositySignalProducer:
             score = float(getattr(top, "score", 0.0) or 0.0)
             content = str(getattr(top, "content", "") or "").strip()
             item_id = str(getattr(top, "id", content[:32]))
-            if score < 0.72 or not content:
+            if score < min_score or not content:
                 return None
             if (curr - self._seen_topics.get(f"dmn:{item_id}", 0.0)) < 7200.0:
                 return None

@@ -14,10 +14,12 @@ Usage:
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import pathlib
 import threading
+import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
@@ -44,6 +46,88 @@ class DiscoverySummary:
     mcp_servers: list[dict[str, Any]] = field(default_factory=list)
     routes: list[DiscoveryItem] = field(default_factory=list)
     outbound_callables: list[DiscoveryItem] = field(default_factory=list)
+    cache_hit: bool = False
+
+
+def _serialize_discovery_item(item: DiscoveryItem) -> dict[str, Any]:
+    return {
+        "kind": item.kind,
+        "name": item.name,
+        "platform": item.platform,
+        "file_path": str(item.file_path),
+        "line": int(item.line),
+        "symbol": item.symbol,
+        "confidence": float(item.confidence),
+        "hints": dict(item.hints or {}),
+        "evidence": list(item.evidence or []),
+    }
+
+
+def _deserialize_discovery_item(data: dict[str, Any]) -> DiscoveryItem:
+    return DiscoveryItem(
+        kind=str(data.get("kind") or ""),
+        name=str(data.get("name") or ""),
+        platform=str(data.get("platform") or ""),
+        file_path=pathlib.Path(str(data.get("file_path") or ".")),
+        line=int(data.get("line") or 1),
+        symbol=str(data.get("symbol") or ""),
+        confidence=float(data.get("confidence") or 0.75),
+        hints=dict(data.get("hints") or {}),
+        evidence=list(data.get("evidence") or []),
+    )
+
+
+def _discovery_cache_path(mgc_dir: pathlib.Path) -> pathlib.Path:
+    return mgc_dir / "cache" / "discovery_cache.json"
+
+
+def _load_discovery_cache(
+    cache_path: pathlib.Path,
+    *,
+    root: pathlib.Path,
+    ttl_s: float,
+) -> dict[str, Any] | None:
+    if not cache_path.is_file():
+        return None
+    try:
+        data = json.loads(cache_path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict) or data.get("version") != 1:
+            return None
+        if str(data.get("root") or "") != str(root):
+            return None
+        ts = float(data.get("ts") or 0.0)
+        if ttl_s > 0 and (time.time() - ts) >= ttl_s:
+            return None
+        return data
+    except Exception:
+        return None
+
+
+def _save_discovery_cache(
+    cache_path: pathlib.Path,
+    *,
+    root: pathlib.Path,
+    bridges: list[DiscoveryItem],
+    routes: list[DiscoveryItem],
+    outbounds: list[DiscoveryItem],
+    mcp_servers: list[dict[str, Any]],
+) -> None:
+    try:
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "version": 1,
+            "root": str(root),
+            "ts": time.time(),
+            "sqlite_bridges": [_serialize_discovery_item(i) for i in bridges],
+            "routes": [_serialize_discovery_item(i) for i in routes],
+            "outbound_callables": [_serialize_discovery_item(i) for i in outbounds],
+            "mcp_servers": list(mcp_servers or []),
+        }
+        tmp = cache_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        tmp.replace(cache_path)
+    except Exception as exc:
+        logger.debug("[MgcAdapter] Could not save discovery cache: %s", exc)
 
 
 class MgcAdapter:
@@ -106,11 +190,15 @@ class MgcAdapter:
         auto_patch: bool = False,
         write_stubs: bool = True,
         quiet_alerts: bool = False,
+        use_cache: bool = True,
+        cache_ttl_s: float = 21600.0,
+        background_scan: bool = False,
+        force_rescan: bool = False,
     ) -> MgcAdapter:
         """
         One-line portable setup for any codebase:
           1. Resolves single deterministic MGC config dir (`.config/mgc` or `.mgc`).
-          2. Runs non-invasive discovery (MCP servers, SQLite chat DBs, routes, outbound fns).
+          2. Runs cached/non-invasive discovery (MCP servers, SQLite chat DBs, routes, outbound fns).
           3. Auto-registers discovered SQLite bridge pollers & outbound callables.
         """
         if mgc_dir is not None:
@@ -122,7 +210,15 @@ class MgcAdapter:
         reg = Registry()
         gw = Gateway(reg)
         adapter = cls(gw, project_root=root, owner_aliases=owner_aliases, auto_patch=auto_patch)
-        adapter.discover(write_stubs=write_stubs, offline=offline, quiet_alerts=quiet_alerts)
+        adapter.discover(
+            write_stubs=write_stubs,
+            offline=offline,
+            quiet_alerts=quiet_alerts,
+            use_cache=use_cache,
+            cache_ttl_s=cache_ttl_s,
+            background_scan=background_scan,
+            force_rescan=force_rescan,
+        )
         if start_sources:
             adapter.start()
         return adapter
@@ -133,27 +229,88 @@ class MgcAdapter:
         write_stubs: bool = True,
         offline: bool = True,
         quiet_alerts: bool = False,
+        use_cache: bool = True,
+        cache_ttl_s: float = 21600.0,
+        background_scan: bool = False,
+        force_rescan: bool = False,
     ) -> DiscoverySummary:
-        """Runs modular zero-hardcoding discovery over `self.project_root`."""
+        """Runs modular zero-hardcoding discovery over `self.project_root` (cached by default)."""
         with self._lock:
-            rules = load_detector_rules(mgcfile.MGC_DIR)
-            bridges = discover_sqlite_chat_stores(self.project_root, rules=rules)
-            routes, outbounds = discover_routes_and_outbound(self.project_root, rules=rules)
+            t0 = time.monotonic()
+            env_rescan = os.environ.get("AYU_MGC_RESCAN", "").strip().lower() in ("1", "true", "yes", "on")
+            cache_path = _discovery_cache_path(mgcfile.MGC_DIR)
+            cached = (
+                _load_discovery_cache(cache_path, root=self.project_root, ttl_s=cache_ttl_s)
+                if (use_cache and not force_rescan and not env_rescan)
+                else None
+            )
+
+            cache_hit = False
             mcp_srvs: list[dict[str, Any]] = []
+            if cached is not None:
+                bridges = [_deserialize_discovery_item(i) for i in cached.get("sqlite_bridges", [])]
+                routes = [_deserialize_discovery_item(i) for i in cached.get("routes", [])]
+                outbounds = [_deserialize_discovery_item(i) for i in cached.get("outbound_callables", [])]
+                mcp_srvs = list(cached.get("mcp_servers") or [])
+                cache_hit = True
+            else:
+                rules = load_detector_rules(mgcfile.MGC_DIR)
+                bridges = discover_sqlite_chat_stores(self.project_root, rules=rules)
+                routes, outbounds = discover_routes_and_outbound(self.project_root, rules=rules)
+                if use_cache:
+                    _save_discovery_cache(
+                        cache_path,
+                        root=self.project_root,
+                        bridges=bridges,
+                        routes=routes,
+                        outbounds=outbounds,
+                        mcp_servers=mcp_srvs,
+                    )
 
             if write_stubs:
-                try:
-                    from .scan.mgc_scanner import run_full_scan
-                    rep = run_full_scan(
-                        self.gateway,
-                        root_path=self.project_root,
-                        offline=offline,
-                        annotate=self.auto_patch,
-                        quiet_alerts=quiet_alerts,
-                    )
-                    mcp_srvs = rep.get("config_scan", {}).get("mcp_servers_detected", [])
-                except Exception as exc:
-                    logger.debug("[MgcAdapter] Scanner note: %s", exc)
+                def _run_scan() -> list[dict[str, Any]]:
+                    try:
+                        from .scan.mgc_scanner import run_full_scan
+                        rep = run_full_scan(
+                            self.gateway,
+                            root_path=self.project_root,
+                            offline=offline,
+                            annotate=self.auto_patch,
+                            quiet_alerts=quiet_alerts,
+                        )
+                        found = list(rep.get("config_scan", {}).get("mcp_servers_detected", []))
+                        if use_cache:
+                            _save_discovery_cache(
+                                cache_path,
+                                root=self.project_root,
+                                bridges=bridges,
+                                routes=routes,
+                                outbounds=outbounds,
+                                mcp_servers=found,
+                            )
+                        return found
+                    except Exception as exc:
+                        logger.debug("[MgcAdapter] Scanner note: %s", exc)
+                        return []
+
+                if background_scan:
+                    threading.Thread(
+                        target=_run_scan,
+                        daemon=True,
+                        name="MGC-Background-Scan",
+                    ).start()
+                else:
+                    mcp_srvs = _run_scan()
+
+            elapsed_ms = (time.monotonic() - t0) * 1000.0
+            logger.info(
+                "[MgcAdapter] Discovery ready in %.1fms (cache=%s, bridges=%d, outbounds=%d, bg_scan=%s)",
+                elapsed_ms,
+                "hit" if cache_hit else "miss",
+                len(bridges),
+                len(outbounds),
+                background_scan and write_stubs,
+            )
 
             # Register discovered SQLite chat bridge stores dynamically in SourceManager
             src_mgr = get_source_manager()
@@ -192,6 +349,7 @@ class MgcAdapter:
                 mcp_servers=mcp_srvs,
                 routes=routes,
                 outbound_callables=outbounds,
+                cache_hit=cache_hit,
             )
             return self._discovery
 

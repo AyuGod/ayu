@@ -130,6 +130,10 @@ class ScreenContext:
     is_sensitive: bool = False
     visual_diff_delta: int = 0
     visual_breakpoint: bool = False
+    ui_context_preview: str = ""
+    context_confidence: float = 0.0
+    context_tier: str = "fallback"
+    app_hint: str = ""
 
 
 @dataclass
@@ -201,12 +205,17 @@ class SituationSnapshot:
             "cross_device_state": self.cross_device_state,
             "phone_app": self.phone_app,
             "active_error_signature": self.active_error_signature,
+            "recent_event_summary": self.recent_event_summary,
             "screen": {
                 "process_name": self.screen.process_name,
                 "category": self.screen.category,
                 "active_document": self.screen.active_document,
                 "is_sensitive": self.screen.is_sensitive,
                 "visual_breakpoint": self.screen.visual_breakpoint,
+                "ui_context_preview": self.screen.ui_context_preview,
+                "context_confidence": round(self.screen.context_confidence, 3),
+                "context_tier": self.screen.context_tier,
+                "app_hint": self.screen.app_hint,
             },
         }
 

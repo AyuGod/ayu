@@ -223,6 +223,8 @@ class AyuCognitiveBridge:
             auto_patch=False,
             write_stubs=not in_memory,
             quiet_alerts=True,
+            use_cache=not in_memory,
+            background_scan=not in_memory,
         )
         self.mgc.on_message(self._on_mgc_envelope)
 
@@ -1332,6 +1334,21 @@ class AyuCognitiveBridge:
             return ToolAuthorization(True, "OBSERVE", 0, "Read-only tool")
 
         if (
+            low == "recall_memory"
+            and "provenance" not in ctx
+            and not ctx.get("tainted")
+        ):
+            return ToolAuthorization(True, "OBSERVE", 0, "Read-only memory recall")
+
+        if (
+            low == "manage_commitment"
+            and str(args.get("action") or "list").strip().lower() in {"list", "get", "status"}
+            and "provenance" not in ctx
+            and not ctx.get("tainted")
+        ):
+            return ToolAuthorization(True, "OBSERVE", 0, "Read-only commitment query")
+
+        if (
             low == "phone_adb"
             and str(args.get("action") or "status").strip().lower()
             in {"status", "battery", "screen_state", "media_status", "notifications", "foreground_app", "list_packages"}
@@ -1525,6 +1542,30 @@ class AyuCognitiveBridge:
         except Exception:
             pass
 
+    def sync_memory_fact(
+        self,
+        *,
+        key: str,
+        value: str,
+        target: str = "operator",
+        section: str = "",
+        vault_path: Path | None = None,
+    ) -> dict[str, Any]:
+        """Upsert a dynamic fact into cognitive.db SemanticMemory and sync the vault Markdown in place."""
+        from brain.memory.manager.dynamic_sync import sync_memory_fact as _sync_fact
+
+        sem = getattr(getattr(self.cognitive, "engine", None), "semantic_mgr", None) or getattr(self.cognitive, "semantic", None)
+        emb = getattr(self.cognitive, "embedder", None)
+        return _sync_fact(
+            key=key,
+            value=value,
+            target=target,
+            section=section,
+            semantic_mgr=sem,
+            embedder=emb,
+            vault_path=vault_path,
+        )
+
     def close(self) -> None:
         if getattr(self, "phone_daemon", None) is not None:
             try:
@@ -1535,6 +1576,11 @@ class AyuCognitiveBridge:
         self.stop_pc_monitor()
         try:
             reset_situation_runtime()
+        except Exception:
+            pass
+        try:
+            if hasattr(self.cognitive, "semantic") and hasattr(self.cognitive.semantic, "consolidate_sleep"):
+                self.cognitive.semantic.consolidate_sleep([], [])
         except Exception:
             pass
         try:
