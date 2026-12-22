@@ -3,6 +3,15 @@
 All notable changes to **A.Y.U.** are automatically generated from git history.
 Reverted and net-zero commits are automatically excluded.
 
+## [2026-12-22]
+
+### Tests & CI
+- chore(actions)(deps): bump google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml (#7) (`de90a04`)
+  - Bumps the actions-minor-patch group with 1 update: [google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml](https://github.com/google/osv-scanner-action). Updates `google/osv-scanner-action/.github/workf...
+  - Files (1 modified): `.github/workflows/osv-scanner.yml`
+
+---
+
 ## [2026-12-21]
 
 ### Added
