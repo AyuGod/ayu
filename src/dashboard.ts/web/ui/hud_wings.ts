@@ -10,7 +10,7 @@
  */
 
 import { HudTelemetryEngine, type HudTelemetrySnapshot } from './hud_telemetry';
-import { HudTerminalManager, type HudTerminalOptions, type TerminalLevel } from './hud_terminal';
+import { HudTerminalManager, type HudTerminalMeta, type HudTerminalOptions, type TerminalLevel } from './hud_terminal';
 
 export type HudPanelId = 'L1' | 'L2' | 'L3' | 'R1' | 'R2' | 'R3';
 
@@ -37,6 +37,7 @@ export interface HudWingsApi {
     toggleSide: (side: 'left' | 'right') => void;
     spawnTerminal: (opts: HudTerminalOptions) => boolean;
     appendTerminal: (id: string, line: string, level?: TerminalLevel, stream?: boolean) => void;
+    updateTerminalMeta: (id: string, meta: HudTerminalMeta, tag?: string) => void;
     clearTerminal: (id: string) => void;
     closeTerminal: (id: string) => boolean;
     closeAllTerminals: () => void;
@@ -426,6 +427,7 @@ export class HudWingsController {
             toggleSide: (side) => this.toggleSide(side),
             spawnTerminal: (opts) => Boolean(this.terminals.spawn(opts)),
             appendTerminal: (id, line, level, stream) => this.terminals.append(id, line, level, stream !== false),
+            updateTerminalMeta: (id, meta, tag) => this.terminals.updateMeta(id, meta, tag),
             clearTerminal: (id) => this.terminals.clear(id),
             closeTerminal: (id) => this.terminals.close(id),
             closeAllTerminals: () => this.terminals.closeAll(),

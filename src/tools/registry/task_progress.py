@@ -169,7 +169,12 @@ async def progress_heartbeat(
             logger.debug("Heartbeat task cleanup note.", exc_info=True)
 
 
-__all__ = ["emit_task_event", "progress_heartbeat", "push_dev_agent_live_card"]
+__all__ = [
+    "emit_task_event",
+    "progress_heartbeat",
+    "push_dev_agent_live_card",
+    "emit_dev_agent_hud_terminal",
+]
 
 
 def push_dev_agent_live_card(
@@ -223,4 +228,63 @@ def push_dev_agent_live_card(
             store.summon("dev-agent-live", focus_window=focus_window)
     except Exception:
         logger.debug("push_dev_agent_live_card skipped.", exc_info=True)
+
+
+def emit_dev_agent_hud_terminal(
+    *,
+    action: str = "append",
+    terminal_id: str = "dev_agent",
+    title: str = "DEVAGENT · LIVE",
+    side: str = "left",
+    tag: str = "RUNNING",
+    line: str = "",
+    lines: list[str] | None = None,
+    level: str | None = None,
+    meta: dict[str, Any] | None = None,
+    only_if_sentinel: bool = True,
+    stream: bool = True,
+) -> None:
+    """Broadcast a `hud_terminal` event to Sentinel's holographic HUD wings.
+
+    On `action="spawn"`, the dashboard auto-launches the chamfered terminal
+    panel (only when Sentinel mode is active if `only_if_sentinel=True`),
+    plays its randomized holographic flash ignition animation, and turns
+    Sentinel's head toward the panel.
+    """
+    try:
+        import importlib.util
+        import sys
+        from pathlib import Path
+
+        store_path = Path(__file__).resolve().parents[2] / "dashboard.ts" / "orbital_store.py"
+        if "dashboard_orbital_store" in sys.modules:
+            mod = sys.modules["dashboard_orbital_store"]
+        else:
+            spec = importlib.util.spec_from_file_location("dashboard_orbital_store", store_path)
+            if spec is None or spec.loader is None:
+                return
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules["dashboard_orbital_store"] = mod
+            spec.loader.exec_module(mod)
+        store = mod.get_orbital_store()
+        payload: dict[str, Any] = {
+            "action": action,
+            "id": terminal_id,
+            "title": title,
+            "side": side,
+            "tag": tag,
+            "only_if_sentinel": only_if_sentinel,
+            "stream": stream,
+        }
+        if line:
+            payload["text"] = line
+        if lines:
+            payload["lines"] = list(lines)
+        if level:
+            payload["level"] = level
+        if isinstance(meta, dict):
+            payload["meta"] = meta
+        store.emit_event("hud_terminal", payload)
+    except Exception:
+        logger.debug("emit_dev_agent_hud_terminal skipped.", exc_info=True)
 

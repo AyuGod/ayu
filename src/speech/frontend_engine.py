@@ -1257,6 +1257,7 @@ class LiveSessionEngine:
         self._tool_semaphore = asyncio.Semaphore(4)
         self._tool_response_cache: OrderedDict[str, Any] = OrderedDict()
         self._tool_outcomes: deque[dict[str, Any]] = deque(maxlen=40)
+        self._recent_files: deque[dict[str, str]] = deque(maxlen=12)
         self._speech_notification_queue: deque[tuple[str, str]] = deque(maxlen=32)
         self._speech_drainer_task: asyncio.Task[Any] | None = None
 
@@ -1604,17 +1605,26 @@ class LiveSessionEngine:
     def inject_verbal_speech(self, instruction: str) -> None:
         self.queue_speech_turn(instruction, priority="normal")
 
-    def send_text_prompt(self, text: str) -> None:
+    def send_text_prompt(self, text: str, *, already_logged: bool = False) -> None:
         self._schedule(
-            lambda: self._send_normalized_text_prompt(text),
+            lambda: self._send_normalized_text_prompt(
+                text,
+                already_logged=already_logged,
+            ),
             name="text-prompt",
         )
 
-    async def _send_normalized_text_prompt(self, text: str) -> None:
+    async def _send_normalized_text_prompt(
+        self,
+        text: str,
+        *,
+        already_logged: bool = False,
+    ) -> None:
         raw = str(text or "").strip()
         if not raw:
             return
-        self._ui("write_log", f"User: {raw}")
+        if not already_logged:
+            self._ui("write_log", f"User: {raw}")
         cleaned = raw
         try:
             from speech.transcript_normalizer import normalize_user_transcript_async
@@ -1810,33 +1820,8 @@ class LiveSessionEngine:
         while True:
             await asyncio.sleep(1.0)
 
-            now = time.monotonic()
-            thinking_started = getattr(self, "_turn_thinking_started_at", 0.0)
-            if (
-                thinking_started > 0.0
-                and (getattr(self, "_tool_tasks", None) or getattr(self, "_model_thinking_active", False))
-                and not self._has_active_audio_or_speech()
-                and getattr(self, "_is_authorized_turn", False)
-                and not getattr(self, "_suppress_current_turn_audio", False)
-            ):
-                ack_count = getattr(self, "_turn_progress_ack_count", 0)
-                last_ack = getattr(self, "_last_turn_progress_ack_at", 0.0)
-                if ack_count == 0 and now - thinking_started >= 6.0:
-                    self._turn_progress_ack_count = 1
-                    self._last_turn_progress_ack_at = now
-                    self.queue_speech_turn(
-                        "[TASK_PROGRESS] You have been working on the user's request for several seconds. "
-                        "Briefly tell the user in one short natural sentence that you are looking into it.",
-                        priority="normal",
-                    )
-                elif ack_count == 1 and now - last_ack >= 15.0:
-                    self._turn_progress_ack_count = 2
-                    self._last_turn_progress_ack_at = now
-                    self.queue_speech_turn(
-                        "[TASK_PROGRESS] Still working on the request. Give the user a brief one-sentence reassurance.",
-                        priority="normal",
-                    )
-
+            # Progress narration disabled: let the UI tool pill show live execution status
+            # instead of injecting filler "[TASK_PROGRESS]" updates into chat/speech.
             if not self._stall_watchdog_active:
                 continue
 
@@ -2707,6 +2692,19 @@ class LiveSessionEngine:
                 )
             )
 
+        recent_files = getattr(self, "_recent_files", None)
+        if recent_files:
+            files_note = (
+                "Recently created or modified workspace files in this session:\n"
+                + "\n".join(f"- {item.get('path')} (via {item.get('tool')})" for item in recent_files)
+            )
+            turns.append(
+                types.Content(
+                    role="user",
+                    parts=[types.Part.from_text(text=files_note)],
+                )
+            )
+
         await self._send(
             session,
             "send_client_content",
@@ -2877,6 +2875,8 @@ class LiveSessionEngine:
             "tool_scope": "voice",
             "task_id": "voice_live",
             "session_id": f"voice_{getattr(self, '_fresh_session_serial', 0)}",
+            "recent_files": list(getattr(self, "_recent_files", ())),
+            "recent_turns": list(getattr(self, "_conversation", ()))[-6:],
         }
 
         outcome: dict[str, Any] = {
@@ -2905,6 +2905,16 @@ class LiveSessionEngine:
             safe_result = _bounded_tool_result(result)
             outcome["status"] = "completed"
             outcome["result"] = str(safe_result)[:1000]
+
+            if isinstance(result, dict) and result.get("success", False):
+                artifact_path = str(result.get("relative_path") or result.get("path") or "").strip()
+                if artifact_path and hasattr(self, "_recent_files"):
+                    # Keep most recent entry per path at the tail
+                    self._recent_files = deque(
+                        [entry for entry in self._recent_files if entry.get("path") != artifact_path],
+                        maxlen=12,
+                    )
+                    self._recent_files.append({"tool": name, "path": artifact_path})
 
         except asyncio.CancelledError:
             outcome["status"] = "outcome_unknown"
@@ -3200,26 +3210,6 @@ class LiveSessionEngine:
 
         if connection is not self.session:
             return
-
-        # If the turn has been thinking/chaining tools silently for >= 4.5s,
-        # hint the model to give a brief natural spoken update while continuing.
-        now_resp = time.monotonic()
-        thinking_started = getattr(self, "_turn_thinking_started_at", 0.0)
-        if (
-            thinking_started > 0.0
-            and now_resp - thinking_started >= 4.5
-            and getattr(self, "_turn_progress_ack_count", 0) == 0
-            and not self.is_speaking
-        ):
-            last_resp = responses_to_send[-1]
-            resp_dict = getattr(last_resp, "response", None)
-            if isinstance(resp_dict, dict):
-                resp_dict["_progress_hint"] = (
-                    "You have been working silently for several seconds. "
-                    "Briefly tell the user in one short natural sentence that you are looking into it while continuing."
-                )
-                self._turn_progress_ack_count = 1
-                self._last_turn_progress_ack_at = now_resp
 
         await self._send(
             connection,

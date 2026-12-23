@@ -27,6 +27,7 @@ from routers.prompt_caching import CacheBreakpointPlanner, strip_cache_markers
 logger = logging.getLogger("AYU.Routers.LLMRouter")
 
 DEFAULT_CASCADE_ORDER: list[str] = [
+    "subq",
     "groq",
     "openrouter",
     "vercel",

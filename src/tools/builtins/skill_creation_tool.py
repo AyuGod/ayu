@@ -120,6 +120,121 @@ async def _generate_skill_code(
     return code
 
 
+def _extract_topic_tokens(text: str) -> set[str]:
+    import re
+    stop = {
+        "the", "and", "for", "that", "this", "with", "from", "into", "your", "have",
+        "will", "every", "make", "create", "build", "write", "script", "skill", "python",
+        "file", "new", "code", "run", "loop", "use", "using", "user", "me", "my", "you",
+        "to", "in", "on", "at", "of", "a", "an", "is", "it", "be", "can", "now", "like",
+        "remind", "reminder", "reminders", "minute", "minutes", "second", "seconds",
+    }
+    raw = re.findall(r"[a-z0-9]{3,}", (text or "").lower())
+    return {tok for tok in raw if tok not in stop}
+
+
+def find_similar_created_files(
+    workspace_root: Path,
+    query_text: str,
+    *,
+    subdirs: tuple[str, ...] = ("src/packages/skills/created",),
+    slug: str = "",
+    max_matches: int = 3,
+) -> list[dict[str, Any]]:
+    """Scan created skill/script directories on disk for exact or similar matches."""
+    query_tokens = _extract_topic_tokens(f"{slug.replace('_', ' ')} {query_text}")
+    matches: list[tuple[int, dict[str, Any]]] = []
+    for rel_sub in subdirs:
+        base_dir = (workspace_root / rel_sub).resolve()
+        if not base_dir.is_dir():
+            continue
+        for py_file in sorted(base_dir.glob("*.py")):
+            if py_file.name.startswith("__"):
+                continue
+            rel_path = f"{rel_sub}/{py_file.name}"
+            stem = py_file.stem.lower()
+            exact = bool(slug and stem == slug.lower())
+            stem_tokens = _extract_topic_tokens(stem.replace("_", " "))
+            stem_overlap = sorted(query_tokens & stem_tokens)
+            try:
+                head = py_file.read_text(encoding="utf-8", errors="replace")[:800]
+            except OSError:
+                head = ""
+            file_tokens = _extract_topic_tokens(f"{stem.replace('_', ' ')} {head}")
+            overlap = sorted(query_tokens & file_tokens)
+            score = (100 if exact else 0) + (len(stem_overlap) * 3) + len(overlap)
+            if exact or stem_overlap or len(overlap) >= 2:
+                matches.append((
+                    score,
+                    {
+                        "name": py_file.stem,
+                        "path": str(py_file),
+                        "relative_path": rel_path,
+                        "exact": exact,
+                        "matched_keywords": overlap[:6],
+                    },
+                ))
+    matches.sort(key=lambda item: (-item[0], item[1]["relative_path"]))
+    return [m for _, m in matches[:max_matches]]
+
+
+async def _generate_existing_skill_question(
+    *,
+    goal: str,
+    slug: str,
+    existing_matches: list[dict[str, Any]],
+) -> str:
+    """Generate a natural, context-aware clarifying question via LLMRouter (falling back to DoubtClarifier)."""
+    from routers.llm_router import dispatch_llm_completion
+
+    match_list = ", ".join(m["relative_path"] for m in existing_matches)
+    try:
+        resp = await dispatch_llm_completion(
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "You are a concise voice assistant. Write ONE natural, direct question "
+                        "asking whether the user wants to modify/extend an existing matching skill or "
+                        "create a separate new skill. No preamble, no quotes."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": (
+                        f"User request: {goal}\n"
+                        f"Proposed new skill: {slug}.py\n"
+                        f"Existing matching skill(s): {match_list}"
+                    ),
+                },
+            ],
+            max_tokens=100,
+            temperature=0.2,
+        )
+        generated = str(getattr(resp, "content", "") or "").strip().strip('"')
+        if generated:
+            return generated
+    except Exception as exc:
+        logger.debug("[SkillCreation] Dynamic question generation fell back to DoubtClarifier: %s", exc)
+
+    try:
+        from brain.cognitive.doubts.doubt_clarifier import DoubtClarifier
+
+        dc = DoubtClarifier()
+        candidates = [(m["relative_path"], 1.0 if m.get("exact") else 0.75) for m in existing_matches]
+        prompt = dc.clarify_any(
+            slug,
+            entity_type="PATH",
+            candidates=candidates,
+        )
+        if prompt.spoken_text:
+            return prompt.spoken_text
+    except Exception:
+        pass
+
+    return match_list
+
+
 async def execute_skill_creation(
     args: dict[str, Any],
     context: dict[str, Any] | None = None,
@@ -131,9 +246,46 @@ async def execute_skill_creation(
     raw_name = str(args.get("skill_name") or "").strip()
     raw_code = str(args.get("code") or "").strip()
     explicit_links = args.get("links") if isinstance(args.get("links"), list) else []
+    overwrite = bool(args.get("overwrite", False))
+    force_new = bool(args.get("force_new", False))
 
     if not goal and not raw_code:
         return {"success": False, "error": "goal (or code) is required to create a skill."}
+
+    slug = _sanitize_skill_name(raw_name, goal or "custom_skill")
+    workspace_root = Path(ctx.get("workspace_root") or _DEFAULT_WORKSPACE_ROOT).resolve()
+    skills_dir = workspace_root / "src" / "packages" / "skills" / "created"
+    skills_dir.mkdir(parents=True, exist_ok=True)
+    target_path = (skills_dir / f"{slug}.py").resolve()
+    if skills_dir.resolve() not in target_path.parents:
+        return {"success": False, "error": "Invalid skill_name path."}
+
+    if not overwrite and not force_new and not raw_code:
+        existing_matches = find_similar_created_files(
+            workspace_root,
+            goal,
+            subdirs=("src/packages/skills/created",),
+            slug=slug,
+        )
+        if existing_matches:
+            top = existing_matches[0]
+            rel_existing = top["relative_path"]
+            question = await _generate_existing_skill_question(
+                goal=goal,
+                slug=slug,
+                existing_matches=existing_matches,
+            )
+            return {
+                "success": True,
+                "requires_user_reply": True,
+                "existing_matches": existing_matches,
+                "question": question,
+                "options": [
+                    f"Modify {rel_existing}",
+                    f"Create a new skill ({slug}.py)",
+                ],
+                "output": question,
+            }
 
     from tools.registry.task_progress import push_dev_agent_live_card
 
@@ -147,14 +299,6 @@ async def execute_skill_creation(
         summon=True,
         focus_window=True,
     )
-
-    slug = _sanitize_skill_name(raw_name, goal or "custom_skill")
-    workspace_root = Path(ctx.get("workspace_root") or _DEFAULT_WORKSPACE_ROOT).resolve()
-    skills_dir = workspace_root / "src" / "packages" / "skills" / "created"
-    skills_dir.mkdir(parents=True, exist_ok=True)
-    target_path = (skills_dir / f"{slug}.py").resolve()
-    if skills_dir.resolve() not in target_path.parents:
-        return {"success": False, "error": "Invalid skill_name path."}
 
     urls = _extract_urls(goal, extra_context, explicit_links)
     fetched_links: list[tuple[str, str]] = []
@@ -271,6 +415,14 @@ _SKILL_CREATION_SCHEMA: dict[str, Any] = {
             "code": {
                 "type": "string",
                 "description": "Optional pre-written Python code to validate and save directly.",
+            },
+            "overwrite": {
+                "type": "boolean",
+                "description": "Set True only after the user confirms they want to overwrite/update an existing skill.",
+            },
+            "force_new": {
+                "type": "boolean",
+                "description": "Set True only after the user confirms they want to create a separate new skill despite a similar existing one.",
             },
         },
         "required": ["goal"],

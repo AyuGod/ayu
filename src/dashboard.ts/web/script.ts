@@ -670,9 +670,20 @@ function bindUI(): void {
                     tag: data.tag,
                     lines: Array.isArray(data.lines) ? data.lines : undefined,
                     stream: data.stream !== false,
+                    meta: data.meta,
+                    onlyIfSentinel: Boolean(data.only_if_sentinel),
                 });
             } else if (action === 'append' && data.id) {
-                hw.appendTerminal(data.id, String(data.text ?? data.line ?? ''), data.level, data.stream !== false);
+                if (data.meta && typeof hw.updateTerminalMeta === 'function') {
+                    hw.updateTerminalMeta(data.id, data.meta, data.tag);
+                }
+                if (data.text !== undefined || data.line !== undefined) {
+                    hw.appendTerminal(data.id, String(data.text ?? data.line ?? ''), data.level, data.stream !== false);
+                }
+            } else if (action === 'meta' && data.id && data.meta) {
+                if (typeof hw.updateTerminalMeta === 'function') {
+                    hw.updateTerminalMeta(data.id, data.meta, data.tag);
+                }
             } else if (action === 'clear' && data.id) {
                 hw.clearTerminal(data.id);
             } else if (action === 'close_all') {

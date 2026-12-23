@@ -10,6 +10,7 @@ import json
 import logging
 import mimetypes
 import os
+import queue
 import socket
 import sys
 import threading
@@ -823,6 +824,19 @@ class DashWindow:
         self.window: Any = None
         self.target_url = ""
 
+        # Non-blocking JS event dispatcher so WebView2 stalls never freeze
+        # the asyncio speech engine or HTTP request threads.
+        self._js_queue: queue.Queue[tuple[str, str]] = queue.Queue(maxsize=256)
+        self._js_latest_highfreq: dict[str, str] = {}
+        self._js_highfreq_lock = threading.Lock()
+        self._js_wakeup = threading.Event()
+        self._js_thread = threading.Thread(
+            target=self._js_dispatch_loop,
+            name="DashJsDispatcher",
+            daemon=True,
+        )
+        self._js_thread.start()
+
         # Background speech worker for Gemini Live
         self.worker = LiveSessionWorker(
             on_event=self._dispatch_to_web,
@@ -884,20 +898,62 @@ class DashWindow:
         except Exception as exc:
             logger.debug("[DashTS] Call watcher auto-start notice: %s", exc)
 
-    def _dispatch_to_web(self, event_type: str, payload_json: str) -> None:
-        """Safely dispatches speech engine events to the WebGL frontend via WebView2."""
+    def _eval_js_event(self, event_type: str, payload_json: str) -> None:
         if self._is_closing or not self._page_ready or self.window is None:
             return
-
-        if event_type not in ("viseme", "level") and hasattr(CrashAnalyzer, "record_breadcrumb"):
-            CrashAnalyzer.record_breadcrumb(category="bridge", action="dispatch_event", target=event_type)
-
         try:
             event_json = json.dumps(event_type)
             script = f"if (window.dashBridge) {{ window.dashBridge.emit({event_json}, {payload_json}); }}"
             self.window.evaluate_js(script)
         except Exception as e:
             logger.debug(f"Error dispatching JS event {event_type}: {e}")
+
+    def _js_dispatch_loop(self) -> None:
+        while not self._is_closing:
+            self._js_wakeup.wait(timeout=0.05)
+            self._js_wakeup.clear()
+            if self._is_closing:
+                break
+            if not self._page_ready or self.window is None:
+                continue
+
+            while not self._is_closing:
+                try:
+                    ev_type, payload_json = self._js_queue.get_nowait()
+                except queue.Empty:
+                    break
+                self._eval_js_event(ev_type, payload_json)
+
+            with self._js_highfreq_lock:
+                if not self._js_latest_highfreq:
+                    continue
+                batch = self._js_latest_highfreq
+                self._js_latest_highfreq = {}
+            for ev_type, payload_json in batch.items():
+                if self._is_closing:
+                    break
+                self._eval_js_event(ev_type, payload_json)
+
+    def _dispatch_to_web(self, event_type: str, payload_json: str) -> None:
+        """Queues speech engine events for non-blocking dispatch to WebView2."""
+        if self._is_closing or not self._page_ready or self.window is None:
+            return
+
+        if event_type not in ("viseme", "level") and hasattr(CrashAnalyzer, "record_breadcrumb"):
+            CrashAnalyzer.record_breadcrumb(category="bridge", action="dispatch_event", target=event_type)
+
+        if event_type in ("viseme", "level"):
+            with self._js_highfreq_lock:
+                self._js_latest_highfreq[event_type] = payload_json
+            self._js_wakeup.set()
+            return
+
+        try:
+            self._js_queue.put_nowait((event_type, payload_json))
+        except queue.Full:
+            logger.debug("JS dispatch queue full; dropping event %s", event_type)
+            return
+        self._js_wakeup.set()
 
     def _on_orbital_event(self, ev_type: str, payload: dict[str, Any]) -> None:
         if ev_type == "focus_window":
@@ -946,6 +1002,7 @@ class DashWindow:
         if self._is_closing:
             return
         self._is_closing = True
+        self._js_wakeup.set()
 
         if hasattr(CrashAnalyzer, "record_breadcrumb"):
             CrashAnalyzer.record_breadcrumb(category="lifecycle", action="window_close_initiated", target="main_window")

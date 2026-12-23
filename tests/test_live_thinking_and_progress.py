@@ -132,7 +132,7 @@ class TestLiveThinkingAndProgress(unittest.TestCase):
         eng._set_model_thinking(False)
         self.assertEqual(eng._state_history, ["THINKING", "IDLE"])
 
-    def test_progress_hint_injected_after_4_5s_and_preserve_turn_keeps_serial(self) -> None:
+    def test_no_progress_hint_injected_after_4_5s_and_preserve_turn_keeps_serial(self) -> None:
         eng = _make_stub_engine()
         eng._turn_thinking_started_at = time.monotonic() - 5.0
         call1 = SimpleNamespace(id="c1", name="whatsapp__list_chats", args={})
@@ -156,8 +156,8 @@ class TestLiveThinkingAndProgress(unittest.TestCase):
         asyncio.run(_run())
 
         sent_resp = eng._send.call_args_list[0].kwargs["function_responses"][0].response
-        self.assertIn("_progress_hint", sent_resp)
-        self.assertEqual(eng._turn_progress_ack_count, 1)
+        self.assertNotIn("_progress_hint", sent_resp)
+        self.assertEqual(eng._turn_progress_ack_count, 0)
         # preserve_turn=True must NOT increment _active_turn_serial
         self.assertEqual(eng._active_turn_serial, 1)
 

@@ -83,7 +83,7 @@ DRONZER_TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 },
             },
         },
-        "behavior": "NON_BLOCKING",
+        "behavior": "BLOCKING",
         "scope": "all",
         "tier": "primary_native",
     },

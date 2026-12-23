@@ -385,6 +385,128 @@
     overflow: hidden;
 }
 
+/* ── On-Demand Holographic Terminal Telemetry HUD ───────────────────────── */
+.hud-term-meta {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 6px 8px;
+    border: 1px solid rgba(var(--hud-primary-rgb), 0.34);
+    background: linear-gradient(135deg, rgba(var(--hud-primary-rgb), 0.12), rgba(1, 4, 7, calc(var(--hud-bg-alpha) * 0.85)));
+    font-family: var(--hud-font);
+    font-size: 9.5px;
+    letter-spacing: 0.04em;
+    color: var(--hud-ice);
+}
+
+.hud-term-meta.is-hidden {
+    display: none;
+}
+
+.hud-term-meta-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+}
+
+.hud-term-badge {
+    padding: 1px 5px;
+    font-size: 8.5px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    border: 1px solid rgba(var(--hud-primary-rgb), 0.55);
+    background: rgba(var(--hud-primary-rgb), 0.18);
+    color: var(--hud-white);
+}
+
+.hud-term-badge.is-ok   { border-color: var(--hud-ok); color: var(--hud-ok); background: rgba(110, 247, 200, 0.12); }
+.hud-term-badge.is-warn { border-color: var(--hud-warn); color: var(--hud-warn); background: rgba(255, 209, 102, 0.12); }
+.hud-term-badge.is-crit { border-color: var(--hud-crit); color: var(--hud-crit); background: rgba(255, 107, 122, 0.14); }
+
+.hud-term-kv {
+    color: var(--hud-ice);
+    white-space: nowrap;
+}
+
+.hud-term-kv b {
+    color: var(--hud-muted);
+    font-weight: 600;
+    margin-right: 3px;
+}
+
+.hud-term-meta-mid {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 9px;
+}
+
+.hud-term-model {
+    color: var(--hud-white);
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.hud-term-tokens {
+    color: var(--hud-muted);
+    white-space: nowrap;
+    flex: 0 0 auto;
+}
+
+.hud-term-ctx {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+
+.hud-term-ctx-head {
+    display: flex;
+    justify-content: space-between;
+    font-size: 8.5px;
+    letter-spacing: 0.08em;
+    color: var(--hud-muted);
+}
+
+.hud-term-ctx-track {
+    height: 4px;
+    width: 100%;
+    background: rgba(var(--hud-primary-rgb), 0.14);
+    border: 1px solid rgba(var(--hud-primary-rgb), 0.24);
+    overflow: hidden;
+}
+
+.hud-term-ctx-fill {
+    height: 100%;
+    background: linear-gradient(90deg, rgba(var(--hud-primary-rgb), 0.72), var(--hud-white));
+    box-shadow: 0 0 6px var(--hud-primary);
+    transition: width 0.25s ease;
+}
+
+.hud-term-ctx-fill.is-warn {
+    background: linear-gradient(90deg, rgba(255, 209, 102, 0.75), var(--hud-warn));
+    box-shadow: 0 0 6px var(--hud-warn);
+}
+
+.hud-term-ctx-fill.is-crit {
+    background: linear-gradient(90deg, rgba(255, 107, 122, 0.78), var(--hud-crit));
+    box-shadow: 0 0 6px var(--hud-crit);
+}
+
+.hud-term-goal {
+    font-size: 9px;
+    color: rgba(var(--hud-ice-rgb), 0.78);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    border-top: 1px solid rgba(var(--hud-primary-rgb), 0.18);
+    padding-top: 3px;
+}
+
 /* ── On-Demand Holographic Terminal Body ────────────────────────────────── */
 .hud-term-output {
     position: relative;

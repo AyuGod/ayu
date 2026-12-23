@@ -2,6 +2,37 @@
  * A.Y.U. On-Demand Holographic Terminal Manager
  * Dual-mode streaming terminal panels inside the exact 1:1 chamfered SVG frame.
  */
+function fmtTok(n) {
+    const v = Math.max(0, Number(n || 0));
+    if (v >= 1_000_000)
+        return `${(v / 1_000_000).toFixed(2)}M`;
+    if (v >= 1_000)
+        return `${(v / 1_000).toFixed(1)}k`;
+    return `${Math.round(v)}`;
+}
+function fmtElapsed(sec) {
+    const s = Math.max(0, Number(sec || 0));
+    if (s >= 60) {
+        const m = Math.floor(s / 60);
+        const r = Math.floor(s % 60);
+        return `${m}m ${String(r).padStart(2, '0')}s`;
+    }
+    return `${s.toFixed(1)}s`;
+}
+function escHtml(s) {
+    return String(s ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+}
+function isSentinelModeActive() {
+    const frame = document.getElementById('sentinel-frame');
+    if (!frame)
+        return false;
+    const style = window.getComputedStyle(frame);
+    return style.display !== 'none' && style.visibility !== 'hidden' && parseFloat(style.opacity || '1') > 0.05;
+}
 const MAX_LINES = 250;
 const ANSI_REGEX = /\u001b\[[0-9;]*[a-zA-Z]/g;
 function stripAnsi(s) {
@@ -34,8 +65,18 @@ export class HudTerminalManager {
         const id = String(opts.id || '').trim().toLowerCase();
         if (!id)
             return null;
+        if (opts.onlyIfSentinel && !isSentinelModeActive()) {
+            return null;
+        }
         const existing = this.terminals.get(id);
         if (existing) {
+            if (opts.tag) {
+                existing.tag = opts.tag.toUpperCase();
+                existing.tagEl.textContent = existing.tag;
+            }
+            if (opts.meta) {
+                this.renderMeta(existing, opts.meta);
+            }
             if (opts.lines?.length) {
                 for (const line of opts.lines)
                     this.append(id, line, undefined, opts.stream !== false);
@@ -66,11 +107,12 @@ export class HudTerminalManager {
                         <span class="hud-module-title">${title}</span>
                     </div>
                     <div class="hud-module-status">
-                        <span class="hud-status-tag">${tag}</span>
+                        <span class="hud-status-tag" id="hud-term-tag-${id}">${tag}</span>
                         <button type="button" class="hud-mod-close" data-term-close="${id}" title="Close Terminal">×</button>
                     </div>
                 </div>
                 <div class="hud-module-body">
+                    <div class="hud-term-meta is-hidden" id="hud-term-meta-${id}"></div>
                     <div class="hud-term-output" id="hud-term-out-${id}"></div>
                     <div class="hud-term-footer">
                         <span>STREAM READY <span class="hud-term-cursor"></span></span>
@@ -80,6 +122,8 @@ export class HudTerminalManager {
             </div>
         `;
         container.appendChild(mod);
+        const tagEl = mod.querySelector(`#hud-term-tag-${id}`);
+        const metaEl = mod.querySelector(`#hud-term-meta-${id}`);
         const outEl = mod.querySelector(`#hud-term-out-${id}`);
         const countEl = mod.querySelector(`#hud-term-cnt-${id}`);
         mod.querySelector(`[data-term-close="${id}"]`)?.addEventListener('click', () => {
@@ -91,6 +135,8 @@ export class HudTerminalManager {
             side,
             tag,
             el: mod,
+            tagEl,
+            metaEl,
             outEl,
             countEl,
             lineCount: 0,
@@ -98,12 +144,72 @@ export class HudTerminalManager {
             typingTimer: null,
         };
         this.terminals.set(id, rec);
+        if (opts.meta) {
+            this.renderMeta(rec, opts.meta);
+        }
         if (opts.lines?.length) {
             for (const line of opts.lines)
                 this.append(id, line, undefined, opts.stream !== false);
         }
         this.onLifecycle(side, 'spawn', mod);
         return mod;
+    }
+    updateMeta(idRaw, meta, tag) {
+        const id = String(idRaw || '').trim().toLowerCase();
+        const rec = this.terminals.get(id);
+        if (!rec)
+            return;
+        if (tag) {
+            rec.tag = tag.toUpperCase();
+            rec.tagEl.textContent = rec.tag;
+        }
+        this.renderMeta(rec, meta);
+    }
+    renderMeta(rec, meta) {
+        const status = String(meta.status || rec.tag || 'LIVE').toUpperCase();
+        const statusCls = status.includes('FAIL') || status.includes('ERR') ? 'is-crit'
+            : status.includes('STAG') || status.includes('WARN') ? 'is-warn'
+                : status.includes('COMPLET') || status.includes('DONE') || status.includes('OK') ? 'is-ok'
+                    : 'is-live';
+        rec.tag = status;
+        rec.tagEl.textContent = status;
+        const turn = meta.turn ? escHtml(meta.turn) : '--';
+        const prov = [meta.provider, meta.model].filter(Boolean).join(' · ') || 'auto-router';
+        const tool = meta.active_tool ? escHtml(meta.active_tool) : 'idle';
+        const elapsed = fmtElapsed(meta.elapsed_s);
+        const lastCtx = Number(meta.last_prompt_tokens || 0);
+        const budget = Math.max(1, Number(meta.context_budget_tokens || 48_000));
+        const pct = Math.min(100, Math.round((lastCtx / budget) * 100));
+        const barCls = pct >= 85 ? 'is-crit' : pct >= 65 ? 'is-warn' : '';
+        const totalIn = fmtTok(meta.prompt_tokens);
+        const totalOut = fmtTok(meta.completion_tokens);
+        const totalCache = fmtTok(meta.cached_tokens);
+        const goalHtml = meta.goal
+            ? `<div class="hud-term-goal" title="${escHtml(meta.goal)}">${escHtml(meta.goal)}</div>`
+            : '';
+        rec.metaEl.classList.remove('is-hidden');
+        rec.metaEl.innerHTML = `
+            <div class="hud-term-meta-top">
+                <span class="hud-term-badge ${statusCls}">${escHtml(status)}</span>
+                <span class="hud-term-kv"><b>TURN</b> ${turn}</span>
+                <span class="hud-term-kv"><b>TOOL</b> ${tool}</span>
+                <span class="hud-term-kv"><b>TIME</b> ${elapsed}</span>
+            </div>
+            <div class="hud-term-meta-mid">
+                <span class="hud-term-model" title="${escHtml(prov)}">${escHtml(prov)}</span>
+                <span class="hud-term-tokens">IN ${totalIn} · OUT ${totalOut} · CACHE ${totalCache}</span>
+            </div>
+            <div class="hud-term-ctx">
+                <div class="hud-term-ctx-head">
+                    <span>CONTEXT WINDOW</span>
+                    <span>${fmtTok(lastCtx)} / ${fmtTok(budget)} (${pct}%)</span>
+                </div>
+                <div class="hud-term-ctx-track">
+                    <div class="hud-term-ctx-fill ${barCls}" style="width: ${pct}%"></div>
+                </div>
+            </div>
+            ${goalHtml}
+        `;
     }
     append(idRaw, textRaw, level, animateTyping = true) {
         const id = String(idRaw || '').trim().toLowerCase();

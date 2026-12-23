@@ -21,11 +21,13 @@ from providers.catalog.ollama import OllamaProvider
 from providers.catalog.openai import OpenAIProvider
 from providers.catalog.openrouter import OpenRouterProvider
 from providers.catalog.perplexity import PerplexityProvider
+from providers.catalog.subq import SubQProvider
 from providers.catalog.together import TogetherProvider
 from providers.catalog.vercel import VercelProvider
 from providers.catalog.xai import XAIProvider
 
 CATALOG_PROVIDERS: dict[str, type[BaseLLMProvider]] = {
+    "subq": SubQProvider,
     "gemini": GeminiProvider,
     "cloudflare": CloudflareProvider,
     "groq": GroqProvider,
@@ -82,6 +84,7 @@ __all__ = [
     "VercelProvider",
     "XAIProvider",
     "PerplexityProvider",
+    "SubQProvider",
     "CohereProvider",
     "OllamaProvider",
 ]

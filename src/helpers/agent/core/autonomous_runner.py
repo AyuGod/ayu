@@ -458,7 +458,16 @@ class DevAgent:
         last_provider_used = ""
         last_model_used = ""
         pending_verification_reply: str | None = None
+        has_written_code = False
+        write_nudge_sent = False
         effective_max_tokens = self.max_tokens_per_turn
+        _verify_cmd_tools = frozenset({
+            "bash__run_script",
+            "windows_mcp__powershell",
+            "python__run_script",
+            "ayu_exec_code",
+        })
+        _write_code_tools = frozenset({"write_file", "edit_file", "patch_files"})
 
         def _build_result(success: bool, turns: int, summary: str) -> dict[str, Any]:
             return {
@@ -760,9 +769,21 @@ class DevAgent:
 
                 step_record = {
                     "turn": turn,
+                    "turn_max": self.max_turns,
                     "tool": fn_name_f,
                     "args": fn_args_f,
                     "output": tool_output[:300],
+                    "provider": last_provider_used,
+                    "model": last_model_used,
+                    "elapsed_s": round(wall_clock.elapsed_seconds, 1),
+                    "is_stagnant": self.cycle_breaker.is_stagnant,
+                    "context_budget_tokens": self.token_window.context_budget_tokens,
+                    "token_usage": {
+                        "last_prompt_tokens": self.token_window.last_prompt_tokens,
+                        "total_prompt_tokens": self.token_window.total_prompt_tokens,
+                        "total_cached_tokens": self.token_window.total_cached_tokens,
+                        "total_completion_tokens": self.token_window.total_completion_tokens,
+                    },
                 }
                 turn_log.append(step_record)
                 if on_step_callback:
@@ -870,6 +891,18 @@ class DevAgent:
                                 tool_name=fn_name,
                                 args=fn_args,
                             )
+                            fn_low = fn_name.strip().lower()
+                            if fn_low in _write_code_tools and is_success:
+                                has_written_code = True
+                            if fn_low in _verify_cmd_tools:
+                                cmd_str = str(fn_args.get("command") or fn_args.get("code") or "")
+                                if cmd_str:
+                                    get_verification_ledger().observe_command_run(
+                                        self.task_id,
+                                        cmd_str,
+                                        exit_code=exit_code,
+                                        workspace_root=self.workspace_root,
+                                    )
                         _finalize_tool_result(idx_tc, v_call, tool_output)
                     continue
 
@@ -995,6 +1028,18 @@ class DevAgent:
                                         tool_name=fn_name,
                                         args=fn_args,
                                     )
+                                    fn_low = fn_name.strip().lower()
+                                    if fn_low in _write_code_tools and is_success:
+                                        has_written_code = True
+                                    if fn_low in _verify_cmd_tools:
+                                        cmd_str = str(fn_args.get("command") or fn_args.get("code") or "")
+                                        if cmd_str:
+                                            get_verification_ledger().observe_command_run(
+                                                self.task_id,
+                                                cmd_str,
+                                                exit_code=exit_code,
+                                                workspace_root=self.workspace_root,
+                                            )
                                 except StepDeadlineError as t_err:
                                     logger.warning("[DevAgent:Timeout] %s", t_err)
                                     tool_output = f"[TOOL TIMEOUT] {t_err}"
@@ -1006,6 +1051,22 @@ class DevAgent:
                                     )
 
                 _finalize_tool_result(idx_tc, v_call, tool_output)
+
+            # Write-early guardrail: nudge once if half the budget is spent with zero file edits.
+            if (
+                not plan_only
+                and not has_written_code
+                and not write_nudge_sent
+                and turn >= max(6, self.max_turns // 2)
+            ):
+                write_nudge_sent = True
+                messages.append({
+                    "role": "user",
+                    "content": (
+                        "[BUDGET CHECK] You have used half your turn budget without writing or editing any file. "
+                        "Stop further probing, write the cleanest working implementation now, and spend remaining turns testing it."
+                    ),
+                })
 
             # Inject any live operator steering instructions after tool round (role-safe)
             for steer_text in self._drain_steer_messages():

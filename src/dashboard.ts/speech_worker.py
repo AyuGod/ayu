@@ -879,23 +879,55 @@ class LiveSessionWorker:
         self.stop()
 
     def send_prompt(self, text: str) -> bool:
+        raw = str(text or "").strip()
+        if not raw:
+            return False
+
+        # Log immediately on submission so we can distinguish dropped prompts
+        # from event-loop or Gemini Live session stalls.
+        print_terminal_tag("[ 𝚄𝚂𝙴𝚁 ]", TermColors.TAG_USER, raw, TermColors.TEXT_USER)
+
         if not self.is_running or not self.engine:
+            print_terminal_tag(
+                "[ 𝙴𝚁𝚁𝙾𝚁 ]",
+                TermColors.TAG_ERROR,
+                "Prompt dropped: speech engine is not running.",
+                TermColors.TEXT_ERROR,
+                file=sys.stderr,
+            )
             return False
 
         try:
             if _SPEECH_AVAILABLE:
                 try:
                     from speech.frontend_engine import evaluate_focus_intent
-                    intent = evaluate_focus_intent(text)
+                    intent = evaluate_focus_intent(raw)
                     if intent is not None:
                         self.set_focus_mode(intent)
                 except Exception:
                     pass
 
-            self.engine.send_text_prompt(text)
+            if getattr(self.engine, "session", None) is None:
+                print_terminal_tag(
+                    "[ 𝙴𝚁𝚁𝙾𝚁 ]",
+                    TermColors.TAG_ERROR,
+                    "Prompt dropped: no active Gemini Live session.",
+                    TermColors.TEXT_ERROR,
+                    file=sys.stderr,
+                )
+                return False
+
+            self.engine.send_text_prompt(raw, already_logged=True)
             return True
         except Exception as e:
             logger.warning("Failed sending prompt to engine: %s", e)
+            print_terminal_tag(
+                "[ 𝙴𝚁𝚁𝙾𝚁 ]",
+                TermColors.TAG_ERROR,
+                f"Failed sending prompt: {e}",
+                TermColors.TEXT_ERROR,
+                file=sys.stderr,
+            )
             return False
 
     def set_muted(self, muted: bool) -> None:

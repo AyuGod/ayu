@@ -259,6 +259,71 @@ async def execute_spawn_dev_agent(
         return {"status": "error", "message": err_msg, "success": False, "output": f"Error: {err_msg}"}
 
     workspace_root = ctx.get("workspace_root") or _DEFAULT_WORKSPACE_ROOT
+    existing_files_arg = args.get("existing_files")
+    explicit_files = (
+        [str(f).strip() for f in existing_files_arg if str(f).strip()]
+        if isinstance(existing_files_arg, list)
+        else []
+    )
+    session_recent_files = ctx.get("recent_files") or []
+    session_recent_turns = ctx.get("recent_turns") or []
+
+    context_lines: list[str] = []
+    seen_files: set[str] = set()
+    file_entries: list[str] = []
+    for f in explicit_files:
+        if f not in seen_files:
+            seen_files.add(f)
+            file_entries.append(f"- {f} (explicit target)")
+    for item in session_recent_files:
+        if isinstance(item, dict):
+            p = str(item.get("path") or "").strip()
+            t = str(item.get("tool") or "tool").strip()
+            if p and p not in seen_files:
+                seen_files.add(p)
+                file_entries.append(f"- {p} (via {t})")
+    try:
+        from tools.builtins.skill_creation_tool import find_similar_created_files
+        from pathlib import Path as _Path
+
+        disk_matches = find_similar_created_files(
+            _Path(workspace_root),
+            goal,
+            subdirs=("src/packages/skills/created", "src/packages/scripts"),
+            max_matches=3,
+        )
+        for m in disk_matches:
+            rel_p = str(m.get("relative_path") or "").strip()
+            if rel_p and rel_p not in seen_files:
+                seen_files.add(rel_p)
+                kws = ", ".join(m.get("matched_keywords") or [])
+                suffix = f" (existing on disk; matched: {kws})" if kws else " (existing on disk)"
+                file_entries.append(f"- {rel_p}{suffix}")
+    except Exception:
+        pass
+    if file_entries:
+        context_lines.append("Recently created/modified files in this session:")
+        context_lines.extend(file_entries)
+        context_lines.append(
+            "If the user's request extends or modifies one of these files, inspect and edit it directly instead of creating a duplicate from scratch."
+        )
+    if session_recent_turns:
+        turn_lines = []
+        for turn_item in session_recent_turns[-4:]:
+            if isinstance(turn_item, dict):
+                role = str(turn_item.get("role") or "user")
+                content = str(turn_item.get("content") or "").replace("\n", " ").strip()[:220]
+                if content:
+                    turn_lines.append(f"- {role}: {content}")
+        if turn_lines:
+            context_lines.append("Recent conversation:")
+            context_lines.extend(turn_lines)
+
+    enriched_goal = (
+        f"[SESSION CONTEXT]\n" + "\n".join(context_lines) + f"\n[/SESSION CONTEXT]\n\nGOAL: {goal}"
+        if context_lines
+        else goal
+    )
 
     try:
         from helpers.ai.interceptor import dynamic_classify_agent_goal
@@ -333,10 +398,29 @@ async def execute_spawn_dev_agent(
                 logger.debug("[System:DevAgent] Live card update skipped.", exc_info=True)
 
         try:
+            from tools.registry.task_progress import emit_dev_agent_hud_terminal, emit_task_event  # pyrefly: ignore[missing-import]
+
             _push_dev_card(status="RUNNING", turn=0, active_tool="initializing", line="[INFO] DevAgent started — auto-focusing workspace.", summon=True)
+            emit_dev_agent_hud_terminal(
+                action="spawn",
+                tag="RUNNING",
+                lines=[f"[CMD] Goal: {task_goal}", "[INFO] DevAgent initialized — streaming steps..."],
+                meta={
+                    "status": "RUNNING",
+                    "turn": f"0 / {turns}",
+                    "active_tool": "initializing",
+                    "elapsed_s": 0.0,
+                    "goal": task_goal[:180],
+                    "prompt_tokens": 0,
+                    "last_prompt_tokens": 0,
+                    "completion_tokens": 0,
+                    "cached_tokens": 0,
+                    "context_budget_tokens": 48_000,
+                },
+                only_if_sentinel=True,
+            )
 
             from helpers.agent import DevAgent
-            from tools.registry.task_progress import emit_task_event  # pyrefly: ignore[missing-import]
 
             def _confirm_bridge(title: str, desc: str) -> bool:
                 if ui and hasattr(ui, "show_confirm"):
@@ -347,14 +431,40 @@ async def execute_spawn_dev_agent(
 
             def _on_dev_step(step: dict[str, Any]) -> None:
                 turn = int(step.get("turn", 0) or 0)
+                turn_max = int(step.get("turn_max", turns) or turns)
                 tool = str(step.get("tool", "step") or "step")
                 args_str = str(step.get("args", {}))[:90]
                 out_preview = str(step.get("output", "")).replace("\n", " ")[:140]
+                usage = step.get("token_usage") if isinstance(step.get("token_usage"), dict) else {}
+                step_line = f"[CMD] T{turn}/{turn_max} {tool}({args_str}) -> {out_preview}"
+                status_tag = "STAGNANT" if step.get("is_stagnant") else "RUNNING"
                 _push_dev_card(
-                    status="RUNNING",
+                    status=status_tag,
                     turn=turn,
                     active_tool=tool,
                     line=f"[TOOL] Turn {turn}: {tool}({args_str}) -> {out_preview}",
+                )
+                emit_dev_agent_hud_terminal(
+                    action="append",
+                    tag=status_tag,
+                    line=step_line,
+                    level="WARN" if step.get("is_stagnant") else "CMD",
+                    meta={
+                        "status": status_tag,
+                        "turn": f"{turn} / {turn_max}",
+                        "provider": str(step.get("provider") or ""),
+                        "model": str(step.get("model") or ""),
+                        "active_tool": tool,
+                        "elapsed_s": float(step.get("elapsed_s") or 0.0),
+                        "goal": task_goal[:180],
+                        "prompt_tokens": int(usage.get("total_prompt_tokens") or 0),
+                        "last_prompt_tokens": int(usage.get("last_prompt_tokens") or 0),
+                        "completion_tokens": int(usage.get("total_completion_tokens") or 0),
+                        "cached_tokens": int(usage.get("total_cached_tokens") or 0),
+                        "context_budget_tokens": int(step.get("context_budget_tokens") or 48_000),
+                        "is_stagnant": bool(step.get("is_stagnant")),
+                    },
+                    only_if_sentinel=True,
                 )
                 emit_task_event(
                     ctx,
@@ -370,18 +480,40 @@ async def execute_spawn_dev_agent(
                 max_turns=turns,
                 confirm_callback=_confirm_bridge,
             )
-            agent_res = await agent.run(task_goal, on_step_callback=_on_dev_step)
+            agent_res = await agent.run(enriched_goal, on_step_callback=_on_dev_step)
             succeeded = bool(agent_res.get("success"))
             final_turns = int(agent_res.get("turns", 0) or 0)
+            final_usage = agent_res.get("token_usage") if isinstance(agent_res.get("token_usage"), dict) else {}
             tag = "[DEV_AGENT_DONE]" if succeeded else "[DEV_AGENT_FAILED]"
+            final_status = "COMPLETED" if succeeded else "FAILED"
             summary = agent_res.get("summary", "Task completed.")
             notification = f"{tag} Goal: '{task_goal[:80]}'. Outcome: {summary}"
             logger.info("[System:DevAgent] Finished -> %s", notification)
             _push_dev_card(
-                status="COMPLETED" if succeeded else "FAILED",
+                status=final_status,
                 turn=final_turns,
                 active_tool="done" if succeeded else "failed",
                 line=f"[{'INFO' if succeeded else 'ERR'}] {tag} {str(summary)[:220]}",
+            )
+            emit_dev_agent_hud_terminal(
+                action="append",
+                tag=final_status,
+                line=f"[{'OK' if succeeded else 'ERR'}] {tag} {str(summary)[:260]}",
+                level="OK" if succeeded else "ERR",
+                meta={
+                    "status": final_status,
+                    "turn": f"{final_turns} / {turns}",
+                    "provider": str(agent_res.get("provider") or ""),
+                    "model": str(agent_res.get("model") or ""),
+                    "active_tool": "done" if succeeded else "failed",
+                    "goal": task_goal[:180],
+                    "prompt_tokens": int(final_usage.get("total_prompt_tokens") or 0),
+                    "last_prompt_tokens": int(final_usage.get("last_prompt_tokens") or 0),
+                    "completion_tokens": int(final_usage.get("total_completion_tokens") or 0),
+                    "cached_tokens": int(final_usage.get("total_cached_tokens") or 0),
+                    "context_budget_tokens": 48_000,
+                },
+                only_if_sentinel=True,
             )
 
             emit_task_event(
@@ -395,7 +527,7 @@ async def execute_spawn_dev_agent(
             if "on_dev_agent_complete" in ctx and callable(ctx["on_dev_agent_complete"]):
                 ctx["on_dev_agent_complete"](notification)
         except Exception as dev_err:
-            from tools.registry.task_progress import emit_task_event  # pyrefly: ignore[missing-import]
+            from tools.registry.task_progress import emit_dev_agent_hud_terminal, emit_task_event  # pyrefly: ignore[missing-import]
 
             logger.error("[System:DevAgent] Background task failed: %s", dev_err)
             err_notification = f"[DEV_AGENT_FAILED] Agent error on '{task_goal[:60]}': {dev_err}"
@@ -404,6 +536,19 @@ async def execute_spawn_dev_agent(
                 turn=0,
                 active_tool="error",
                 line=f"[ERR] {err_notification}",
+            )
+            emit_dev_agent_hud_terminal(
+                action="append",
+                tag="FAILED",
+                line=f"[ERR] {err_notification}",
+                level="ERR",
+                meta={
+                    "status": "FAILED",
+                    "turn": f"0 / {turns}",
+                    "active_tool": "error",
+                    "goal": task_goal[:180],
+                },
+                only_if_sentinel=True,
             )
             emit_task_event(
                 ctx,
@@ -749,9 +894,11 @@ _SYSTEM_TOOLS = (
             "name": "spawn_dev_agent",
             "description": (
                 "Launches an autonomous background developer agent for multi-step engineering tasks, "
-                "building new standalone scripts/programs (saved to `src/packages/scripts/`), creating "
-                "new custom skills (saved to `src/packages/skills/created/`), multi-file refactoring, "
-                "and running/fixing test suites. NEVER dump scripts into the workspace root via bash__run_script. "
+                "building or extending standalone scripts/programs (saved to `src/packages/scripts/`), creating "
+                "or updating custom skills (saved to `src/packages/skills/created/`), multi-file refactoring, "
+                "and running/fixing test suites. If modifying or extending a file/skill already created in this "
+                "session, pass its path in `existing_files` so the agent edits it instead of starting from scratch. "
+                "NEVER dump scripts into the workspace root via bash__run_script. "
                 "STRICT RULE: Do NOT use for simple file lookups, scanning drives, or opening apps — use "
                 "locate_file, search_files, or open_app directly. Returns immediately while the agent works "
                 "in the background and announces [DEV_AGENT_DONE] upon completion."
@@ -760,6 +907,11 @@ _SYSTEM_TOOLS = (
                 "type": "object",
                 "properties": {
                     "goal": {"type": "string", "description": "Clear, detailed technical task description for the agent."},
+                    "existing_files": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "Optional list of existing file paths from this session to inspect and extend/modify.",
+                    },
                     "max_turns": {"type": "integer", "description": "Maximum number of iterations before timing out (default 15)."},
                 },
                 "required": ["goal"],

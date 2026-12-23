@@ -337,6 +337,7 @@ export class HudWingsController {
             toggleSide: (side) => this.toggleSide(side),
             spawnTerminal: (opts) => Boolean(this.terminals.spawn(opts)),
             appendTerminal: (id, line, level, stream) => this.terminals.append(id, line, level, stream !== false),
+            updateTerminalMeta: (id, meta, tag) => this.terminals.updateMeta(id, meta, tag),
             clearTerminal: (id) => this.terminals.clear(id),
             closeTerminal: (id) => this.terminals.close(id),
             closeAllTerminals: () => this.terminals.closeAll(),

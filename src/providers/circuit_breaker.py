@@ -31,10 +31,12 @@ class CircuitBreaker:
         self,
         rate_limit_cooldown_seconds: float = 60.0,
         server_error_cooldown_seconds: float = 30.0,
+        connection_error_cooldown_seconds: float = 300.0,
         max_consecutive_transient_failures: int = 3,
     ) -> None:
         self.rate_limit_cooldown = rate_limit_cooldown_seconds
         self.server_error_cooldown = server_error_cooldown_seconds
+        self.connection_error_cooldown = connection_error_cooldown_seconds
         self.max_transient_failures = max_consecutive_transient_failures
 
         # State mapping: provider_name -> ProviderState
@@ -120,6 +122,24 @@ class CircuitBreaker:
             self._states[clean] = ProviderState.COOLDOWN
             self._cooldown_until[clean] = now + self.rate_limit_cooldown
             reason = f"Cooldown ({self.rate_limit_cooldown}s): Rate limit reached ({error})"
+            self._trip_reasons[clean] = reason
+            logger.warning("[CircuitBreaker] %s for provider '%s'.", reason, clean)
+            return ProviderState.COOLDOWN
+
+        # 3b. Fail-fast: Unreachable / connection refused (e.g. local Ollama not running)
+        if any(
+            token in err_str
+            for token in (
+                "connection error",
+                "connection refused",
+                "winerror 10061",
+                "failed to establish",
+                "connecterror",
+            )
+        ):
+            self._states[clean] = ProviderState.COOLDOWN
+            self._cooldown_until[clean] = now + self.connection_error_cooldown
+            reason = f"Cooldown ({self.connection_error_cooldown}s): Unreachable provider ({error})"
             self._trip_reasons[clean] = reason
             logger.warning("[CircuitBreaker] %s for provider '%s'.", reason, clean)
             return ProviderState.COOLDOWN

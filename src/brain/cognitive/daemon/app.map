@@ -558,7 +558,12 @@
         "background process",
         "system service",
         "hardware management",
-        "driver control"
+        "driver control",
+        "hardware control",
+        "driver management",
+        "motherboard",
+        "hardware monitoring",
+        "motherboard control"
       ],
       "classes": [
         "CabinetWClass",
@@ -782,7 +787,9 @@
     "ollama app.exe": "DEVELOPMENT",
     "ollama app": "DEVELOPMENT",
     "ghost": "SYSTEM",
-    "msi center": "SYSTEM"
+    "msi center": "SYSTEM",
+    "dcv2.exe": "SYSTEM",
+    "dcv2": "SYSTEM"
   },
   "content_detection": {
     "file_extensions": {
