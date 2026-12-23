@@ -2337,6 +2337,7 @@ class LiveSessionEngine:
             pass
         if self._addressee_pipeline is None or not _addressee_on:
             self._is_authorized_turn = True
+            self._turn_biometrics_exempt = True
             self._suppress_current_turn_audio = False
             self._addressee_eval_pending = False
             return
@@ -2987,18 +2988,21 @@ class LiveSessionEngine:
             c_args = json.dumps(dict(getattr(c, "args", None) or {}), sort_keys=True, default=str)
             sig = (c_name, c_args)
 
-            # Deduplication: do not re-cancel or spam logs for tools already cancelled in this turn
+            # Deduplicate cancellation replies by call ID only so a retried call with
+            # a new ID always receives a FunctionResponse and never deadlocks Gemini.
             if hasattr(self, "_cancelled_turn_tool_ids") and c_id in self._cancelled_turn_tool_ids:
                 continue
-            if hasattr(self, "_cancelled_turn_tool_calls") and sig in self._cancelled_turn_tool_calls:
-                continue
 
+            already_logged_sig = (
+                hasattr(self, "_cancelled_turn_tool_calls") and sig in self._cancelled_turn_tool_calls
+            )
             if hasattr(self, "_cancelled_turn_tool_ids"):
                 self._cancelled_turn_tool_ids.add(c_id)
             if hasattr(self, "_cancelled_turn_tool_calls"):
                 self._cancelled_turn_tool_calls.add(sig)
 
-            self._ui("write_log", f"TOOL: Blocked '{c_name}' ({reason})")
+            if not already_logged_sig:
+                self._ui("write_log", f"TOOL: Blocked '{c_name}' ({reason})")
             calls_to_cancel.append(c)
 
         if not calls_to_cancel:
@@ -3044,8 +3048,8 @@ class LiveSessionEngine:
                         "executed": False,
                         "error": (
                             f"Tool '{call_name}' was NOT executed ({reason}). "
-                            "Do NOT claim this action succeeded. If the user repeats the request, "
-                            f"you MUST invoke '{call_name}' again."
+                            "Do NOT retry this tool in the current turn and do NOT claim this action succeeded. "
+                            "Briefly inform the user why it was blocked."
                         ),
                     },
                 )
@@ -3361,6 +3365,7 @@ class LiveSessionEngine:
         self._turn_audio_needs_reset = False
         self._active_turn_serial = getattr(self, "_active_turn_serial", 0) + 1
         self._is_authorized_turn = False
+        self._turn_biometrics_exempt = False
         self._text_turn_active = False
         self._text_prompt_authorized = False
         self._authorized_voice_id = None
@@ -4257,6 +4262,7 @@ class LiveSessionEngine:
                             (not has_enrolled_voices)
                             or (authorized_voice is not None)
                             or bool(getattr(self, "_text_prompt_authorized", False))
+                            or bool(getattr(self, "_turn_biometrics_exempt", False))
                         )
 
                         if is_suppressed:
@@ -4367,6 +4373,7 @@ class LiveSessionEngine:
                                     self._text_turn_active = False
                                     self._text_prompt_authorized = False
                                     self._is_authorized_turn = False
+                                    self._turn_biometrics_exempt = False
                                     self._system_turn_active = False
                                 if self._pending_turn_tool_calls:
                                     orphaned = list(self._pending_turn_tool_calls)
@@ -5214,6 +5221,7 @@ class LiveSessionEngine:
 
         self._turn_audio_needs_reset = True
         self._is_authorized_turn = False
+        self._turn_biometrics_exempt = False
         self._text_turn_active = False
         self._text_prompt_authorized = False
         self._suppress_current_turn_audio = False
