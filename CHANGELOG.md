@@ -13,6 +13,10 @@ Reverted and net-zero commits are automatically excluded.
 - **agent:** remove filler narration, hand off session context, wire ledger & skill duplicate check (`aee0708`)
   - Files (3 added, 26 modified): `src/brain/cognitive/daemon/app.map`, `src/dashboard.ts/compiled/web/script.js`, `src/dashboard.ts/compiled/web/script.js.map`, `src/dashboard.ts/compiled/web/ui/hud_terminal.js`, `src/dashboard.ts/compiled/web/ui/hud_terminal.js.map`, +24 more
 
+### Docs
+- add CODE_OF_CONDUCT.md (Contributor Covenant v2.1) (`e9c3288`)
+  - Files (1 added): `CODE_OF_CONDUCT.md`
+
 ---
 
 ## [2026-12-23]
