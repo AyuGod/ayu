@@ -6,6 +6,8 @@ Reverted and net-zero commits are automatically excluded.
 ## [2026-12-23]
 
 ### Added
+- **speech,docs:** resample native-rate mic capture to 16kHz and refresh README (`e49a2d1`)
+  - Files (2 modified): `README.md`, `src/speech/frontend_engine.py`
 - **hardware:** proactive hotplug alerts, multi-prober fallback, and ArduPilot/HUD/social updates (`00fb7e4`)
   - Files (19 modified): `src/brain/cognitive/daemon/app.map`, `src/connections/instagram/browser/launcher.py`, `src/dashboard.ts/compiled/web/ayu.bundle.js`, `src/dashboard.ts/compiled/web/script.js`, `src/dashboard.ts/compiled/web/script.js.map`, +14 more
 
