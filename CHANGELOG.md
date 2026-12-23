@@ -3,7 +3,19 @@
 All notable changes to **A.Y.U.** are automatically generated from git history.
 Reverted and net-zero commits are automatically excluded.
 
+## [2026-12-23]
+
+### Added
+- **hardware:** proactive hotplug alerts, multi-prober fallback, and ArduPilot/HUD/social updates (`00fb7e4`)
+  - Files (19 modified): `src/brain/cognitive/daemon/app.map`, `src/connections/instagram/browser/launcher.py`, `src/dashboard.ts/compiled/web/ayu.bundle.js`, `src/dashboard.ts/compiled/web/script.js`, `src/dashboard.ts/compiled/web/script.js.map`, +14 more
+
+---
+
 ## [2026-12-22]
+
+### Added
+- 3-way screen awareness, dynamic memory sync, turn isolation, and MGC boot cache (`050b78d`)
+  - Files (7 added, 23 modified): `pyproject.toml`, `requirements.txt`, `src/brain/awareness/proactive/contracts.py`, `src/brain/awareness/proactive/delivery/companion_phrasing.py`, `src/brain/awareness/proactive/memory/curiosity_signals.py`, +25 more
 
 ### Tests & CI
 - chore(actions)(deps): bump google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml (#7) (`de90a04`)
