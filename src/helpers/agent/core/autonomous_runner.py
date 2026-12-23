@@ -63,6 +63,7 @@ from helpers.agent.core.parallel_dispatch import (
     partition_tool_batches,
     run_parallel_bounded,
 )
+from helpers.agent.core.plugin_host import PLUGIN_TOOL_SCHEMAS, DevPluginHost
 from helpers.agent.core.scoped_guides import DirectoryGuideLoader
 from helpers.agent.memory.session_journal import AgentRunJournal
 from helpers.agent.orchestration.subagent_spawner import (
@@ -134,6 +135,7 @@ AVAILABLE CAPABILITIES:
 - patch_files(patch): Apply multi-file V4A patches atomically.
 - search_web(query, max_results): Search live internet and documentation.
 - search_files(pattern, path, file_pattern): Fast grep search across the codebase.
+- self_inspect(action, query, path, limit): Query the cached AST Self-Knowledge Graph ('summary', 'lookup', 'deps', 'refresh') to find real modules, exported symbols, callers, imports, and existing skills before grepping or writing code.
 - bash__run_script(command, cwd, background, watch_patterns, notify_on_complete): Execute shell commands.
 - manage_process(action, session_id, data, timeout, offset, limit): Manage background processes.
 - python__run_script(code): Fast stateless single-shot Python execution.
@@ -148,12 +150,12 @@ AVAILABLE CAPABILITIES:
 - working_memory(action, content): Read/write/append persistent working_memory.md (survives compaction).
 - recall_past_runs(query, limit): Search past journaled runs via SQLite FTS5 (when journaling is enabled).
 
-STRICT EXECUTION PROTOCOL:
-1. INVESTIGATE FIRST: Inspect files using read_file or search_files before making changes.
-2. PREFER DEDICATED FILE TOOLS: Use read_file and write_file/edit_file instead of shell string hacks. If edit_file/write_file reports a partial-read or stale-read block, immediately call read_file(path) with NO start_line/end_line before retrying.
-3. TEST & VERIFY: Run targeted tests with bash__run_script to verify code functionality.
+STRICT EXECUTION PROTOCOL (EVIDENCE-FIRST HARNESS):
+1. CHECK REFERENCES FIRST: Before creating or editing any file, query `self_inspect(action="lookup", query=...)` and `self_inspect(action="deps", path=...)` (plus targeted `search_files` in parallel) to find existing helpers, callers, tests, and config. Reuse existing codebase logic instead of duplicating it.
+2. READ BEFORE EDITING: Batch parallel `read_file` calls on exact target files so every edit is grounded in real code, never guessed. Prefer `read_file`/`write_file`/`edit_file` over shell string hacks. If `edit_file`/`write_file` reports a partial-read or stale-read block, immediately call `read_file(path)` with NO `start_line`/`end_line` before retrying.
+3. SURGICAL EDITS & REAL VERIFICATION: Keep changes minimal and run targeted tests/checks (`pytest`, `unittest`, or `py_compile`) via `bash__run_script`. Read failures carefully and fix the root cause before finishing.
 4. REPETITION FORBIDDEN: If an action fails, adjust your hypothesis before retrying.
-5. TERMINATION: When verified complete, emit [GOAL_ACHIEVED] followed by an executive summary.
+5. TERMINATION: When verified complete, emit [GOAL_ACHIEVED] followed by a concise executive summary.
 6. BLOCKERS: If blocked by an unresolvable roadblock, emit [GOAL_FAILED] and explain why.
 7. OUTPUT DIRECTORY CONVENTION (NEVER DUMP NEW FILES IN WORKSPACE ROOT):
    - Newly created skills -> `src/packages/skills/created/<skill_name>.py`
@@ -269,6 +271,7 @@ class DevAgent:
             deferred=deferred_tools,
         )
         inline_tools = list(INLINE_TOOL_SCHEMAS)
+        inline_tools.extend(PLUGIN_TOOL_SCHEMAS)
         inline_tools.append(TEAM_BOARD_SCHEMA)
         if self.enable_working_memory:
             inline_tools.append(WORKING_MEMORY_SCHEMA)
@@ -298,6 +301,11 @@ class DevAgent:
         )
         self.journal = AgentRunJournal(db_path=journal_db_path) if enable_journal else None
         self.recall_index = SessionRecallIndex(db_path=self.journal.db_path) if self.journal is not None else None
+        self.plugin_host = DevPluginHost(
+            self.workspace_root,
+            spill_dir=self.workspace_root / ".logs" / ".ayu" / "spill",
+            journal_db_path=self.journal.db_path if self.journal is not None else None,
+        )
 
     def request_interrupt(self) -> None:
         """Signal cooperative cancellation to this agent and any active child agents."""
@@ -441,6 +449,28 @@ class DevAgent:
                     f"{system_inst}\n- goal_manage(action, progress_summary): "
                     "Read or update the active multi-round goal."
                 )
+            try:
+                from brain.awareness.self.context.self_graph import get_self_graph
+
+                graph_digest = get_self_graph(self.workspace_root).render_prompt_digest(max_chars=1800)
+                if graph_digest:
+                    system_inst = f"{system_inst}\n\nCODEBASE SELF-GRAPH DIGEST:\n{graph_digest}"
+            except Exception:
+                pass
+            try:
+                from core.capabilities import build_codebase_capabilities_prompt
+
+                cap_digest = build_codebase_capabilities_prompt(workspace_root=self.workspace_root)
+                if cap_digest:
+                    system_inst = f"{system_inst}\n\n{cap_digest}"
+            except Exception:
+                pass
+            try:
+                plugin_block = self.plugin_host.render_startup_block()
+                if plugin_block:
+                    system_inst = f"{system_inst}\n\n{plugin_block}"
+            except Exception:
+                pass
             if plan_only:
                 system_inst = f"{system_inst}\n\n{build_plan_mode_directive(goal)}"
             messages = [
@@ -474,6 +504,7 @@ class DevAgent:
                 "success": success,
                 "turns": turns,
                 "summary": summary,
+                "deliverables": self.plugin_host.list_deliverables(),
                 "history": turn_log,
                 "provider": last_provider_used,
                 "model": last_model_used,
@@ -748,6 +779,7 @@ class DevAgent:
             ) -> None:
                 fn_name_f = v_call.name
                 fn_args_f = v_call.args
+                tool_output = self.plugin_host.spill_output(tool_output, label=fn_name_f)
                 guide_block = self.guide_loader.load_for_call(fn_name_f, fn_args_f)
                 if guide_block:
                     tool_output = f"{tool_output.rstrip()}\n\n{guide_block}" if tool_output.strip() else guide_block
@@ -894,6 +926,17 @@ class DevAgent:
                             fn_low = fn_name.strip().lower()
                             if fn_low in _write_code_tools and is_success:
                                 has_written_code = True
+                                self.plugin_host.record_deliverable(
+                                    str(fn_args.get("path") or fn_args.get("file_path") or ""),
+                                    action="created" if fn_low == "write_file" else "modified",
+                                    tool=fn_name,
+                                )
+                                try:
+                                    from brain.awareness.self.context.self_graph import get_self_graph
+
+                                    get_self_graph(self.workspace_root).refresh(force=False)
+                                except Exception:
+                                    pass
                             if fn_low in _verify_cmd_tools:
                                 cmd_str = str(fn_args.get("command") or fn_args.get("code") or "")
                                 if cmd_str:
@@ -922,6 +965,8 @@ class DevAgent:
                     )
                     if inline_res is not None:
                         tool_output = str(inline_res.get("output") or "")
+                    elif (plugin_res := self.plugin_host.execute_tool(fn_name, fn_args)) is not None:
+                        tool_output = str(plugin_res.get("output") or "")
                     elif fn_name.strip().lower() == "team_board":
                         board_res = execute_team_board_tool(
                             fn_args,
@@ -1031,6 +1076,17 @@ class DevAgent:
                                     fn_low = fn_name.strip().lower()
                                     if fn_low in _write_code_tools and is_success:
                                         has_written_code = True
+                                        self.plugin_host.record_deliverable(
+                                            str(fn_args.get("path") or fn_args.get("file_path") or ""),
+                                            action="created" if fn_low == "write_file" else "modified",
+                                            tool=fn_name,
+                                        )
+                                        try:
+                                            from brain.awareness.self.context.self_graph import get_self_graph
+
+                                            get_self_graph(self.workspace_root).refresh(force=False)
+                                        except Exception:
+                                            pass
                                     if fn_low in _verify_cmd_tools:
                                         cmd_str = str(fn_args.get("command") or fn_args.get("code") or "")
                                         if cmd_str:

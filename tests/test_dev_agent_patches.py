@@ -129,6 +129,57 @@ class TestDevAgentPatches(unittest.TestCase):
             )
             self.assertTrue(res.get("existing_matches"))
 
+    def test_self_graph_lists_created_skills_and_digest_mentions_them(self) -> None:
+        from brain.awareness.self.context.self_graph import AyuSelfGraph
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            created_dir = root / "src" / "packages" / "skills" / "created"
+            created_dir.mkdir(parents=True)
+            (created_dir / "wife_reminder.py").write_text(
+                '"""Remind the user every minute."""\ndef run():\n    pass\n',
+                encoding="utf-8",
+            )
+            graph = AyuSelfGraph(workspace_root=root, cache_path=root / "self_graph.json")
+            skills = graph.list_skills()
+            self.assertTrue(any(s["name"] == "wife_reminder" and s["kind"] == "created" for s in skills))
+            digest = graph.render_prompt_digest(max_chars=1800)
+            self.assertIn("Created Skills", digest)
+            self.assertIn("wife_reminder", digest)
+
+    def test_plugin_host_loads_rules_skills_deliverables_spill_and_ast(self) -> None:
+        from helpers.agent.core.plugin_host import DevPluginHost
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "sample.py").write_text("class DemoWidget:\n    pass\n", encoding="utf-8")
+            host = DevPluginHost(root)
+
+            startup = host.render_startup_block()
+            self.assertIn("DevAgent Autonomous Runner Rules", startup)
+            self.assertIn("AVAILABLE SKILLS", startup)
+            self.assertIn("root-cause-debugging", startup)
+
+            loaded = host.execute_tool("load_skill", {"name": "root-cause-debugging"})
+            self.assertIsNotNone(loaded)
+            self.assertTrue(loaded["success"])
+            self.assertIn("Root-Cause Debugging", loaded["output"])
+
+            host.record_deliverable(str(root / "sample.py"), action="created", tool="write_file")
+            delivs = host.list_deliverables()
+            self.assertEqual(len(delivs), 1)
+            self.assertEqual(delivs[0]["path"], "sample.py")
+
+            big_text = "x" * 10_000
+            spilled = host.spill_output(big_text, label="big_test")
+            self.assertIn("spilled to", spilled)
+            self.assertLess(len(spilled), len(big_text))
+
+            defs = host.execute_tool("ast_lookup", {"action": "definitions", "symbol": "DemoWidget"})
+            self.assertIsNotNone(defs)
+            self.assertTrue(defs["success"])
+            self.assertIn("DemoWidget", defs["output"])
+
 
 if __name__ == "__main__":
     unittest.main()

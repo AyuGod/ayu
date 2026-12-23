@@ -258,12 +258,20 @@ class AyuSelfGraph:
         self.refresh()
         skills: list[dict[str, str]] = []
         for nid, node in sorted(self.nodes.items()):
-            if nid.startswith("src/packages/skills/sys/") and node.ext == ".py":
-                skills.append({
-                    "name": Path(nid).stem,
-                    "path": nid,
-                    "summary": node.docstring or "(no docstring)",
-                })
+            if node.ext != ".py":
+                continue
+            if nid.startswith("src/packages/skills/sys/"):
+                kind = "sys"
+            elif nid.startswith("src/packages/skills/created/"):
+                kind = "created"
+            else:
+                continue
+            skills.append({
+                "name": Path(nid).stem,
+                "path": nid,
+                "kind": kind,
+                "summary": node.docstring or "(no docstring)",
+            })
         return skills
 
     def top_hubs(self, limit: int = 8) -> list[tuple[str, int]]:
@@ -344,11 +352,13 @@ class AyuSelfGraph:
         )
         hubs = ", ".join(f"{p.removeprefix('src/')}({cnt})" for p, cnt in self.top_hubs(6))
         skills = self.list_skills()
-        skills_str = ", ".join(s["name"] for s in skills) if skills else "none"
+        sys_skills = ", ".join(s["name"] for s in skills if s.get("kind") == "sys") or "none"
+        created_skills = ", ".join(s["name"] for s in skills if s.get("kind") == "created") or "none"
         lines = [
             f"- Self-Graph Index: {total_files} source files, {total_loc:,} LOC across {top_subs}.",
             f"- Core Architecture Hubs (most-imported): {hubs or 'initializing'}.",
-            f"- Saved System Skills (`src/packages/skills/sys/`): {skills_str}.",
+            f"- System Skills (`src/packages/skills/sys/`): {sys_skills}.",
+            f"- Created Skills (`src/packages/skills/created/`): {created_skills}.",
             "- Self-Inspection: Use `self_inspect(action='lookup'|'deps'|'summary', query=..., path=...)` for exact symbols, files, and dependency edges.",
         ]
         out = "\n".join(lines)

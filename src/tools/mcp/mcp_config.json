@@ -18,13 +18,9 @@
       "description": "Windows OS desktop automation: UI navigation, input simulation, apps, PowerShell, and screenshots."
     },
     "whatsapp": {
-      "command": "uv",
+      "command": "${PROJECT_ROOT}/src/tools/mcp/whatsapp-mcp/whatsapp-mcp-server/.venv/Scripts/python.exe",
       "args": [
-        "--directory",
-        "${PROJECT_ROOT}/src/tools/mcp/whatsapp-mcp/whatsapp-mcp-server",
-        "run",
-        "python",
-        "main.py"
+        "${PROJECT_ROOT}/src/tools/mcp/whatsapp-mcp/whatsapp-mcp-server/main.py"
       ],
       "env": {
         "PYTHONUNBUFFERED": "1"
