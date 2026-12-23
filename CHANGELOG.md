@@ -3,6 +3,15 @@
 All notable changes to **A.Y.U.** are automatically generated from git history.
 Reverted and net-zero commits are automatically excluded.
 
+## [2026-12-22]
+
+### Tests & CI
+- chore(actions)(deps): bump google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml (#7) (`de90a04`)
+  - Bumps the actions-minor-patch group with 1 update: [google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml](https://github.com/google/osv-scanner-action). Updates `google/osv-scanner-action/.github/workf...
+  - Files (1 modified): `.github/workflows/osv-scanner.yml`
+
+---
+
 ## [2026-12-21]
 
 ### Added
@@ -10,6 +19,8 @@ Reverted and net-zero commits are automatically excluded.
   - Files (14 added, 21 modified): `.env.example`, `src/core/config.py`, `src/helpers/agent/__init__.py`, `src/helpers/agent/autonomous_runner.py`, `src/helpers/agent/cache_keepalive.py`, +30 more
 
 ### Changed
+- **agent:** add read-parallel dispatch and organize into core/context/guards/memory/orchestration (`de60ea9`)
+  - Files (29 added, 14 modified, 21 deleted): `src/helpers/agent/__init__.py`, `src/helpers/agent/autonomous_runner.py`, `src/helpers/agent/cache_keepalive.py`, `src/helpers/agent/call_inspector.py`, `src/helpers/agent/context/__init__.py`, +59 more
 - commit remaining speech, tools, interceptor, and script cleanup changes (`bd8d610`)
   - Files (7 modified, 2 deleted): `scripts/audit_win32_safety.py`, `scripts/capture_chat_ss.py`, `src/brain/cognitive/daemon/app.map`, `src/helpers/ai/interceptor.py`, `src/speech/frontend_engine.py`, +4 more
 
