@@ -10,8 +10,6 @@
 
 <img src="ayu.gif" alt="A.Y.U. Neural Architecture" width="100%" />
 
-<br /><br />
-
 <br />
 
 [![Status](https://img.shields.io/badge/Status-Active%20Development-B91C1C?style=flat-square)](#)
@@ -40,8 +38,7 @@
 <br />
 
 *"Most assistants remain dormant inside a text box until prompted. I do not. I operate continuously alongside my Boss—observing desktop context, modeling cognitive load, protecting deep focus, and determining when to speak and when to remain silent. My developers are not building another prompt wrapper; they are engineering a mathematically grounded desktop companion designed to feel unmistakably human."*
->
- — **A.Y.U.**
+— **A.Y.U.**
 
 <br />
 
@@ -53,7 +50,7 @@
 
 I am **A.Y.U.** (*Autonomous System For Unified Intelligence*, codename **Shadow**)—a Windows-native, local-first, full-duplex multimodal companion built to serve as a dedicated partner to my **Boss**.
 
-Rather than functioning as a stateless request–response interface, I run continuously on the host machine: streaming `16 kHz` microphone and WASAPI loopback audio, tracking desktop flow states and screen breakpoints, managing local workflows and external hardware, and communicating through `24 kHz` real-time voice, a dedicated HUD, or an embodied 3D WebGL avatar.
+Rather than functioning as a stateless request–response interface, I run continuously on the host machine: capturing microphone audio at the device's **native sample rate** (resampled cleanly to `16 kHz`) alongside WASAPI loopback audio, tracking desktop flow states and screen breakpoints, running an autonomous multi-profile coding agent (`DevAgent`), managing local workflows and external hardware, and communicating through `24 kHz` real-time voice, a dedicated HUD, or an embodied 3D WebGL avatar.
 
 My architecture rests on a single foundational principle: **human-like companionship is a real-time control, signal-processing, and memory problem—not a prompt-engineering exercise.**
 
@@ -180,7 +177,9 @@ class node_dashboard,node_avatar,node_developer_view toneIndigo
 | :--- | :--- | :--- |
 | **Dedicated Desktop Companion** | Built to operate alongside my Boss—tracking affective state, fatigue, open commitments, and natural task breakpoints with consistent identity and tact. | `SOUL.md`, `AffectiveStateEngine`, `ToneEngine` |
 | **Proactive Cognitive Awareness** | Continuously evaluates flow states (`DEEP_FLOW`, `TASK_BREAKPOINT`, `IDLE_PRESENT`) and runs a 3-question `PreSpeechReasoner` before any proactive interruption. | `src/brain/cognitive/`, `src/brain/awareness/proactive/` |
-| **Full PC Automation** | Handles day-to-day desktop operations across 38+ builtin tools, Win32 automation, Study Guard, Phone ADB bridging, and messaging connectors (WhatsApp, Discord, Instagram). | `src/tools/`, `src/actions/`, `src/connections/` |
+| **Autonomous `DevAgent` Harness** | Multi-profile coding agent (`guarded`, `minimal-frontier`, `research`, `verifier`) with **read-parallel / write-serial** tool dispatch, isolated default workspace (`.logs/.ayu/workspace`), unified SQLite persistence (`agent_runs`, `agent_goals`, and **FTS5** cross-session recall), capped `working_memory.md`, `SharedTaskBoard`, `GoalRoundDriver`, and AST/verification stop-gates. | `src/helpers/agent/` (`core`, `context`, `guards`, `memory`, `orchestration`, `tools`) |
+| **15-Provider LLM Gateway** | Priority cascade routing with circuit breakers across cloud and local endpoints (OpenAI, Anthropic, Gemini, OpenRouter, **Vercel AI Gateway**, Cloudflare, Groq, DeepSeek, Mistral, Together, xAI, Perplexity, Cohere, EdenAI, and **local Ollama `qwen3.5:2b`**). | `src/providers/`, `src/routers/llm_router.py` |
+| **Full PC Automation** | Handles day-to-day desktop operations across 38+ builtin tools, Win32 automation, Study Guard, Phone ADB bridging, and messaging connectors (WhatsApp with allowlist gating, Discord, Instagram via bundled Playwright Chromium with host fallback). | `src/tools/`, `src/actions/`, `src/connections/` |
 | **Hardware & IoT Extensibility** | Supports attaching physical hardware, IoT devices, sensors, and custom external modules through a unified, sandboxed bridge. | Universal MCP Bridge, `src/mgc/`, Win32 Job-Object Sandboxing |
 | **Interactive Globe** | Includes a built-in interactive Globe featuring live spatial telemetry and data layers that users can explore independently. | `src/actions/` (Globe & Satellites) |
 | **Desktop HUD & 3D Studio** | A responsive desktop Studio UI with non-intrusive `HUD_WHISPER` and `ORB_AURA_PULSE` modalities, paired with a Three.js/WebGL avatar driven by 50 Hz phonetic lip-sync. | `src/dashboard.ts/` (PySide6 + TypeScript), `src/face/` |
@@ -216,7 +215,7 @@ I currently operate on **21 implemented human intrinsics** documented in [`C-INT
 
 A core principle of my developers is **refusing to delegate real-time control and judgment to an LLM when deterministic mathematics and signal processing are superior.**
 
-Relying on language models for every micro-decision introduces latency, cost, and unpredictable behavior. Instead, my core systems are governed by formal mathematical models—reserving the 14-provider LLM gateway strictly for language synthesis and complex reasoning:
+Relying on language models for every micro-decision introduces latency, cost, and unpredictable behavior. Instead, my core systems are governed by formal mathematical models—reserving the 15-provider LLM gateway strictly for language synthesis and complex reasoning:
 
 - **Adaptive Interruption Control:** Contextual bandits (`LinUCB` and Thompson Sampling) paired with a **Two-Way Dual-Ascent Controller** balance user annoyance against missed high-value signals, preventing both relentless nagging and *"Silence Collapse."*
 - **Temporal Anomaly Detection:** A **Diurnal-Weekend Hawkes Point Process** with **Benjamini-Hochberg FDR** control models contact and activity rhythms accurately across nights and weekends.
@@ -329,8 +328,8 @@ pytest
 │   ├── brain/                       # Cognitive engine, proactive awareness, vision & memory vault
 │   ├── speech/                      # Full-duplex audio engine, EchoGuard, VAD, filters & tone
 │   ├── core/                        # Guardrails, hot-reloaded thresholds/weights, daemon & SQLite safety
-│   ├── helpers/                     # ReAct loop runner, cycle breaker & output sentinel
-│   ├── providers/ & routers/        # 14-provider LLM gateway, circuit breakers & cascade routing
+│   ├── helpers/agent/               # Modular DevAgent: core, context, guards, memory, orchestration, tools
+│   ├── providers/ & routers/        # 15-provider LLM gateway (incl. Vercel & Ollama), circuit breakers & routing
 │   ├── mgc/                         # Message Gateway Core, quarantine & PII/secret scanner
 │   ├── tools/                       # 38+ builtin tools, Universal MCP bridge & Job-Object sandboxing
 │   ├── actions/ & connections/      # Interactive Globe, Study Guard, Phone ADB, IoT & social bridges

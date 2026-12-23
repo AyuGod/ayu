@@ -3578,13 +3578,30 @@ class LiveSessionEngine:
                     pass
                 dropped[0] += 1
 
+        input_device = self._resolve_audio_device("input")
+        capture_rate = SEND_SAMPLE_RATE
+        try:
+            dev_idx = input_device if input_device is not None else sd.default.device[0]
+            dev_info = sd.query_devices(dev_idx)
+            native_rate = int(dev_info.get("default_samplerate") or SEND_SAMPLE_RATE)
+            if native_rate >= SEND_SAMPLE_RATE:
+                capture_rate = native_rate
+        except Exception:
+            capture_rate = SEND_SAMPLE_RATE
+
+        capture_blocksize = (
+            CHUNK_SIZE
+            if capture_rate == SEND_SAMPLE_RATE
+            else max(CHUNK_SIZE, int(round(CHUNK_SIZE * (capture_rate / SEND_SAMPLE_RATE))))
+        )
+
         stream = sd.RawInputStream(
-            samplerate=SEND_SAMPLE_RATE,
+            samplerate=capture_rate,
             channels=CHANNELS,
             dtype="int16",
-            blocksize=CHUNK_SIZE,
+            blocksize=capture_blocksize,
             latency="low",
-            device=self._resolve_audio_device("input"),
+            device=input_device,
             callback=callback,
         )
 
@@ -3605,7 +3622,14 @@ class LiveSessionEngine:
         try:
             with stream:
                 self._device_input_active = True
-                _LOG.info("Microphone stream active at 16 kHz.")
+                if capture_rate != SEND_SAMPLE_RATE:
+                    _LOG.info(
+                        "Microphone stream active at native %d Hz (resampling to %d Hz).",
+                        capture_rate,
+                        SEND_SAMPLE_RATE,
+                    )
+                else:
+                    _LOG.info("Microphone stream active at 16 kHz.")
 
                 while True:
                     await asyncio.sleep(0.01)
@@ -3626,6 +3650,17 @@ class LiveSessionEngine:
                             self._metrics["input_status_events"] += 1
 
                         samples = np.frombuffer(raw, dtype=np.int16)
+                        if capture_rate != SEND_SAMPLE_RATE and samples.size > 1:
+                            ratio = capture_rate / SEND_SAMPLE_RATE
+                            out_len = max(1, int(round(samples.size / ratio)))
+                            x_old = np.linspace(0.0, 1.0, num=samples.size, endpoint=False)
+                            x_new = np.linspace(0.0, 1.0, num=out_len, endpoint=False)
+                            samples = np.clip(
+                                np.interp(x_new, x_old, samples.astype(np.float32)),
+                                -32768.0,
+                                32767.0,
+                            ).astype(np.int16)
+                            raw = samples.tobytes()
 
                         if self._muted or self._phone_active:
                             continue
