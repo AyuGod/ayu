@@ -3,6 +3,18 @@
 All notable changes to **A.Y.U.** are automatically generated from git history.
 Reverted and net-zero commits are automatically excluded.
 
+## [2026-12-24]
+
+### Added
+- **agent:** wire evidence-first self-graph harness, rules/skills, plugins & direct whatsapp MCP launch (`1021ad2`)
+  - Files (21 added, 4 modified): `src/brain/awareness/self/context/self_graph.py`, `src/helpers/agent/.packages/plugins/README.md`, `src/helpers/agent/.packages/plugins/deliverables/plugin.py`, `src/helpers/agent/.packages/plugins/jobs/plugin.py`, `src/helpers/agent/.packages/plugins/lsp/plugin.py`, +20 more
+
+### Fixed
+- **agent:** remove filler narration, hand off session context, wire ledger & skill duplicate check (`aee0708`)
+  - Files (3 added, 26 modified): `src/brain/cognitive/daemon/app.map`, `src/dashboard.ts/compiled/web/script.js`, `src/dashboard.ts/compiled/web/script.js.map`, `src/dashboard.ts/compiled/web/ui/hud_terminal.js`, `src/dashboard.ts/compiled/web/ui/hud_terminal.js.map`, +24 more
+
+---
+
 ## [2026-12-23]
 
 ### Added
