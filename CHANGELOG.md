@@ -11,6 +11,10 @@ Reverted and net-zero commits are automatically excluded.
 - **hardware:** proactive hotplug alerts, multi-prober fallback, and ArduPilot/HUD/social updates (`00fb7e4`)
   - Files (19 modified): `src/brain/cognitive/daemon/app.map`, `src/connections/instagram/browser/launcher.py`, `src/dashboard.ts/compiled/web/ayu.bundle.js`, `src/dashboard.ts/compiled/web/script.js`, `src/dashboard.ts/compiled/web/script.js.map`, +14 more
 
+### Fixed
+- **speech:** prevent mid-turn biometric lockout and tool-cancellation deadlock (`2969c7b`)
+  - Files (1 modified): `src/speech/frontend_engine.py`
+
 ---
 
 ## [2026-12-22]
