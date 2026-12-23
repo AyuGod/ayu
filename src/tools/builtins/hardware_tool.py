@@ -78,7 +78,7 @@ def start_hardware_watcher(
     context: dict[str, Any] | None = None,
     *,
     poll_interval_s: float = 1.5,
-    auto_deep_probe_idle: bool = True,
+    auto_deep_probe_idle: bool = False,
 ) -> DeviceWatcher:
     """Start (or update) the background DeviceWatcher using A.Y.U.'s shared context dict."""
     global _watcher_singleton
@@ -93,6 +93,13 @@ def start_hardware_watcher(
         _watcher_singleton.context = context
     _watcher_singleton.start()
     return _watcher_singleton
+
+
+def stop_hardware_watcher(timeout: float = 3.0) -> None:
+    """Stop the background DeviceWatcher if it is running."""
+    global _watcher_singleton
+    if _watcher_singleton is not None:
+        _watcher_singleton.stop(timeout=timeout)
 
 
 def _find_connected_device(target: str | None) -> DeviceMetadata | None:
@@ -213,7 +220,7 @@ async def execute_hardware_device(
             return {"success": False, "error": err}
         probed = deep_probe_device(dev)
         saved = _get_registry().upsert(probed)
-        _emit_ok("detect", format_device_announcement(saved, event="connected"))
+        _emit_ok("detect", format_device_announcement(saved, event="connected", detailed=True))
         return {"success": True, "device": saved.to_dict()}
 
     if act == "inspect_firmware":
@@ -344,9 +351,12 @@ async def execute_hardware_device(
 _HARDWARE_DEVICE_SCHEMA: dict[str, Any] = {
     "name": "hardware_device",
     "description": (
-        "Discover connected microcontrollers & USB devices (ESP32/ESP8266, Arduino, RP2040/RP2350, "
-        "STM32, Teensy, Nordic nRF, MicroPython, CircuitPython, debug probes), inspect chip metadata, "
-        "and safely detect/compile/flash firmware (.ino, platformio.ini, ESP-IDF, Rust, .py, .bin, .hex, .uf2). "
+        "Discover connected microcontrollers, flight controllers & USB devices (ESP32/ESP8266, "
+        "ArduPilot/Pixhawk/CubePilot/Holybro MAVLink, Arduino, RP2040/RP2350, STM32, Teensy, "
+        "Nordic nRF, MicroPython, CircuitPython, debug probes), inspect chip/protocol metadata "
+        "using a multi-prober fallback chain (arduino-cli, passive MAVLink/serial banner, esptool, "
+        "st-info, dfu-util, mpremote), and safely detect/compile/flash firmware (.ino, platformio.ini, "
+        "ESP-IDF, Rust, .py, .bin, .hex, .uf2). "
         "Tier-1 read-only/dry-run actions ('list_devices', 'probe_device', 'list_tools', 'inspect_firmware', "
         "'compile_firmware', 'read_serial_snapshot', 'get_registry') run immediately. "
         "Tier-2 mutating actions ('flash_firmware', 'copy_to_device', 'label_device', 'reset_device') "
@@ -426,4 +436,5 @@ registry.register(
 __all__ = [
     "execute_hardware_device",
     "start_hardware_watcher",
+    "stop_hardware_watcher",
 ]

@@ -366,14 +366,198 @@ def probe_micropython(meta: DeviceMetadata) -> DeviceMetadata:
     return meta
 
 
+def detect_mavlink_frame(data: bytes) -> str | None:
+    """Inspect raw serial bytes for a plausible MAVLink v1 (0xFE) or v2 (0xFD) frame."""
+    if not data:
+        return None
+    n = len(data)
+    # Look for MAVLink v2 header: 0xFD, payload_len, incompat_flags, compat_flags, seq, sysid, compid, msgid[3]
+    for i in range(max(0, n - 11)):
+        if data[i] == 0xFD:
+            plen = data[i + 1]
+            incompat = data[i + 2]
+            if incompat in (0x00, 0x01) and (i + 12 + plen) <= n:
+                return "mavlink2"
+    # Look for MAVLink v1 header: 0xFE, payload_len, seq, sysid, compid, msgid
+    for i in range(max(0, n - 7)):
+        if data[i] == 0xFE:
+            plen = data[i + 1]
+            if (i + 8 + plen) <= n:
+                return "mavlink1"
+    return None
+
+
+def probe_mavlink_or_serial(meta: DeviceMetadata, *, timeout_s: float = 1.0) -> DeviceMetadata:
+    """Passively listen for MAVLink heartbeats or recognizable boot banners without resetting the device."""
+    if not meta.port:
+        return meta
+    try:
+        import serial
+    except ImportError:
+        return meta
+    if not is_port_free(meta.port):
+        meta.busy = True
+        meta.extra["probe_skipped"] = "port_busy"
+        return meta
+
+    for baud in (115200, 57600):
+        buf = bytearray()
+        try:
+            with serial.Serial(
+                port=meta.port,
+                baudrate=baud,
+                timeout=0.2,
+                dsrdtr=False,
+                rtscts=False,
+            ) as ser:
+                import time
+
+                deadline = time.monotonic() + timeout_s
+                while time.monotonic() < deadline and len(buf) < 1024:
+                    chunk = ser.read(256)
+                    if chunk:
+                        buf.extend(chunk)
+                        if detect_mavlink_frame(bytes(buf)):
+                            break
+        except Exception as exc:
+            logger.debug("Passive serial probe failed on %s @ %d: %s", meta.port, baud, exc)
+            continue
+
+        if not buf:
+            continue
+
+        raw = bytes(buf)
+        mav_ver = detect_mavlink_frame(raw)
+        if mav_ver:
+            meta.family = DeviceFamily.FLIGHT_CONTROLLER
+            meta.probe_source = mav_ver
+            meta.extra["mavlink"] = {"version": mav_ver, "baudrate": baud}
+            if not meta.chip_model:
+                meta.chip_model = f"MAVLink Flight Controller ({mav_ver.upper()} @ {baud})"
+            return meta
+
+        text = raw.decode("utf-8", errors="ignore").lower()
+        if any(k in text for k in ("ardupilot", "arducopter", "arduplane", "ardurover", "chibios", "px4")):
+            meta.family = DeviceFamily.FLIGHT_CONTROLLER
+            meta.probe_source = "serial_banner"
+            meta.extra["serial_banner"] = raw.decode("utf-8", errors="ignore").strip()[:240]
+            if not meta.chip_model:
+                meta.chip_model = "ArduPilot / PX4 Flight Controller"
+            return meta
+        if "micropython" in text:
+            meta.family = DeviceFamily.MICROPYTHON
+            meta.probe_source = "serial_banner"
+            meta.extra["serial_banner"] = raw.decode("utf-8", errors="ignore").strip()[:240]
+            return meta
+        if "circuitpython" in text:
+            meta.family = DeviceFamily.CIRCUITPYTHON
+            meta.probe_source = "serial_banner"
+            meta.extra["serial_banner"] = raw.decode("utf-8", errors="ignore").strip()[:240]
+            return meta
+
+    return meta
+
+
+def probe_dfu_util(meta: DeviceMetadata) -> DeviceMetadata:
+    """Passively inspect connected DFU bootloaders via `dfu-util -l` if installed."""
+    exe = find_cli(*_DFU_UTIL_CANDIDATES)
+    if not exe:
+        return meta
+    res = _run_readonly_cmd([exe, "-l"], timeout=8.0)
+    if res is None or res.returncode != 0 or not res.stdout.strip():
+        return meta
+    lines = [ln.strip() for ln in res.stdout.splitlines() if "Found DFU:" in ln]
+    if not lines:
+        return meta
+    meta.extra["dfu_devices"] = lines
+    vid_pid = (meta.vid_pid or "").lower()
+    if vid_pid and any(vid_pid in ln.lower() for ln in lines):
+        meta.probe_source = "dfu-util"
+        if meta.family == DeviceFamily.GENERIC_USB:
+            meta.family = DeviceFamily.STM32
+    return meta
+
+
 def deep_probe_device(meta: DeviceMetadata) -> DeviceMetadata:
-    """Run the appropriate deep read-only probe for a single device."""
-    if meta.family in (DeviceFamily.ESPRESSIF,) or (meta.is_bridge and meta.port):
+    """
+    Run a multi-step read-only deep probe for a single device.
+    For native VID:PID matches, runs that family's prober first.
+    For generic USB-UART bridges or unknown serial ports, tries passive
+    non-resetting checks before falling back to active chip probes.
+    """
+    attempted: list[str] = []
+
+    def _record(name: str) -> None:
+        if name not in attempted:
+            attempted.append(name)
+        meta.extra["probes_attempted"] = list(attempted)
+
+    def _identified(prev_source: str, m: DeviceMetadata) -> bool:
+        return m.probe_source != prev_source and m.probe_source not in ("pyserial", "passive", "win32_pnp")
+
+    # 1. Native flight controller (ArduPilot / Pixhawk / CubePilot / Holybro)
+    if meta.family == DeviceFamily.FLIGHT_CONTROLLER:
+        if meta.port:
+            _record("mavlink_serial")
+            meta = probe_mavlink_or_serial(meta)
+        return meta
+
+    # 2. Native Espressif USB (not an ambiguous USB-UART bridge)
+    if meta.family == DeviceFamily.ESPRESSIF and not meta.is_bridge:
+        _record("esptool")
         return probe_esptool(meta)
-    if meta.family in (DeviceFamily.STM32, DeviceFamily.DEBUG_PROBE) and "st-link" in (meta.description or "").lower():
-        return probe_st_info(meta)
+
+    # 3. STM32 / Debug Probe
+    if meta.family in (DeviceFamily.STM32, DeviceFamily.DEBUG_PROBE):
+        desc_l = (meta.description or "").lower()
+        if "st-link" in desc_l or meta.family == DeviceFamily.DEBUG_PROBE:
+            _record("st-info")
+            prev = meta.probe_source
+            meta = probe_st_info(meta)
+            if _identified(prev, meta):
+                return meta
+        _record("dfu-util")
+        prev = meta.probe_source
+        meta = probe_dfu_util(meta)
+        if _identified(prev, meta):
+            return meta
+        if meta.port:
+            # Many ArduPilot/PX4 boards enumerate as STM32 Virtual COM Port (0483:5740)
+            _record("mavlink_serial")
+            meta = probe_mavlink_or_serial(meta)
+        return meta
+
+    # 4. Known MicroPython port
     if meta.family == DeviceFamily.MICROPYTHON and meta.port:
+        _record("mpremote")
         return probe_micropython(meta)
+
+    # 5. Generic USB-UART bridge or unknown serial port:
+    #    run non-resetting checks first, then active chip probes.
+    if meta.port and (meta.is_bridge or meta.family == DeviceFamily.GENERIC_USB):
+        _record("arduino-cli")
+        probe_arduino_cli([meta])
+        if meta.probe_source == "arduino-cli":
+            return meta
+
+        _record("mavlink_serial")
+        prev = meta.probe_source
+        meta = probe_mavlink_or_serial(meta)
+        if meta.busy or _identified(prev, meta):
+            return meta
+
+        _record("esptool")
+        prev = meta.probe_source
+        meta = probe_esptool(meta)
+        if meta.busy or _identified(prev, meta):
+            return meta
+
+        _record("mpremote")
+        prev = meta.probe_source
+        meta = probe_micropython(meta)
+        if _identified(prev, meta):
+            return meta
+
     return meta
 
 

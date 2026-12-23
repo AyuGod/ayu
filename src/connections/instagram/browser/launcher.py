@@ -63,6 +63,28 @@ def find_browser_executable(browser_name: str) -> Path | None:
             if c and os.path.exists(c):
                 return Path(c)
 
+    elif b_name == "edge":
+        candidates = [
+            shutil.which("msedge"),
+            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+            os.path.expandvars(
+                r"%LOCALAPPDATA%\Microsoft\Edge\Application\msedge.exe"
+            ),
+        ]
+        for c in candidates:
+            if c and os.path.exists(c):
+                return Path(c)
+
+    return None
+
+
+def find_any_host_chromium() -> tuple[str, Path] | None:
+    """Return `(name, path)` for the first installed Chromium-based browser on the PC."""
+    for name in ("chrome", "brave", "edge"):
+        exe = find_browser_executable(name)
+        if exe is not None:
+            return (name, exe)
     return None
 
 
@@ -227,6 +249,43 @@ def launch_instagram_browser_context(
                     viewport=viewport,
                 )
             except Exception as exc:
+                err_low = str(exc).lower()
+                is_missing = (
+                    "executable doesn't exist" in err_low
+                    or "playwright install" in err_low
+                    or "just installed or upgraded" in err_low
+                )
+                if attempt == 0 and is_missing:
+                    import subprocess
+                    import sys
+
+                    ig_log("Bundled Playwright Chromium not found. Downloading via `python -m playwright install chromium`...")
+                    speak_native("Playwright Chromium is not installed. Downloading it now before opening Instagram.")
+                    try:
+                        subprocess.run(
+                            [sys.executable, "-m", "playwright", "install", "chromium"],
+                            stdin=subprocess.DEVNULL,
+                            check=True,
+                            capture_output=True,
+                            text=True,
+                            timeout=300,
+                        )
+                        continue
+                    except Exception as dl_exc:
+                        host_hit = find_any_host_chromium()
+                        if host_hit is not None:
+                            host_name, host_exe = host_hit
+                            ig_log(f"Playwright Chromium download failed ({dl_exc}); falling back to installed {host_name}: {host_exe}")
+                            return playwright.chromium.launch_persistent_context(
+                                str(profile_dir),
+                                executable_path=str(host_exe),
+                                headless=headless,
+                                user_agent=chrome_ua,
+                                args=args,
+                                no_viewport=no_viewport,
+                                viewport=viewport,
+                            )
+                        raise
                 if attempt == 0:
                     ig_log(f"Chromium launch error ({exc}). Clearing browser cache and retrying...")
                     speak_native(

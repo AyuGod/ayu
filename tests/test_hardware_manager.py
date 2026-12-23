@@ -19,6 +19,8 @@ from integrations.hardware import (
 )
 from integrations.hardware.models import BuildResult
 from integrations.hardware.probers import (
+    deep_probe_device,
+    detect_mavlink_frame,
     infer_esp_fqbn,
     parse_arduino_board_list,
     parse_esptool_output,
@@ -35,8 +37,17 @@ from tools.builtins.hardware_tool import execute_hardware_device
 
 def test_classify_vid_pid_all_families() -> None:
     assert classify_vid_pid(0x303A, 0x1001).family == DeviceFamily.ESPRESSIF
-    assert classify_vid_pid(0x10C4, 0xEA60).is_bridge is True
-    assert classify_vid_pid(0x1A86, 0x7523).is_bridge is True
+    cp210x = classify_vid_pid(0x10C4, 0xEA60)
+    assert cp210x.is_bridge is True
+    assert cp210x.family == DeviceFamily.GENERIC_USB
+    ch340 = classify_vid_pid(0x1A86, 0x7523)
+    assert ch340.is_bridge is True
+    assert ch340.family == DeviceFamily.GENERIC_USB
+    assert classify_vid_pid(0x1209, 0x5740).family == DeviceFamily.FLIGHT_CONTROLLER
+    assert classify_vid_pid(0x26AC, 0x0011).family == DeviceFamily.FLIGHT_CONTROLLER
+    assert classify_vid_pid(0x2DAE, 0x1016).family == DeviceFamily.FLIGHT_CONTROLLER
+    assert classify_vid_pid(0x3162, 0x004B).family == DeviceFamily.FLIGHT_CONTROLLER
+    assert classify_vid_pid(0x9999, 0x0002, "ArduPilot Mavlink").family == DeviceFamily.FLIGHT_CONTROLLER
     assert classify_vid_pid(0x2341, 0x0043).fqbn_hint == "arduino:avr:uno"
     assert classify_vid_pid(0x2E8A, 0x0003).family == DeviceFamily.RP2
     assert classify_vid_pid(0x0483, 0xDF11).family == DeviceFamily.STM32
@@ -267,7 +278,7 @@ def test_proactive_hardware_notifications_on_detect_error_and_result(tmp_path: P
     )
     watcher.scan_once()
     assert len(spoken) == 1
-    assert "ESP32-S3" in spoken[0][1]
+    assert "do you want its info?" in spoken[0][1].lower()
     assert any("DONE: [hardware_detect]" in line for line in ui_logs)
 
     # Compile error & success proactively notified via shared emit_task_event context
@@ -293,5 +304,43 @@ def test_proactive_hardware_notifications_on_detect_error_and_result(tmp_path: P
         )
     assert res_ok["success"] is True
     assert "Compiled successfully" in spoken[-1][1]
+
+
+def test_mavlink_detection_and_bridge_fallback_chain() -> None:
+    # Synthetic MAVLink v2 heartbeat header (len=9, incompat=0) + 9 payload bytes + 2 CRC bytes
+    mav2 = bytes([0xFD, 0x09, 0x00, 0x00, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00]) + bytes(11)
+    assert detect_mavlink_frame(mav2) == "mavlink2"
+
+    # Synthetic MAVLink v1 heartbeat header (len=9) + 9 payload bytes + 2 CRC bytes
+    mav1 = bytes([0xFE, 0x09, 0x01, 0x01, 0x01, 0x00]) + bytes(11)
+    assert detect_mavlink_frame(mav1) == "mavlink1"
+    assert detect_mavlink_frame(b"hello world") is None
+
+    # Generic bridge should try non-resetting probes before esptool/mpremote
+    bridge = DeviceMetadata(
+        device_id="serial:COM12",
+        family=DeviceFamily.GENERIC_USB,
+        port="COM12",
+        is_bridge=True,
+        probe_source="pyserial",
+    )
+
+    def _fake_mavlink(m: DeviceMetadata) -> DeviceMetadata:
+        m.family = DeviceFamily.FLIGHT_CONTROLLER
+        m.probe_source = "mavlink2"
+        m.chip_model = "MAVLink Flight Controller (MAVLINK2 @ 115200)"
+        return m
+
+    with (
+        patch("integrations.hardware.probers.probe_arduino_cli"),
+        patch("integrations.hardware.probers.probe_mavlink_or_serial", side_effect=_fake_mavlink) as mock_mav,
+        patch("integrations.hardware.probers.probe_esptool") as mock_esp,
+    ):
+        res = deep_probe_device(bridge)
+        assert res.family == DeviceFamily.FLIGHT_CONTROLLER
+        assert res.probe_source == "mavlink2"
+        assert res.extra["probes_attempted"] == ["arduino-cli", "mavlink_serial"]
+        mock_mav.assert_called_once()
+        mock_esp.assert_not_called()
 
 

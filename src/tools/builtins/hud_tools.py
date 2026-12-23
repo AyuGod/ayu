@@ -128,10 +128,17 @@ def execute_hud_control(
             _emit("hud_terminal", {"action": "clear", "id": term_id})
             return {"success": True, "action": "terminal_clear", "id": term_id}
 
+        if action in ("terminal_close_all", "close_all_terminals"):
+            _emit("hud_terminal", {"action": "close_all"})
+            return {"success": True, "action": "terminal_close_all"}
+
         if action in ("terminal_close", "close_terminal"):
-            term_id = str(params.get("terminal_id") or params.get("id") or "sys_log").strip().lower()
-            _emit("hud_terminal", {"action": "close", "id": term_id})
-            return {"success": True, "action": "terminal_close", "id": term_id}
+            raw_id = str(params.get("terminal_id") or params.get("id") or "sys_log").strip().lower()
+            if raw_id == "all":
+                _emit("hud_terminal", {"action": "close_all"})
+                return {"success": True, "action": "terminal_close_all"}
+            _emit("hud_terminal", {"action": "close", "id": raw_id})
+            return {"success": True, "action": "terminal_close", "id": raw_id}
 
         if action == "open_all":
             _emit("hud_control", {"action": "open_all"})
@@ -200,15 +207,18 @@ def execute_hud_control(
 _HUD_SCHEMA: dict[str, Any] = {
     "name": "hud_control",
     "description": (
-        "Controls the AI-driven holographic HUD wing panels, on-demand terminals, glass opacity, "
-        "and Sentinel head gaze. ALWAYS prefer action='open_all' to open all 6 panels in ONE call, "
-        "'close_all' to clear the screen, 'open_side'/'close_side' for an entire side, or "
-        "'open'/'close'/'toggle' with a 'panels' array instead of repeated calls. "
-        "Panel names: 'schematic' (L1), 'metrics'/'telemetry' (L2), 'timeline' (L3), "
+        "Controls the AI-driven holographic HUD wing panels, on-demand in-app holographic terminals, "
+        "glass opacity, and Sentinel head gaze. Does NOT control OS/Windows Terminal windows. "
+        "ALWAYS prefer action='open_all' to open all 6 panels in ONE call, "
+        "'close_all' to close ALL dashboard wing panels (L1-L3, R1-R3) and spawned HUD terminals, "
+        "'open_side'/'close_side' for an entire side, or 'open'/'close'/'toggle' with a 'panels' array "
+        "instead of repeated calls. "
+        "Panel names: 'schematic'/'blueprint' (L1), 'metrics'/'telemetry' (L2), 'timeline' (L3), "
         "'status' (R1), 'spectrum'/'audio' (R2), 'control'/'nav' (R3). "
         "Single panels spawn centered and larger with a 3-4 flash animation while Sentinel turns "
-        "to look at that side for 3 seconds. Also supports 'terminal_spawn', 'terminal_append', "
-        "'terminal_clear', 'terminal_close', 'set_bg_alpha', and 'look_at'."
+        "to look at that side for 3 seconds. For in-app holographic terminal widgets only: "
+        "'terminal_spawn', 'terminal_append', 'terminal_clear', 'terminal_close' (one terminal_id), "
+        "and 'terminal_close_all' (all spawned HUD terminals). Also supports 'set_bg_alpha' and 'look_at'."
     ),
     "parameters": {
         "type": "object",
@@ -228,6 +238,7 @@ _HUD_SCHEMA: dict[str, Any] = {
                     "terminal_append",
                     "terminal_clear",
                     "terminal_close",
+                    "terminal_close_all",
                     "set_bg_alpha",
                     "look_at",
                 ],

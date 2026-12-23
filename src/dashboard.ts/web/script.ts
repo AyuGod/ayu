@@ -675,6 +675,8 @@ function bindUI(): void {
                 hw.appendTerminal(data.id, String(data.text ?? data.line ?? ''), data.level, data.stream !== false);
             } else if (action === 'clear' && data.id) {
                 hw.clearTerminal(data.id);
+            } else if (action === 'close_all') {
+                hw.closeAllTerminals();
             } else if (action === 'close' && data.id) {
                 hw.closeTerminal(data.id);
             }

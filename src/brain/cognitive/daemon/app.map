@@ -554,7 +554,11 @@
         "installer",
         "setup",
         "deployment",
-        "configuration"
+        "configuration",
+        "background process",
+        "system service",
+        "hardware management",
+        "driver control"
       ],
       "classes": [
         "CabinetWClass",
@@ -776,7 +780,9 @@
     "searchhost": "SYSTEM",
     "setup.tmp": "SYSTEM",
     "ollama app.exe": "DEVELOPMENT",
-    "ollama app": "DEVELOPMENT"
+    "ollama app": "DEVELOPMENT",
+    "ghost": "SYSTEM",
+    "msi center": "SYSTEM"
   },
   "content_detection": {
     "file_extensions": {

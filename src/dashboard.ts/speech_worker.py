@@ -565,6 +565,14 @@ class LiveSessionWorker:
                 bridge.attach_speech_engine(self.engine)
             except Exception as cb_err:
                 logger.debug("Cognitive bridge attach note: %s", cb_err)
+            try:
+                from tools.builtins.hardware_tool import start_hardware_watcher
+                start_hardware_watcher(
+                    context={"session_engine": self.engine, "ui": self.ui},
+                    auto_deep_probe_idle=False,
+                )
+            except Exception as hw_err:
+                logger.debug("Hardware watcher auto-start note: %s", hw_err)
             self._bind_device_resolvers()
             self._emit_event("state", {"state": "connecting"})
             self.loop.run_until_complete(self.engine.run_live_session())
@@ -575,6 +583,11 @@ class LiveSessionWorker:
             self._emit_event("log", {"message": f"Engine error: {e}"})
             self._emit_event("state", {"state": "error"})
         finally:
+            try:
+                from tools.builtins.hardware_tool import stop_hardware_watcher
+                stop_hardware_watcher()
+            except Exception:
+                pass
             self._running = False
             self._emit_event("state", {"state": "idle"})
             try:
@@ -858,6 +871,11 @@ class LiveSessionWorker:
         """Terminates live speech session and shuts down background hotplug watcher."""
         self.ui.stop_sentinel_loop()
         self._stop_hotplug_watcher()
+        try:
+            from tools.builtins.hardware_tool import stop_hardware_watcher
+            stop_hardware_watcher()
+        except Exception:
+            pass
         self.stop()
 
     def send_prompt(self, text: str) -> bool:

@@ -23,6 +23,7 @@ class DeviceFamily(str, Enum):
     MICROPYTHON = "micropython"
     CIRCUITPYTHON = "circuitpython"
     DEBUG_PROBE = "debug_probe"
+    FLIGHT_CONTROLLER = "flight_controller"
     ANDROID = "android"
     GENERIC_USB = "generic_usb"
 

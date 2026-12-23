@@ -39,6 +39,7 @@ export interface HudWingsApi {
     appendTerminal: (id: string, line: string, level?: TerminalLevel, stream?: boolean) => void;
     clearTerminal: (id: string) => void;
     closeTerminal: (id: string) => boolean;
+    closeAllTerminals: () => void;
     lookAt: (side: 'left' | 'right' | 'center', ty?: number, durationMs?: number) => void;
     setMasterVisible: (visible: boolean) => void;
     setRightConflict: (blocked: boolean) => void;
@@ -427,6 +428,7 @@ export class HudWingsController {
             appendTerminal: (id, line, level, stream) => this.terminals.append(id, line, level, stream !== false),
             clearTerminal: (id) => this.terminals.clear(id),
             closeTerminal: (id) => this.terminals.close(id),
+            closeAllTerminals: () => this.terminals.closeAll(),
             lookAt: (side, ty = 0, durationMs = 3000) => this.lookAtSide(side, ty, durationMs),
             setMasterVisible: (visible) => {
                 this.masterVisible = visible;

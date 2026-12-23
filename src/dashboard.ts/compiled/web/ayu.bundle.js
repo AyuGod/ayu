@@ -14375,7 +14375,7 @@ function Xa(e) {
 	throw Error(`THREE.TextureUtils: Unknown texture type ${e}.`);
 }
 typeof __THREE_DEVTOOLS__ < "u" && __THREE_DEVTOOLS__.dispatchEvent(new CustomEvent("register", { detail: { revision: "187" } })), typeof window < "u" && (window.__THREE__ ? W("WARNING: Multiple instances of Three.js being imported.") : window.__THREE__ = "187");
-// ../../node_modules/three/build/three.module.js
+// node_modules/three/build/three.module.js
 function Za() {
 	let e = null, t = !1, n = null, r = null;
 	function i(t, a) {
@@ -21828,7 +21828,7 @@ function Rl() {
 		]
 	});
 }
-// web/ayu_entry.tsx
+// src/dashboard.ts/web/ayu_entry.tsx
 var zl = null, Bl = null;
 function Vl(e) {
 	e && (zl && Bl === e || (zl && Hl(), e.innerHTML = "", Bl = e, zl = (0, v.createRoot)(e), zl.render(_.createElement(Rl))));

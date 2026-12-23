@@ -339,6 +339,7 @@ export class HudWingsController {
             appendTerminal: (id, line, level, stream) => this.terminals.append(id, line, level, stream !== false),
             clearTerminal: (id) => this.terminals.clear(id),
             closeTerminal: (id) => this.terminals.close(id),
+            closeAllTerminals: () => this.terminals.closeAll(),
             lookAt: (side, ty = 0, durationMs = 3000) => this.lookAtSide(side, ty, durationMs),
             setMasterVisible: (visible) => {
                 this.masterVisible = visible;

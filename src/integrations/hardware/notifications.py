@@ -9,13 +9,26 @@ from __future__ import annotations
 from integrations.hardware.models import DeviceMetadata
 
 
-def format_device_announcement(meta: DeviceMetadata, *, event: str = "connected") -> str:
+def format_device_announcement(
+    meta: DeviceMetadata,
+    *,
+    event: str = "connected",
+    detailed: bool = True,
+) -> str:
     """Build a concise, natural spoken announcement from a device's metadata."""
     display = meta.friendly_name or meta.chip_model or meta.description or meta.family.value
     location = meta.port or meta.drive_path or meta.device_id
 
     if event == "disconnected":
         return f"{display} on {location} was disconnected."
+
+    if not detailed:
+        label = (
+            "device"
+            if display.lower() in ("generic usb device", "generic_usb", "usb-uart bridge")
+            else display
+        )
+        return f"A {label} is detected on {location}, boss — do you want its info?"
 
     details: list[str] = []
     if meta.role:

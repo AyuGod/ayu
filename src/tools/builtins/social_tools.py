@@ -15,14 +15,36 @@ from tools.registry.registry import registry
 logger = logging.getLogger("AYU.Tools.Social")
 
 
+def _playwright_chromium_installed() -> bool:
+    """Return True strictly when bundled Playwright Chromium exists on disk."""
+    custom_dir = os.getenv("PLAYWRIGHT_BROWSERS_PATH", "").strip()
+    if custom_dir and custom_dir != "0":
+        browsers_root = Path(custom_dir)
+    else:
+        browsers_root = Path(os.getenv("LOCALAPPDATA", "")) / "ms-playwright"
+
+    if any(browsers_root.glob("chromium-*/chrome-win*/chrome.exe")):
+        return True
+    try:
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as p:
+            exe = Path(p.chromium.executable_path)
+            if exe.is_file():
+                return True
+    except Exception:
+        pass
+
+    return False
+
+
 async def execute_instagram_mcp(
     args: dict[str, Any],
     context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Executes an Instagram action via instagram_action dispatcher."""
     speak = None
-    ms_pw_dir = Path(os.getenv("LOCALAPPDATA", "")) / "ms-playwright"
-    has_chromium = any(ms_pw_dir.glob("chromium-*/chrome-win64/chrome.exe"))
+    has_chromium = await asyncio.to_thread(_playwright_chromium_installed)
     if not has_chromium:
         logger.info("[Social:instagram_mcp] Chromium not found, installing Playwright browsers.")
         try:
@@ -76,7 +98,9 @@ _INSTAGRAM_SCHEMA: dict[str, Any] = {
         "search stored message/story history in insta.db (search_messages, db_stories), "
         "manage recipient aliases (set_alias, remove_alias, list_aliases), "
         "control the background message polling daemon (start_daemon, stop_daemon), "
-        "and authenticate via browser automation (login). "
+        "and authenticate or check login status via browser automation (login). "
+        "When the user asks whether Instagram is logged in or not, use action='login' "
+        "(it checks/installs Playwright Chromium if missing and verifies or starts the login flow). "
         "INSTAGRAM RECIPIENT ALIASES (FOR INSTAGRAM ONLY): Always resolve recipient names using configured aliases in insta.json (e.g. 'sister' -> 'jane_doe')."
     ),
     "parameters": {

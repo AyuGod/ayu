@@ -94,7 +94,7 @@ class DeviceWatcher:
                     self.context,
                     phase="completed",
                     task_name="hardware_detect",
-                    message=format_device_announcement(dev, event="connected"),
+                    message=format_device_announcement(dev, event="connected", detailed=False),
                     speak=True,
                 )
             if self._on_connect is not None:
