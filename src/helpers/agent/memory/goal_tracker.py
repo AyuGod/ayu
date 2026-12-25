@@ -384,6 +384,8 @@ class GoalRoundDriver:
                     task_board=board,
                     goal_store=self.goal_store,
                     active_goal_id=goal_id,
+                    enable_journal=True,
+                    run_id=f"{goal_id}_r{goal.rounds_completed + 1}",
                 )
 
             try:

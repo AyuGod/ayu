@@ -538,6 +538,7 @@ def format_operational_environment_limits(
         "- Conversation context is limited to this session and explicit memory.",
         "- Code-level errors (ImportError, SyntaxError, AttributeError, NameError, TypeError, tracebacks): do NOT attempt to patch source files yourself. Immediately call spawn_dev_agent(goal=...) with the full error/traceback and tell the user you are investigating and fixing it in the background.",
         "- OS: Windows | Shell: PowerShell (do NOT use bash syntax like 'VAR=val cmd' or cmd flags like '/s /q'; use '$env:VAR=\"val\"; cmd' and PowerShell cmdlets).",
+        "- Hardware, audio device (active microphone/speaker), and OS introspection queries MUST be answered immediately by running small commands/scripts via `bash__run_script` (PowerShell) or `python__run_script` — never refuse or claim lack of terminal/hardware access.",
     ]
     constraints.extend(
         platform_support.describe_for_model(platform_support.detect())
@@ -1342,7 +1343,10 @@ class LiveSessionEngine:
         def start() -> None:
             group = self._task_group
             if group is None or self.session is None or not self._running:
-                _LOG.debug("Ignored %s: no active session.", name)
+                if name == "text-prompt":
+                    _LOG.warning("Dropped %s: session inactive (group=%s, session=%s, running=%s).", name, group is not None, self.session is not None, self._running)
+                else:
+                    _LOG.debug("Ignored %s: no active session.", name)
                 return
 
             coroutine = factory()
@@ -1600,6 +1604,8 @@ class LiveSessionEngine:
 
         if record:
             self._record_message("user", text)
+            if hasattr(self, "_set_model_thinking"):
+                self._set_model_thinking(True)
         self.arm_watchdog_timer()
 
     def inject_verbal_speech(self, instruction: str) -> None:
@@ -1636,12 +1642,16 @@ class LiveSessionEngine:
                 is_voice=False,
             )
         except Exception:
-            _LOG.debug("Typed prompt normalization skipped.", exc_info=True)
+            _LOG.warning("Typed prompt normalization failed; using raw text.", exc_info=True)
             cleaned = raw
 
         if cleaned and cleaned != raw:
             self._ui("write_log", f"User (clean): {cleaned}")
-        await self._send_text(cleaned or raw, record=True, allow_tools=True)
+        try:
+            await self._send_text(cleaned or raw, record=True, allow_tools=True)
+        except Exception as exc:
+            _LOG.error("Failed sending typed prompt to Gemini Live: %s", exc)
+            raise
 
     async def send_text_turn(
         self,
@@ -1820,6 +1830,23 @@ class LiveSessionEngine:
         while True:
             await asyncio.sleep(1.0)
 
+            now = time.monotonic()
+            if (
+                not self._stall_watchdog_active
+                and getattr(self, "_local_turn_pending_ack", False)
+                and not self._tool_tasks
+            ):
+                pending_since = float(getattr(self, "_local_turn_ended_at", 0.0) or 0.0)
+                if pending_since > 0.0 and (now - pending_since) > STALL_TIMEOUT_SECONDS:
+                    _LOG.warning(
+                        "Voice turn received no server ack for %.1fs; reconnecting.",
+                        now - pending_since,
+                    )
+                    raise SessionReconnectSignal(
+                        preserve_history=True,
+                        explanation=f"Unacked voice turn watchdog expired after {now - pending_since:.1f}s.",
+                    )
+
             # Progress narration disabled: let the UI tool pill show live execution status
             # instead of injecting filler "[TASK_PROGRESS]" updates into chat/speech.
             if not self._stall_watchdog_active:
@@ -1831,6 +1858,10 @@ class LiveSessionEngine:
 
             elapsed = time.monotonic() - self._last_heartbeat
             if elapsed > STALL_TIMEOUT_SECONDS:
+                _LOG.warning(
+                    "Response watchdog expired after %.1fs; reconnecting Live session.",
+                    elapsed,
+                )
                 raise SessionReconnectSignal(
                     preserve_history=True,
                     explanation=f"Response watchdog expired after {elapsed:.1f}s.",
@@ -3879,6 +3910,7 @@ class LiveSessionEngine:
                                             self._set_model_thinking(True)
                                     if self._server_turn_acked:
                                         self._local_turn_pending_ack = False
+                                        self._unacked_voice_turns = 0
                                         self.arm_watchdog_timer()
                                     else:
                                         self._local_turn_pending_ack = True
@@ -3891,10 +3923,24 @@ class LiveSessionEngine:
                             ):
                                 if getattr(self, "_server_turn_acked", False):
                                     self._local_turn_pending_ack = False
+                                    self._unacked_voice_turns = 0
                                     self.arm_watchdog_timer()
                                 elif now - getattr(self, "_local_turn_ended_at", 0.0) >= 3.5:
                                     self._local_turn_pending_ack = False
-                                    self._refresh_state()
+                                    unacked = int(getattr(self, "_unacked_voice_turns", 0) or 0) + 1
+                                    self._unacked_voice_turns = unacked
+                                    _LOG.warning(
+                                        "Voice turn received no server ack after 3.5s (streak=%d).",
+                                        unacked,
+                                    )
+                                    if unacked >= 2:
+                                        self._unacked_voice_turns = 0
+                                        self.request_session_reconnect(
+                                            keep_context=True,
+                                            reason=f"No server ack for {unacked} consecutive voice turns",
+                                        )
+                                    else:
+                                        self._refresh_state()
 
                         # sounddevice int16 is native-endian; the wire is LE.
                         if sys.byteorder != "little" and any(raw):
@@ -4379,6 +4425,7 @@ class LiveSessionEngine:
                         if self._interaction_complete(content):
                             self._server_turn_acked = False
                             self._local_turn_pending_ack = False
+                            self._unacked_voice_turns = 0
                             self._turn_thinking_started_at = 0.0
                             self._turn_progress_ack_count = 0
                             self._set_model_thinking(False)
@@ -5225,6 +5272,9 @@ class LiveSessionEngine:
         self._playback_generation += 1
         self._play_cursor = 0.0
         self._tail_until = 0.0
+        self._local_turn_pending_ack = False
+        self._local_turn_ended_at = 0.0
+        self._unacked_voice_turns = 0
         self.clear_watchdog_timer()
 
         reset = getattr(

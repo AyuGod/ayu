@@ -15,6 +15,8 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+from core.config import AGENT_SPILL_DIR
+
 logger = logging.getLogger("AYU.Agent.Plugins")
 
 _PLUGINS_ROOT = Path(__file__).resolve().parents[1] / ".packages" / "plugins"
@@ -115,7 +117,7 @@ class DevPluginHost:
 
     def __init__(self, workspace_root: Path, *, spill_dir: Path | None = None, journal_db_path: Path | None = None) -> None:
         self.workspace_root = Path(workspace_root).resolve()
-        self.spill_dir = Path(spill_dir) if spill_dir is not None else self.workspace_root / ".logs" / ".ayu" / "spill"
+        self.spill_dir = Path(spill_dir) if spill_dir is not None else AGENT_SPILL_DIR
         self.journal_db_path = Path(journal_db_path) if journal_db_path is not None else None
 
         self._deliv_mod = _load_module("deliverables", "deliverables/plugin.py")

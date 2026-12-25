@@ -12,9 +12,9 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
-from core.config import AYU_DIR
+from core.config import AGENT_SESSION_SEARCH_DB_PATH
 
-DEFAULT_SESSION_SEARCH_DB = AYU_DIR / "session_search.db"
+DEFAULT_SESSION_SEARCH_DB = AGENT_SESSION_SEARCH_DB_PATH
 
 
 class SessionSearchIndex:

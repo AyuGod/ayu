@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from core.config import LOGS_DIR
+from core.config import AGENT_ARCHIVE_DIR, AGENT_DB_PATH
 from core.sqlite_safe import open_resilient_sqlite
 from helpers.agent.context.transcript_hygiene import (
     scrub_transcript_surrogates,
@@ -25,7 +25,7 @@ from helpers.agent.context.transcript_hygiene import (
 
 logger = logging.getLogger("AYU.Agent.SessionJournal")
 
-DEFAULT_JOURNAL_DB = LOGS_DIR / "agent_runs.db"
+DEFAULT_JOURNAL_DB = AGENT_DB_PATH
 
 _CREATE_TABLE_SQL = """
 CREATE TABLE IF NOT EXISTS agent_runs (
@@ -97,8 +97,16 @@ class AgentRunJournal:
         checklist: list[dict[str, Any]] | None = None,
         task_board: list[dict[str, Any]] | None = None,
         step_log: list[dict[str, Any]] | None = None,
+        summary: str = "",
+        prune_on_complete: bool = True,
     ) -> None:
-        """Persist current run state atomically, preserving the last validated transcript."""
+        """Persist current run state atomically, preserving the last validated transcript.
+
+        When ``status == 'completed'`` and ``prune_on_complete`` is True, the full
+        transcript is indexed into FTS5 first and then the heavy JSON blobs
+        (``transcript_json``, ``last_good_transcript_json``, ``step_log_json``) are
+        cleared so only the compact archive + run metadata remain.
+        """
         safe_transcript: list[dict[str, Any]] = []
         if isinstance(transcript, list):
             import copy
@@ -178,6 +186,7 @@ class AgentRunJournal:
         finally:
             conn.close()
 
+        indexed = False
         if status in ("completed", "failed", "exhausted", "timeout") and valid:
             try:
                 from helpers.agent.memory.session_recall import SessionRecallIndex
@@ -187,9 +196,54 @@ class AgentRunJournal:
                     goal=goal,
                     status=status,
                     transcript=transcript,
+                    summary=summary,
                 )
+                indexed = True
             except Exception as exc:
                 logger.debug("[SessionJournal] FTS5 index skipped: %s", exc)
+
+        if status == "completed" and prune_on_complete and indexed:
+            try:
+                archive_dir = self.db_path.parent / "archives" if self.db_path != DEFAULT_JOURNAL_DB else AGENT_ARCHIVE_DIR
+                archive_dir.mkdir(parents=True, exist_ok=True)
+                safe_name = "".join(c if c.isalnum() or c in ("-", "_") else "_" for c in str(run_id))[:120] or "run"
+                archive_payload = {
+                    "run_id": str(run_id),
+                    "goal": str(goal),
+                    "status": str(status),
+                    "summary": str(summary or ""),
+                    "checklist": checklist or [],
+                    "task_board": task_board or [],
+                    "archived_at": time.time(),
+                }
+                (archive_dir / f"{safe_name}.json").write_text(
+                    json.dumps(archive_payload, indent=2, ensure_ascii=False, default=str),
+                    encoding="utf-8",
+                )
+            except Exception as exc:
+                logger.debug("[SessionJournal] Compact archive write skipped: %s", exc)
+
+            prune_conn = self._connect()
+            try:
+                prune_conn.execute(
+                    """
+                    UPDATE agent_runs
+                    SET transcript_json = '[]',
+                        last_good_transcript_json = '[]',
+                        step_log_json = '[]'
+                    WHERE run_id = ?
+                    """,
+                    (str(run_id),),
+                )
+                prune_conn.commit()
+                try:
+                    prune_conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                except Exception:
+                    pass
+            except Exception as exc:
+                logger.debug("[SessionJournal] Post-completion prune skipped: %s", exc)
+            finally:
+                prune_conn.close()
 
     def load_for_resume(self, run_id: str) -> dict[str, Any] | None:
         """Load and repair a persisted run snapshot, falling back to `last_good_transcript_json`."""

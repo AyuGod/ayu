@@ -11,6 +11,7 @@ Defines the core abstractions for multi-provider LLM orchestration:
 from __future__ import annotations
 
 import abc
+import asyncio
 import json
 import logging
 import os
@@ -160,11 +161,22 @@ class OpenAICompatibleProvider(BaseLLMProvider):
         self.escalation_models = list(escalation_models or default_models)
         self.default_headers = default_headers or {}
         self._client: Any = None
+        self._client_loop: asyncio.AbstractEventLoop | None = None
         super().__init__()
 
     def _get_async_client(self) -> Any:
-        """Instantiates or reuses an AsyncOpenAI client."""
-        if self._client is not None:
+        """Instantiates or reuses an AsyncOpenAI client bound to the active event loop."""
+        try:
+            current_loop: asyncio.AbstractEventLoop | None = asyncio.get_running_loop()
+        except RuntimeError:
+            current_loop = None
+
+        if (
+            self._client is not None
+            and current_loop is not None
+            and self._client_loop is current_loop
+            and not current_loop.is_closed()
+        ):
             return self._client
 
         from openai import AsyncOpenAI
@@ -175,6 +187,7 @@ class OpenAICompatibleProvider(BaseLLMProvider):
             default_headers=self.default_headers,
             timeout=45.0,
         )
+        self._client_loop = current_loop
         return self._client
 
     async def check_health(self) -> ProviderHealth:

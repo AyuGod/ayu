@@ -23,7 +23,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from core.config import AYU_DIR, PROJECT_ROOT
+from core.config import AGENT_CHECKPOINTS_DIR, PROJECT_ROOT
 from tools.registry.runtime_utils import load_tools_config_section
 
 logger = logging.getLogger("AYU.Tools.Checkpoints")
@@ -32,7 +32,7 @@ _IS_WINDOWS = sys.platform == "win32"
 _NULL_DEV = "NUL" if _IS_WINDOWS else "/dev/null"
 _GIT_TIMEOUT = 30
 
-CHECKPOINT_BASE = AYU_DIR / "checkpoints"
+CHECKPOINT_BASE = AGENT_CHECKPOINTS_DIR
 _STORE_DIRNAME = "store"
 _INDEXES_DIRNAME = "indexes"
 _LEDGERS_DIRNAME = "ledgers"

@@ -21,6 +21,9 @@ from pathlib import Path
 from typing import Any
 
 from core.config import (
+    AGENT_EXEC_CACHE_DIR,
+    AGENT_MEMORY_DIR,
+    AGENT_SPILL_DIR,
     AGENT_WORKSPACE_DIR,
     HELPERS_DIR,
 )
@@ -223,7 +226,7 @@ class DevAgent:
         self.cycle_breaker = ActionCycleBreaker(max_consecutive_errors=3, history_window=8)
         self.token_window = AyuContextCompactor(
             context_budget_tokens=context_budget_tokens,
-            spill_dir=self.workspace_root / ".logs" / ".ayu" / "exec_cache",
+            spill_dir=AGENT_EXEC_CACHE_DIR,
         )
         self.progress_monitor = SilenceProgressMonitor()
         self.enable_meter_line = enable_meter_line and resolved_profile.enable_meter_line
@@ -240,7 +243,7 @@ class DevAgent:
         self.max_parallel_reads = max(1, max_parallel_reads)
         self._stable_run_id = (run_id or "").strip() or f"dev_{id(self)}"
         self.working_memory = WorkingMemoryFile(
-            self.workspace_root / ".logs" / ".ayu" / "memory" / f"{self._stable_run_id}.md"
+            AGENT_MEMORY_DIR / f"{self._stable_run_id}.md"
         )
         self.guide_loader = DirectoryGuideLoader(self.workspace_root)
         self.checklist = AyuTaskChecklist()
@@ -252,7 +255,7 @@ class DevAgent:
         self.max_wall_seconds = max_wall_seconds
         self.step_timeout_seconds = step_timeout_seconds
         self.delegation_depth = int(delegation_depth)
-        self.task_id = f"dev_{id(self)}"
+        self.task_id = self._stable_run_id
         self._interrupt_requested = False
 
         self._steer_lock = threading.Lock()
@@ -303,7 +306,7 @@ class DevAgent:
         self.recall_index = SessionRecallIndex(db_path=self.journal.db_path) if self.journal is not None else None
         self.plugin_host = DevPluginHost(
             self.workspace_root,
-            spill_dir=self.workspace_root / ".logs" / ".ayu" / "spill",
+            spill_dir=AGENT_SPILL_DIR,
             journal_db_path=self.journal.db_path if self.journal is not None else None,
         )
 
@@ -371,7 +374,16 @@ class DevAgent:
                 )
         return True, None
 
-    def _persist_journal(self, run_id: str, goal: str, status: str, messages: list[dict[str, Any]], turn_log: list[dict[str, Any]]) -> None:
+    def _persist_journal(
+        self,
+        run_id: str,
+        goal: str,
+        status: str,
+        messages: list[dict[str, Any]],
+        turn_log: list[dict[str, Any]],
+        *,
+        summary: str = "",
+    ) -> None:
         if status in ("completed", "failed", "interrupted", "timeout", "exhausted"):
             try:
                 from brain.awareness.proactive.system.runtime_signals import (
@@ -395,6 +407,7 @@ class DevAgent:
                 checklist=self.checklist.to_list(),
                 task_board=self.task_board.to_list(),
                 step_log=turn_log,
+                summary=summary,
             )
         except Exception as exc:
             logger.debug("[DevAgent:Journal] Snapshot skipped: %s", exc)
@@ -429,7 +442,7 @@ class DevAgent:
                 "history": [],
             }
 
-        run_id = resume_run_id or self.task_id
+        run_id = resume_run_id or self._stable_run_id
         messages: list[dict[str, Any]] = []
         turn_log: list[dict[str, Any]] = []
 
@@ -681,12 +694,12 @@ class DevAgent:
                         messages.append({"role": "user", "content": verify_nudge})
                         continue
                     summary = full_text.split("[GOAL_ACHIEVED]", 1)[1].strip()
-                    self._persist_journal(run_id, goal, "completed", messages, turn_log)
+                    self._persist_journal(run_id, goal, "completed", messages, turn_log, summary=summary or full_text)
                     return _build_result(True, turn, summary or full_text)
 
                 if "[GOAL_FAILED]" in full_text:
                     summary = full_text.split("[GOAL_FAILED]", 1)[1].strip()
-                    self._persist_journal(run_id, goal, "failed", messages, turn_log)
+                    self._persist_journal(run_id, goal, "failed", messages, turn_log, summary=summary or full_text)
                     return {
                         "success": False,
                         "turns": turn,

@@ -502,6 +502,7 @@ def get_fullscreen_and_presentation_state(hwnd: int) -> dict[str, Any]:
     """
     raw_state = 5
     is_screen_sharing = False
+    is_fullscreen = False
     dnd_info = detect_windows_dnd_state()
     is_dnd = bool(dnd_info["is_dnd"])
     dnd_profile = str(dnd_info["profile"])
@@ -514,11 +515,14 @@ def get_fullscreen_and_presentation_state(hwnd: int) -> dict[str, Any]:
             res = shell32.SHQueryUserNotificationState(ctypes.byref(state))
             if res == 0:
                 raw_state = state.value
-                is_screen_sharing = raw_state in (2, 3, 4)  # QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE
+                # Only QUNS_PRESENTATION_MODE (4) signals active presentation/screen-share.
+                # QUNS_BUSY (2) and QUNS_RUNNING_D3D_FULL_SCREEN (3) are fullscreen apps/videos, not calls/shares.
+                is_screen_sharing = raw_state == 4
+                is_fullscreen = raw_state in (2, 3)
                 if raw_state == 6:  # QUNS_QUIET_TIME
                     is_dnd = True
                     dnd_profile = "QUIET_TIME"
-                if raw_state != 5:
+                if raw_state == 4 or raw_state == 6:
                     receptive = False
         except Exception as e:
             logger.debug("[HardwareProbes] SHQueryUserNotificationState error: %s", e)
@@ -545,14 +549,14 @@ def get_fullscreen_and_presentation_state(hwnd: int) -> dict[str, Any]:
                             style = user32.GetWindowLongW(hwnd, GWL_STYLE)
                             if not (style & WS_CAPTION):
                                 is_fullscreen_geometry = True
-                                is_screen_sharing = True
-                                receptive = False
+                                is_fullscreen = True
         except Exception as e:
             logger.debug("[HardwareProbes] Geometry check error: %s", e)
 
     return {
         "raw_state": raw_state,
         "is_screen_sharing": is_screen_sharing,
+        "is_fullscreen": is_fullscreen,
         "is_dnd": is_dnd,
         "dnd_profile": dnd_profile,
         "receptive": receptive,

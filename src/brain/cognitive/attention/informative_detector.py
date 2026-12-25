@@ -212,7 +212,7 @@ def _default_router_llm_verifier(sys_prompt: str, user_prompt: str) -> dict[str,
                 {"role": "system", "content": sys_prompt},
                 {"role": "user", "content": user_prompt},
             ],
-            max_tokens=180,
+            max_tokens=400,
             temperature=0.0,
             escalate=False,
             enable_prompt_cache=False,
@@ -229,15 +229,28 @@ def _default_router_llm_verifier(sys_prompt: str, user_prompt: str) -> dict[str,
             resp = coro
         raw = str(getattr(resp, "content", "") or "").strip()
         if not raw:
+            logger.warning(
+                "[InformativeDetector] Stage 2 LLM returned empty content (provider=%s, model=%s, finish=%s)",
+                getattr(resp, "provider_name", "?"),
+                getattr(resp, "model_name", "?"),
+                getattr(resp, "finish_reason", "?"),
+            )
             return None
         start = raw.find("{")
         end = raw.rfind("}")
         if start == -1 or end <= start:
+            logger.warning(
+                "[InformativeDetector] Stage 2 LLM returned non-JSON (provider=%s, model=%s, finish=%s): %r",
+                getattr(resp, "provider_name", "?"),
+                getattr(resp, "model_name", "?"),
+                getattr(resp, "finish_reason", "?"),
+                raw[:200],
+            )
             return None
         parsed = json.loads(raw[start : end + 1])
         return parsed if isinstance(parsed, dict) else None
     except Exception as exc:
-        logger.debug("[InformativeDetector] Stage 2 LLM verifier failed: %s", exc)
+        logger.warning("[InformativeDetector] Stage 2 LLM verifier failed: %s", exc)
         return None
 
 
@@ -747,14 +760,14 @@ class InformativeMessageDetector:
         )
         res = self.llm_verifier(sys_p, usr_p)
         if not isinstance(res, dict):
-            is_inf = route == "FAST_REPORT"
+            is_inf = route == "FAST_REPORT" or (burst_count >= 2 and p_local >= 0.45) or p_local >= 0.55
             return InformativeVerdict(
                 is_informative=is_inf,
                 category="COORDINATION" if is_inf else "PHATIC",
                 urgency=p_local,
                 language="unknown",
                 summary=scrubbed[:180] if is_inf else "",
-                confidence=p_local,
+                confidence=p_local if is_inf else 1.0 - p_local,
                 stage_used="STAGE1_FALLBACK",
                 reason=f"llm_empty:{reason}",
                 entropy=entropy,

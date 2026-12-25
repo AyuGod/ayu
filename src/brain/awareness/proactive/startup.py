@@ -261,8 +261,10 @@ class StartupGreeter:
                     sit = None
 
         if sit is not None:
-            if sit.in_call or sit.screen_share:
-                return "currently in a call or sharing screen", True, sit.mood_label, sit.frustration_score, None
+            if sit.in_call:
+                return "currently in a call", True, sit.mood_label, sit.frustration_score, None
+            if sit.screen_share:
+                return "sharing screen or presenting", True, sit.mood_label, sit.frustration_score, None
             if sit.password_focus or sit.screen.is_sensitive:
                 return "at the computer", True, sit.mood_label, sit.frustration_score, None
             if sit.flow_state == UserFlowState.RETURNED_FROM_AWAY:
@@ -290,8 +292,10 @@ class StartupGreeter:
         except Exception:
             return "at the computer", False, "calm", 0.0, None
 
-        if hw.call or hw.screen_share:
-            return "currently in a call or sharing screen", True, "calm", 0.0, None
+        if hw.call:
+            return "currently in a call", True, "calm", 0.0, None
+        if hw.screen_share:
+            return "sharing screen or presenting", True, "calm", 0.0, None
         if hw.password or win.get("is_sensitive") or win.get("category") == "SENSITIVE":
             return "at the computer", True, "calm", 0.0, None
         if win.get("is_dev") or win.get("category") == "DEVELOPMENT":
@@ -458,6 +462,25 @@ class StartupGreeter:
                         updates.append(f"{staged} queued proactive update(s)")
                 except Exception:
                     pass
+
+        # 4. Boot-time recovery check for unfinished durable DevAgent goals
+        try:
+            from helpers.agent.memory.goal_tracker import AgentGoalStore
+
+            active_goals = AgentGoalStore().list_goals(status="active", limit=3)
+            for rec in active_goals:
+                gkey = _topic_key("devgoal", rec.goal_id)
+                if gkey in seen:
+                    continue
+                g_title = _clean_snippet(rec.title or rec.objective, max_len=70)
+                updates.append(
+                    f"Unfinished DevAgent goal (id={rec.goal_id}, round {rec.rounds_completed}/{rec.max_rounds}): {g_title}"
+                )
+                new_keys.append(gkey)
+                if len(updates) >= 4:
+                    break
+        except Exception as exc:
+            logger.debug("[StartupGreeter] Durable goal recovery check skipped: %s", exc)
 
         return updates[:4], new_keys
 

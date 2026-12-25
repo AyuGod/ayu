@@ -21,6 +21,7 @@ import asyncio
 import inspect
 import json
 import logging
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -51,6 +52,21 @@ _BACKGROUND_TASKS: set[asyncio.Task] = set()
 
 # ── External MCP Server Dispatcher ────────────────────────────────────────────
 
+_STATUS_CODE_RE = re.compile(r"(?im)^\s*Status Code:\s*(-?\d+)\s*$")
+
+
+def _extract_nonzero_status_code(output_text: str) -> int | None:
+    """Parse trailing ``Status Code: N`` from PowerShell MCP output and return N when non-zero."""
+    matches = _STATUS_CODE_RE.findall(str(output_text or ""))
+    if not matches:
+        return None
+    try:
+        code = int(matches[-1])
+    except ValueError:
+        return None
+    return code if code != 0 else None
+
+
 async def execute_mcp_tool(
     name: str,
     args: dict[str, Any],
@@ -78,6 +94,16 @@ async def execute_mcp_tool(
                 mcp_res["success"] = True
             if "output" not in mcp_res:
                 mcp_res["output"] = json.dumps(mcp_res)
+
+            # Detect non-zero shell exit codes embedded in MCP PowerShell text output
+            if clean_name.lower() in ("windows_mcp__powershell", "windows-mcp__powershell", "powershell"):
+                nz_code = _extract_nonzero_status_code(str(mcp_res.get("output") or ""))
+                if nz_code is not None:
+                    mcp_res["exit_code"] = nz_code
+                    mcp_res["success"] = False
+                    mcp_res["is_error"] = True
+                    if not mcp_res.get("error"):
+                        mcp_res["error"] = f"Command exited with status code {nz_code}"
 
             err_text = str(mcp_res.get("error") or mcp_res.get("output") or "").lower()
             if not mcp_res.get("success", False) and (

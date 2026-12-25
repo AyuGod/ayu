@@ -36,7 +36,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
-from core.config import AYU_DIR, PROJECT_ROOT, VENV_PYTHON
+from core.config import AGENT_EXEC_SPILL_DIR, PROJECT_ROOT, VENV_PYTHON
 from helpers.agent.tools.execution.kernel_runtime_api import (
     SANDBOX_ALLOWED_TOOLS,
     generate_ayu_tools_module,
@@ -213,7 +213,7 @@ if __name__ == "__main__":
 
 
 def _spill_dir() -> Path:
-    d = AYU_DIR / "exec_spill"
+    d = AGENT_EXEC_SPILL_DIR
     d.mkdir(parents=True, exist_ok=True)
     return d
 

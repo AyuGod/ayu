@@ -72,6 +72,15 @@ AI_CONFIG_DIR = CONFIG_DIR / "ai"
 THRESHOLDS_FILE = AI_CONFIG_DIR / "thresholds.json"
 AI_SETTINGS_FILE = AI_CONFIG_DIR / "settings.json"
 WEIGHTS_FILE = AI_CONFIG_DIR / "weights.json"
+AGENT_DATA_DIR = AI_CONFIG_DIR / "agent"
+AGENT_DB_PATH = AGENT_DATA_DIR / "agent_runs.db"
+AGENT_SESSION_SEARCH_DB_PATH = AGENT_DATA_DIR / "session_search.db"
+AGENT_ARCHIVE_DIR = AGENT_DATA_DIR / "archives"
+AGENT_MEMORY_DIR = AGENT_DATA_DIR / "memory"
+AGENT_EXEC_CACHE_DIR = AGENT_DATA_DIR / "exec_cache"
+AGENT_EXEC_SPILL_DIR = AGENT_DATA_DIR / "exec_spill"
+AGENT_SPILL_DIR = AGENT_DATA_DIR / "spill"
+AGENT_CHECKPOINTS_DIR = AGENT_DATA_DIR / "checkpoints"
 USER_CONFIG_DIR = CONFIG_DIR / "user"
 INSTA_CONFIG_DIR = CONFIG_DIR / "insta"
 INSTA_CACHE_DIR = INSTA_CONFIG_DIR / ".cache"
@@ -459,7 +468,25 @@ def get_config_path(*subpaths: str | Path, ensure_parent: bool = False) -> Path:
 
 def ensure_config_dirs() -> None:
     """Ensure all standard config directories exist on disk."""
-    for d in (CONFIG_DIR, USER_CONFIG_DIR, INSTA_CONFIG_DIR, AYU_DIR, AGENT_WORKSPACE_DIR, LOGS_DIR, STATE_DIR, PROACTIVE_DIR, ROUTINE_DIR):
+    for d in (
+        CONFIG_DIR,
+        USER_CONFIG_DIR,
+        INSTA_CONFIG_DIR,
+        AI_CONFIG_DIR,
+        AGENT_DATA_DIR,
+        AGENT_ARCHIVE_DIR,
+        AGENT_MEMORY_DIR,
+        AGENT_EXEC_CACHE_DIR,
+        AGENT_EXEC_SPILL_DIR,
+        AGENT_SPILL_DIR,
+        AGENT_CHECKPOINTS_DIR,
+        AYU_DIR,
+        AGENT_WORKSPACE_DIR,
+        LOGS_DIR,
+        STATE_DIR,
+        PROACTIVE_DIR,
+        ROUTINE_DIR,
+    ):
         d.mkdir(parents=True, exist_ok=True)
 
 

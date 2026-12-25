@@ -84,10 +84,13 @@ class CodeSandboxTool:
         from tools.registry.runtime_utils import build_shell_command
         shell_cmd = build_shell_command(command, text_stdin=False)
 
+        sub_env = self._build_subprocess_env()
+
         try:
             proc = await asyncio.create_subprocess_exec(
                 *shell_cmd,
                 cwd=str(target_dir),
+                env=sub_env,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
@@ -147,6 +150,15 @@ class CodeSandboxTool:
                 "output": f"[Sandbox Execution Error] {exc}",
             }
 
+    def _build_subprocess_env(self) -> dict[str, str]:
+        """Return a subprocess env with TEMP/TMP redirected to a writable workspace directory."""
+        sub_env = os.environ.copy()
+        tmp_dir = self.workspace_root / ".cache" / "tmp"
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        sub_env["TEMP"] = str(tmp_dir)
+        sub_env["TMP"] = str(tmp_dir)
+        return sub_env
+
     async def execute_python(
         self,
         code: str,
@@ -156,7 +168,14 @@ class CodeSandboxTool:
         t_limit = timeout or self.default_timeout
         start_time = time.monotonic()
 
-        with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False, encoding="utf-8") as tmp:
+        sub_env = self._build_subprocess_env()
+        with tempfile.NamedTemporaryFile(
+            "w",
+            suffix=".py",
+            delete=False,
+            encoding="utf-8",
+            dir=sub_env["TEMP"],
+        ) as tmp:
             tmp.write(code)
             tmp_path = tmp.name
 
@@ -166,6 +185,7 @@ class CodeSandboxTool:
                 python_bin,
                 tmp_path,
                 cwd=str(self.workspace_root),
+                env=sub_env,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )

@@ -253,12 +253,41 @@ async def execute_spawn_dev_agent(
     ctx = context or {}
     goal = str(args.get("goal") or "").strip()
     max_turns = int(args.get("max_turns", 15))
+    max_rounds = max(1, int(args.get("max_rounds", 1) or 1))
+    requested_goal_id = str(args.get("goal_id") or "").strip() or None
+    resume_run_id = str(args.get("resume_run_id") or "").strip() or None
 
-    if not goal:
+    if not goal and not requested_goal_id:
         err_msg = "No goal specified for the development agent."
         return {"status": "error", "message": err_msg, "success": False, "output": f"Error: {err_msg}"}
 
     workspace_root = ctx.get("workspace_root") or _DEFAULT_WORKSPACE_ROOT
+    goal_store = None
+    active_goal_id: str | None = requested_goal_id
+    try:
+        from helpers.agent.memory.goal_tracker import AgentGoalStore
+
+        goal_store = AgentGoalStore()
+        if active_goal_id:
+            existing_goal = goal_store.get(active_goal_id)
+            if existing_goal is not None:
+                if not goal:
+                    goal = existing_goal.objective
+                if existing_goal.status != "active":
+                    goal_store.update(active_goal_id, status="active")
+            else:
+                if not goal:
+                    err_msg = f"Goal '{active_goal_id}' not found."
+                    return {"status": "error", "message": err_msg, "success": False, "output": f"Error: {err_msg}"}
+                goal_store.create(goal, max_rounds=max_rounds, goal_id=active_goal_id)
+        else:
+            created = goal_store.create(goal, max_rounds=max_rounds)
+            active_goal_id = created.goal_id
+    except Exception as goal_err:
+        logger.debug("[System:DevAgent] AgentGoalStore init skipped: %s", goal_err)
+        goal_store = None
+
+    stable_run_id = resume_run_id or (f"{active_goal_id}_r1" if active_goal_id else None)
     existing_files_arg = args.get("existing_files")
     explicit_files = (
         [str(f).strip() for f in existing_files_arg if str(f).strip()]
@@ -475,18 +504,62 @@ async def execute_spawn_dev_agent(
                     debounce_s=12.0,
                 )
 
-            agent = DevAgent(
-                workspace_root=workspace_root,
-                max_turns=turns,
-                confirm_callback=_confirm_bridge,
-            )
-            agent_res = await agent.run(enriched_goal, on_step_callback=_on_dev_step)
+            from helpers.agent import DevAgent
+            from helpers.agent.memory.goal_tracker import GoalRoundDriver
+
+            def _make_dev_agent(**overrides: Any) -> DevAgent:
+                return DevAgent(
+                    workspace_root=overrides.get("workspace_root", workspace_root),
+                    max_turns=int(overrides.get("max_turns", turns)),
+                    confirm_callback=_confirm_bridge,
+                    task_board=overrides.get("task_board"),
+                    goal_store=overrides.get("goal_store", goal_store),
+                    active_goal_id=overrides.get("active_goal_id", active_goal_id),
+                    enable_journal=True,
+                    run_id=overrides.get("run_id") or stable_run_id,
+                )
+
+            if goal_store is not None and active_goal_id and max_rounds > 1:
+                driver = GoalRoundDriver(
+                    goal_store=goal_store,
+                    workspace_root=workspace_root,
+                    turns_per_round=turns,
+                    agent_factory=lambda **kw: _make_dev_agent(**kw),
+                )
+                round_res = await driver.run_goal(active_goal_id)
+                succeeded = bool(round_res.get("success"))
+                final_turns = sum(int(r.get("turns") or 0) for r in (round_res.get("rounds") or []))
+                agent_res = {
+                    "success": succeeded,
+                    "turns": final_turns,
+                    "summary": round_res.get("summary", "Task completed."),
+                    "token_usage": {},
+                }
+            else:
+                agent = _make_dev_agent(run_id=stable_run_id)
+                agent_res = await agent.run(
+                    enriched_goal,
+                    on_step_callback=_on_dev_step,
+                    resume_run_id=resume_run_id,
+                )
             succeeded = bool(agent_res.get("success"))
             final_turns = int(agent_res.get("turns", 0) or 0)
             final_usage = agent_res.get("token_usage") if isinstance(agent_res.get("token_usage"), dict) else {}
             tag = "[DEV_AGENT_DONE]" if succeeded else "[DEV_AGENT_FAILED]"
             final_status = "COMPLETED" if succeeded else "FAILED"
             summary = agent_res.get("summary", "Task completed.")
+            if goal_store is not None and active_goal_id:
+                try:
+                    cur_goal = goal_store.get(active_goal_id)
+                    if cur_goal is not None and cur_goal.status == "active":
+                        goal_store.update(
+                            active_goal_id,
+                            status="completed" if succeeded else "blocked",
+                            progress_summary=str(summary)[:1000],
+                            increment_round=(max_rounds <= 1),
+                        )
+                except Exception as goal_upd_err:
+                    logger.debug("[System:DevAgent] Goal status update skipped: %s", goal_upd_err)
             notification = f"{tag} Goal: '{task_goal[:80]}'. Outcome: {summary}"
             logger.info("[System:DevAgent] Finished -> %s", notification)
             _push_dev_card(
@@ -530,6 +603,15 @@ async def execute_spawn_dev_agent(
             from tools.registry.task_progress import emit_dev_agent_hud_terminal, emit_task_event  # pyrefly: ignore[missing-import]
 
             logger.error("[System:DevAgent] Background task failed: %s", dev_err)
+            if goal_store is not None and active_goal_id:
+                try:
+                    goal_store.update(
+                        active_goal_id,
+                        status="blocked",
+                        progress_summary=f"Background task failed: {dev_err}"[:1000],
+                    )
+                except Exception:
+                    pass
             err_notification = f"[DEV_AGENT_FAILED] Agent error on '{task_goal[:60]}': {dev_err}"
             _push_dev_card(
                 status="FAILED",
@@ -565,7 +647,12 @@ async def execute_spawn_dev_agent(
     _track_background_task(runner_task)
 
     msg = f"Autonomous developer agent launched in background for goal: '{goal}'. Result will be announced via [DEV_AGENT_DONE]."
-    return {"status": "started", "message": msg, "success": True, "output": msg}
+    result_payload: dict[str, Any] = {"status": "started", "message": msg, "success": True, "output": msg}
+    if active_goal_id:
+        result_payload["goal_id"] = active_goal_id
+    if stable_run_id:
+        result_payload["run_id"] = stable_run_id
+    return result_payload
 
 
 async def execute_open_app(

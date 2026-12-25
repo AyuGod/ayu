@@ -1,4 +1,4 @@
-﻿"""
+"""
 src/tools/registry/toolroute.py
 ═══════════════════════════════════════════════════════════════════════════════
 Unified Dynamic Tool Routing & Mirror Fallback Engine for AYU.
@@ -149,6 +149,28 @@ def _adapt_mcp_powershell_to_native_bash(args: dict[str, Any]) -> dict[str, Any]
     }
 
 
+def _condition_bash_fallback(res: dict[str, Any], args: dict[str, Any]) -> bool:
+    """Only fall back to windows_mcp__PowerShell when the runner itself failed, not on normal non-zero exit codes."""
+    if bool(args.get("background")):
+        return False
+    if res.get("success", False):
+        return False
+    exit_code = res.get("exit_code")
+    if isinstance(exit_code, int) and exit_code != 0:
+        return False
+    return True
+
+
+def _condition_python_fallback(res: dict[str, Any], args: dict[str, Any]) -> bool:
+    """Only fall back to windows_mcp__PowerShell when the Python runner itself failed, not on script exit codes."""
+    if res.get("success", False):
+        return False
+    exit_code = res.get("exit_code")
+    if isinstance(exit_code, int) and exit_code != 0:
+        return False
+    return True
+
+
 def _adapt_native_bash_to_mcp_powershell(args: dict[str, Any]) -> dict[str, Any]:
     """Maps native bash__run_script parameters to windows_mcp__PowerShell arguments."""
     return {
@@ -202,7 +224,7 @@ def _init_core_adapters() -> None:
             mcp_mirror="windows_mcp__PowerShell",
             to_native_adapter=_adapt_mcp_powershell_to_native_bash,
             to_mcp_adapter=_adapt_native_bash_to_mcp_powershell,
-            condition=lambda r, a: (not r.get("success", False)) and (not bool(a.get("background"))),
+            condition=_condition_bash_fallback,
             aliases=["powershell", "windows_powershell", "windows_mcp__powershell", "windows-mcp__powershell"],
         )
     )
@@ -213,7 +235,7 @@ def _init_core_adapters() -> None:
             mcp_mirror="windows_mcp__PowerShell",
             to_native_adapter=_adapt_mcp_powershell_to_native_bash,
             to_mcp_adapter=_adapt_native_python_to_mcp_powershell,
-            condition=lambda r, a: not r.get("success", False),
+            condition=_condition_python_fallback,
             aliases=[],
             primary_for_mcp=False,
         )

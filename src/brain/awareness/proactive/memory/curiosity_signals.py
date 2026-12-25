@@ -92,9 +92,16 @@ class CuriositySignalProducer:
 
         doc = (sit.screen.active_document or sit.screen.window_title or "").strip()
         proc = (sit.screen.process_name or "").strip()
+        # Ignore A.Y.U.'s own console/runner windows so curiosity never asks about itself.
+        _self_haystack = f"{doc} {sit.screen.window_title or ''} {ui_preview}".lower()
+        _is_self_window = any(
+            marker in _self_haystack
+            for marker in ("ayu-holo-orb", "run_dts.py", "ayu dashboard", "ayu globe")
+        )
         topic_key = f"{proc}:{doc[:60]}".lower().strip(":")
         if (
             doc
+            and not _is_self_window
             and sit.dwell_s >= 120.0
             and (curr - self._last_curiosity_ts) >= eff_curiosity_gap
             and (curr - self._seen_topics.get(topic_key, 0.0)) >= 3600.0
