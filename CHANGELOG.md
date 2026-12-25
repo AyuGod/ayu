@@ -3,6 +3,14 @@
 All notable changes to **A.Y.U.** are automatically generated from git history.
 Reverted and net-zero commits are automatically excluded.
 
+## [2026-12-25]
+
+### Changed
+- Centralize DevAgent state, wire durable goals & pruning, fix shell fallback and self-window curiosity (`7a1444c`)
+  - Files (18 modified): `src/brain/awareness/proactive/memory/curiosity_signals.py`, `src/brain/awareness/proactive/startup.py`, `src/brain/cognitive/attention/informative_detector.py`, `src/brain/cognitive/daemon/hardware_probes.py`, `src/brain/cognitive/memory/session_search.py`, +13 more
+
+---
+
 ## [2026-12-24]
 
 ### Added
@@ -225,8 +233,6 @@ Reverted and net-zero commits are automatically excluded.
   - Files (11 added, 8 modified, 20 deleted): `README.md`, `pyproject.toml`, `requirements.txt`, `run_dts.py`, `src/.launcher/__init__.py`, +34 more
 - Update dashboard, speech, bootstrap voice enrollment, and GitHub config (`f99b9fd`)
   - Files (1 added, 47 modified): `.github/CODEOWNERS`, `.github/ISSUE_TEMPLATE/bug_report.yml`, `.github/ISSUE_TEMPLATE/config.yml`, `.github/ISSUE_TEMPLATE/feature_request.yml`, `.github/PULL_REQUEST_TEMPLATE.md`, +43 more
-- Initial public release (`b64c287`)
-  - Files (590 added): `.dockerignore`, `.editorconfig`, `.env.example`, `.gitattributes`, `.gitignore`, +585 more
 
 ### Fixed
 - Fix GitHub MathJax rendering and expand AYU_COGNITIVE_PAPER.md with 7-layer cascade from src/brain/cognitive/docs (`76f9ade`)
@@ -241,7 +247,5 @@ Reverted and net-zero commits are automatically excluded.
   - Files (2 modified): `.env.example`, `README.md`
 - Refine README.md with cognitive, dynamic learning, and codebase hygiene focus (`4cb1816`)
   - Files (1 modified): `README.md`
-- Update README.md with persona, architecture overview, and ayu CLI quick start (`e5ed2a1`)
-  - Files (1 added, 1 modified, 1 deleted): `README.md`, `src/speech/frontend_engine.py`, `src/speech/live_session_main.py`
 
 ---
