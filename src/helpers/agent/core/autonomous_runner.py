@@ -1144,6 +1144,19 @@ class DevAgent:
             self._persist_journal(run_id, goal, "running", messages, turn_log)
 
         seal_dangling_tool_calls(messages, "[Max step quota reached.]")
+        goal_completed_via_tool = False
+        goal_done_summary = ""
+        if self.goal_store is not None and self.active_goal_id:
+            try:
+                _g = self.goal_store.get(self.active_goal_id)
+                if _g is not None and _g.status == "completed":
+                    goal_completed_via_tool = True
+                    goal_done_summary = _g.progress_summary or "Goal marked complete via goal_manage."
+            except Exception:
+                pass
+        if goal_completed_via_tool:
+            self._persist_journal(run_id, goal, "completed", messages, turn_log, summary=goal_done_summary)
+            return _build_result(True, self.max_turns, goal_done_summary)
         self._persist_journal(run_id, goal, "exhausted", messages, turn_log)
         summary = f"Exceeded maximum turn budget ({self.max_turns} turns) before goal completion."
         if pending_verification_reply:

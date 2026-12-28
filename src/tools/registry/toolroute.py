@@ -360,6 +360,80 @@ def get_mcp_mirror_annotation(mcp_tool_name: str) -> str | None:
     return None
 
 
+def resolve_dynamic_fallback(
+    native_tool: str,
+    native_args: dict[str, Any],
+    native_result: dict[str, Any],
+) -> tuple[str, dict[str, Any]] | None:
+    """Action-aware MCP fallback resolver for multi-action native tools.
+
+    Maps ``computer_control`` failures to the exact matching ``windows_mcp__*``
+    tool (Click/Move/Scroll/Shortcut/Type/Screenshot/Snapshot), and
+    ``browser_control(action='extract_text', url=...)`` to ``windows_mcp__Scrape``.
+    """
+    if native_result.get("success", False):
+        return None
+    if (
+        native_result.get("needs_clarification")
+        or native_result.get("requires_user_reply")
+        or native_result.get("stale_state")
+    ):
+        return None
+
+    clean = (native_tool or "").strip().lower()
+    action = str(native_args.get("action") or "").strip().lower()
+
+    if clean == "computer_control":
+        has_xy = native_args.get("x") is not None and native_args.get("y") is not None
+        loc = [int(round(float(native_args["x"]))), int(round(float(native_args["y"])))] if has_xy else None
+
+        if action == "click" and loc is not None:
+            return (
+                "windows_mcp__Click",
+                {
+                    "loc": loc,
+                    "button": str(native_args.get("button") or "left"),
+                    "clicks": 2 if bool(native_args.get("double", False)) else 1,
+                },
+            )
+        if action == "move" and loc is not None:
+            return ("windows_mcp__Move", {"loc": loc})
+        if action == "scroll":
+            delta = int(native_args.get("delta", -3) or -3)
+            fb_args: dict[str, Any] = {
+                "direction": "up" if delta > 0 else "down",
+                "wheel_times": max(1, abs(delta)),
+            }
+            if loc is not None:
+                fb_args["loc"] = loc
+            return ("windows_mcp__Scroll", fb_args)
+        if action == "hotkey":
+            keys = native_args.get("keys")
+            shortcut = "+".join(str(p).strip() for p in keys) if isinstance(keys, list) else str(keys or "").strip()
+            if shortcut:
+                return ("windows_mcp__Shortcut", {"shortcut": shortcut})
+        if action == "type" and loc is not None:
+            return (
+                "windows_mcp__Type",
+                {
+                    "loc": loc,
+                    "text": str(native_args.get("text") or ""),
+                },
+            )
+        if action == "screenshot":
+            return ("windows_mcp__Screenshot", {})
+        if action == "uia_snapshot":
+            return ("windows_mcp__Snapshot", {})
+        return None
+
+    if clean == "browser_control" and action == "extract_text":
+        url = str(native_args.get("url") or "").strip()
+        if url:
+            return ("windows_mcp__Scrape", {"url": url})
+
+    return None
+
+
 def get_fallback_route(native_tool_name: str) -> ToolMirrorRoute | None:
     """
     In-Flight Fallback Resolution:

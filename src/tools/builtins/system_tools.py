@@ -669,6 +669,34 @@ async def execute_open_app(
         return {"status": "error", "error": str(exc), "output": f"Error opening application: {exc}", "success": False}
 
 
+def execute_computer_control(
+    args: dict[str, Any],
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Thin tool-registry wrapper delegating desktop/input control to `actions.system.computer_controller`."""
+    try:
+        from actions.system.computer_controller import computer_control_structured
+
+        return computer_control_structured(args, context=context)
+    except Exception as exc:
+        logger.error("[System:computer_control] Execution failed: %s", exc)
+        return {"status": "error", "error": str(exc), "output": f"Error in computer_control: {exc}", "success": False}
+
+
+async def execute_browser_control(
+    args: dict[str, Any],
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Thin tool-registry wrapper delegating hands-free Chromium browsing to `actions.system.browser_controller`."""
+    try:
+        from actions.system.browser_controller import browser_control_structured
+
+        return await browser_control_structured(args, context=context)
+    except Exception as exc:
+        logger.error("[System:browser_control] Execution failed: %s", exc)
+        return {"status": "error", "error": str(exc), "output": f"Error in browser_control: {exc}", "success": False}
+
+
 def execute_device_location(
     args: dict[str, Any],
     context: dict[str, Any] | None = None,
@@ -1130,6 +1158,134 @@ _SYSTEM_TOOLS = (
             "mcp_mirror": None,
         },
         execute_study_guard,
+    ),
+    (
+        {
+            "name": "computer_control",
+            "description": (
+                "[PRIMARY ACTION] Native Windows desktop & input controller for hands-free voice control: "
+                "list/focus windows, per-monitor DPI-aware screenshots with cursor marker + state_id, "
+                "local zoom_screenshot cropping with coordinate back-mapping, Windows UI Automation semantic "
+                "tree (`uia_snapshot` / `uia_action` to invoke/click/set_text/expand/select/toggle without pixels), "
+                "state-freshness guarded click/move/scroll/type/hotkey, and clean held-input release."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": [
+                            "list_windows",
+                            "focus_window",
+                            "screenshot",
+                            "zoom_screenshot",
+                            "uia_snapshot",
+                            "uia_action",
+                            "click",
+                            "move",
+                            "scroll",
+                            "type",
+                            "hotkey",
+                            "release_all",
+                        ],
+                        "description": "Desktop action to perform.",
+                    },
+                    "hwnd": {"type": "integer", "description": "Window HWND for focus_window / uia_snapshot / uia_action."},
+                    "title": {"type": "string", "description": "Window title substring for focus_window."},
+                    "state_id": {"type": "string", "description": "Screenshot state_id for zoom_screenshot."},
+                    "expected_state_id": {"type": "string", "description": "Optional freshness guard: abort if active window changed since this state_id."},
+                    "expected_hwnd": {"type": "integer", "description": "Optional freshness guard: abort if foreground HWND changed."},
+                    "index": {"type": "integer", "description": "Element index from uia_snapshot."},
+                    "name": {"type": "string", "description": "Element name/AutomationId substring for uia_action."},
+                    "operation": {"type": "string", "enum": ["invoke", "click", "focus", "set_text", "expand", "collapse", "select", "toggle"], "description": "Semantic UIA operation."},
+                    "x": {"type": "number", "description": "Target X coordinate (pixel, or 0-1000 when grid=true)."},
+                    "y": {"type": "number", "description": "Target Y coordinate (pixel, or 0-1000 when grid=true)."},
+                    "width": {"type": "number", "description": "Crop width for zoom_screenshot."},
+                    "height": {"type": "number", "description": "Crop height for zoom_screenshot."},
+                    "output_width": {"type": "integer", "description": "Output width for zoom_screenshot (default 1024)."},
+                    "draw_cursor": {"type": "boolean", "description": "Draw live cursor crosshair onto screenshot (default true)."},
+                    "grid": {"type": "boolean", "description": "Treat x/y(/width/height) as normalized 0-1000 grid coordinates."},
+                    "button": {"type": "string", "enum": ["left", "right", "middle"], "description": "Mouse button (default 'left')."},
+                    "double": {"type": "boolean", "description": "Double-click if true."},
+                    "delta": {"type": "integer", "description": "Scroll wheel notches (positive=up, negative=down)."},
+                    "text": {"type": "string", "description": "Text to type for action='type' or uia_action(operation='set_text')."},
+                    "keys": {"type": "string", "description": "Hotkey combo (e.g. 'ctrl+shift+t') for action='hotkey'."},
+                    "save_path": {"type": "string", "description": "Optional PNG path for screenshot / zoom_screenshot."},
+                },
+                "required": ["action"],
+            },
+            "behavior": "NON_BLOCKING",
+            "scope": "voice",
+            "tier": "primary_native",
+            "mcp_mirror": None,
+        },
+        execute_computer_control,
+    ),
+    (
+        {
+            "name": "browser_control",
+            "description": (
+                "[PRIMARY ACTION] Persistent headed Chromium browser controller for hands-free voice web control. "
+                "Supports persistent login profile, optional CDP attach (`cdp_url`), rich element-indexed DOM "
+                "snapshots (`href`, `checked`, `disabled`, `expanded`, `value`), clean readable page text extraction "
+                "(`extract_text`), native `<select>` dropdowns (`get_dropdown_options`, `select_dropdown_option`), "
+                "`scroll_to_text`, click/type/press/scroll, tabs, downloads, screenshot, and close."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action": {
+                        "type": "string",
+                        "enum": [
+                            "navigate",
+                            "open",
+                            "snapshot",
+                            "extract_text",
+                            "get_dropdown_options",
+                            "select_dropdown_option",
+                            "scroll_to_text",
+                            "click",
+                            "type",
+                            "press",
+                            "scroll",
+                            "back",
+                            "forward",
+                            "reload",
+                            "tabs",
+                            "new_tab",
+                            "switch_tab",
+                            "close_tab",
+                            "downloads",
+                            "screenshot",
+                            "close",
+                        ],
+                        "description": "Browser action to perform.",
+                    },
+                    "url": {"type": "string", "description": "Target URL for navigate/open/new_tab."},
+                    "cdp_url": {"type": "string", "description": "Optional CDP endpoint to attach to an existing signed-in Chrome/Edge."},
+                    "persistent": {"type": "boolean", "description": "Persist login profile & cookies under .config/config/browser_profile (default true)."},
+                    "index": {"type": "integer", "description": "Element index from snapshot (or tab index for switch_tab/close_tab)."},
+                    "selector": {"type": "string", "description": "Optional CSS selector fallback for click/type/dropdown."},
+                    "value": {"type": "string", "description": "Option value for select_dropdown_option."},
+                    "label": {"type": "string", "description": "Option visible label for select_dropdown_option."},
+                    "option_index": {"type": "integer", "description": "Option index for select_dropdown_option."},
+                    "text": {"type": "string", "description": "Text to fill for action='type' or target for 'scroll_to_text'."},
+                    "max_chars": {"type": "integer", "description": "Max chars for extract_text (default 6000)."},
+                    "submit": {"type": "boolean", "description": "Press Enter after typing."},
+                    "key": {"type": "string", "description": "Key name for action='press' (e.g. 'Enter', 'Escape')."},
+                    "direction": {"type": "string", "enum": ["up", "down"], "description": "Scroll direction."},
+                    "amount": {"type": "integer", "description": "Scroll pixels (default 600)."},
+                    "headless": {"type": "boolean", "description": "Launch headless (default false / visible window)."},
+                    "save_path": {"type": "string", "description": "Optional PNG path for action='screenshot'."},
+                },
+                "required": ["action"],
+            },
+            "behavior": "NON_BLOCKING",
+            "scope": "voice",
+            "tier": "primary_native",
+            "mcp_mirror": None,
+        },
+        execute_browser_control,
     ),
 )
 

@@ -58,10 +58,31 @@ class StartupContext:
     seconds_since_last_boot: float | None
     activity_summary: str               # Privacy-safe description of what user is doing
     in_call_or_sensitive: bool
+    previous_boot_ts: float | None = None
     mood_label: str = "calm"
     frustration_score: float = 0.0
     today_session_notes: list[str] = field(default_factory=list)
     pending_updates: list[str] = field(default_factory=list)
+
+
+def _format_elapsed_gap(gap_s: float) -> str:
+    """Format a duration in seconds into a concise human phrase (e.g. '3 days', '5 hours')."""
+    total_mins = max(1, int(round(max(0.0, gap_s) / 60.0)))
+    if total_mins < 60:
+        return f"{total_mins} minute" + ("s" if total_mins != 1 else "")
+    total_hours = int(round(gap_s / 3600.0))
+    if total_hours < 24:
+        return f"{total_hours} hour" + ("s" if total_hours != 1 else "")
+    days = int(gap_s // 86400)
+    rem_hours = int((gap_s % 86400) // 3600)
+    if days == 1 and rem_hours == 0:
+        return "1 day"
+    if days < 7 and rem_hours >= 2:
+        d_lbl = "day" if days == 1 else "days"
+        h_lbl = "hour" if rem_hours == 1 else "hours"
+        return f"{days} {d_lbl}, {rem_hours} {h_lbl}"
+    d_lbl = "day" if days == 1 else "days"
+    return f"{days} {d_lbl}"
 
 
 def _time_bucket_and_salutation(dt: datetime.datetime, user_name: str) -> tuple[str, str]:
@@ -508,6 +529,20 @@ class StartupGreeter:
         announced_today: set[str] = set(prev.get("announced_topics_today") or []) if same_day else set()
 
         prev_ts = prev.get("last_boot_ts")
+        if not isinstance(prev_ts, (int, float)):
+            # Fallback to the latest prior voice_session event in CognitiveArchive
+            archive = getattr(cognitive_adapter, "archive", None)
+            con = getattr(archive, "con", None)
+            if con is not None:
+                try:
+                    row = con.execute(
+                        "SELECT MAX(ts) FROM events WHERE source = 'voice_session' AND ts < ?",
+                        (now_ts - 60.0,),
+                    ).fetchone()
+                    if row and row[0] is not None:
+                        prev_ts = float(row[0])
+                except Exception as exc:
+                    logger.debug("[StartupGreeter] Archive last-online fallback skipped: %s", exc)
         gap_s: float | None = None
         if isinstance(prev_ts, (int, float)) and now_ts >= float(prev_ts):
             gap_s = now_ts - float(prev_ts)
@@ -531,6 +566,7 @@ class StartupGreeter:
                 {
                     "last_boot_date": today_str,
                     "last_boot_ts": now_ts,
+                    "previous_boot_ts": float(prev_ts) if isinstance(prev_ts, (int, float)) else None,
                     "boot_count_today": boot_count,
                     "last_session_note": session_notes[0] if session_notes else prev.get("last_session_note", ""),
                     "announced_topics_today": sorted(announced_today)[-40:],
@@ -545,6 +581,7 @@ class StartupGreeter:
             is_first_boot_today=is_first,
             boot_count_today=boot_count,
             seconds_since_last_boot=gap_s,
+            previous_boot_ts=float(prev_ts) if isinstance(prev_ts, (int, float)) else None,
             activity_summary=activity,
             in_call_or_sensitive=in_call_or_sensitive,
             mood_label=mood_label,
@@ -558,8 +595,15 @@ class StartupGreeter:
         dt = ctx.now_dt
         date_line = f"{dt:%A, %B %d, %Y, %I:%M %p}".replace(" 0", " ")
 
+        last_online_clause = ""
+        if ctx.previous_boot_ts is not None and ctx.seconds_since_last_boot is not None:
+            prev_dt = datetime.datetime.fromtimestamp(ctx.previous_boot_ts)
+            prev_str = f"{prev_dt:%A, %B %d, %Y at %I:%M %p}".replace(" 0", " ")
+            gap_str = _format_elapsed_gap(ctx.seconds_since_last_boot)
+            last_online_clause = f" Last online: {prev_str} ({gap_str} ago)."
+
         if ctx.is_first_boot_today:
-            continuity = f"First boot today ({dt:%A}). Open naturally with '{ctx.salutation}'."
+            continuity = f"First boot today ({dt:%A}).{last_online_clause} Open naturally with '{ctx.salutation}'."
         elif ctx.seconds_since_last_boot is not None and ctx.seconds_since_last_boot < 1800:
             mins = max(1, int(round(ctx.seconds_since_last_boot / 60.0)))
             continuity = (
@@ -568,7 +612,7 @@ class StartupGreeter:
             )
         else:
             continuity = (
-                f"Returning for another session today (boot #{ctx.boot_count_today}, {ctx.time_bucket}). "
+                f"Returning for another session today (boot #{ctx.boot_count_today}, {ctx.time_bucket}).{last_online_clause} "
                 f"Greet warmly (e.g. '{ctx.salutation}' or 'Back with you, {ctx.user_name}')."
             )
 

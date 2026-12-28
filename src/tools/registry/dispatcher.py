@@ -39,6 +39,7 @@ from tools.registry.toolroute import (
     detect_tool_confusion,
     get_fallback_route,
     handle_no_tool_available,
+    resolve_dynamic_fallback,
 )
 
 logger = logging.getLogger("AYU.Tools.Dispatcher")
@@ -346,6 +347,9 @@ async def dispatch_tool(
                 # (e.g. 'Infinix__f7404b', 'system/logs.txt'), not local PC paths or ADB serials.
                 if ent_type in ("DEVICE", "PATH") and clean_name.startswith("dronzer_"):
                     continue
+                # File-creation/write tools legitimately target paths that do not exist yet.
+                if ent_type == "PATH" and clean_name in ("write_file", "patch_files", "skill_creation"):
+                    continue
                 matched_key = next(
                     (k for k in arg_keys if isinstance(clean_args.get(k), str) and len(clean_args[k].strip()) > 2),
                     None,
@@ -440,9 +444,16 @@ async def dispatch_tool(
         pass
     if _fallback_enabled and not is_success and not needs_user_input:
         fallback_route = get_fallback_route(clean_name)
+        mcp_tool_name: str | None = None
+        fallback_args: dict[str, Any] | None = None
         if fallback_route and fallback_route.should_fallback(raw_res, clean_args):
             mcp_tool_name = fallback_route.mcp_mirror
             fallback_args = fallback_route.adapt_to_mcp(clean_args)
+        else:
+            dyn_fb = resolve_dynamic_fallback(clean_name, clean_args, raw_res)
+            if dyn_fb is not None:
+                mcp_tool_name, fallback_args = dyn_fb
+        if mcp_tool_name and fallback_args is not None:
             logger.info(
                 "[Dispatcher:Fallback] Native primary '%s' failed. Dynamically triggering MCP mirror '%s' with args %s",
                 clean_name,

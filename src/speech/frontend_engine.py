@@ -539,6 +539,7 @@ def format_operational_environment_limits(
         "- Code-level errors (ImportError, SyntaxError, AttributeError, NameError, TypeError, tracebacks): do NOT attempt to patch source files yourself. Immediately call spawn_dev_agent(goal=...) with the full error/traceback and tell the user you are investigating and fixing it in the background.",
         "- OS: Windows | Shell: PowerShell (do NOT use bash syntax like 'VAR=val cmd' or cmd flags like '/s /q'; use '$env:VAR=\"val\"; cmd' and PowerShell cmdlets).",
         "- Hardware, audio device (active microphone/speaker), and OS introspection queries MUST be answered immediately by running small commands/scripts via `bash__run_script` (PowerShell) or `python__run_script` — never refuse or claim lack of terminal/hardware access.",
+        "- Hands-free PC & web control: use `open_app` to launch apps, `computer_control` (windows, screenshots, 0-1000 grid clicks, typing, hotkeys, UIA) for native desktop control — including quick tab actions like `hotkey='ctrl+t'`/`'ctrl+w'`/`'ctrl+shift+t'` in an ALREADY OPEN browser (e.g. Brave). Use `browser_control` (Playwright automation, defaults to Brave) only when navigating URLs, reading page text, clicking/filling indexed DOM elements, or handling dropdowns.",
     ]
     constraints.extend(
         platform_support.describe_for_model(platform_support.detect())
@@ -5580,6 +5581,20 @@ class LiveSessionEngine:
                         self._addressee_pipeline.stop_input_monitor()
                     except Exception:
                         pass
+
+                try:
+                    from actions.system.computer_controller import release_all_inputs
+
+                    release_all_inputs()
+                except Exception:
+                    pass
+
+                try:
+                    from actions.system.browser_controller import close_browser_session
+
+                    await close_browser_session()
+                except Exception:
+                    pass
 
                 pool = self._thread_pool
                 self._thread_pool = None

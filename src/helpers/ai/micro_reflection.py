@@ -62,14 +62,22 @@ async def micro_reflect_and_heal(
     combined_err = f"{output} {error}".lower()
 
     # ── Recovery Strategy 1: Search / Discovery Command Timeout or Empty ──────────
-    # If a search tool or PowerShell command failed to find a file or timed out:
-    is_search_query = any(k in name.lower() for k in ("powershell", "bash", "search", "find", "locate"))
+    # If a search tool or a shell *search* command failed to find a file or timed out:
+    name_low = name.lower()
+    is_shell_tool = ("powershell" in name_low) or ("bash" in name_low)
+    is_explicit_search_tool = any(k in name_low for k in ("search", "find", "locate"))
+    cmd_preview = str(args.get("command") or args.get("pattern") or args.get("query") or args.get("name") or "")
+    _shell_search_re = re.compile(
+        r"(?:^\s*(?:dir|ls|gci|get-childitem|find|where(?:\.exe)?|locate)\b|-(?:filter|include)\b)",
+        re.IGNORECASE,
+    )
+    is_search_query = is_explicit_search_tool or (is_shell_tool and bool(_shell_search_re.search(cmd_preview)))
     timed_out = "timed out" in combined_err or "timeout" in combined_err
     not_found = "cannot find" in combined_err or "could not find" in combined_err or "not found" in combined_err
 
     if is_search_query and (not is_success or timed_out or not_found):
         # Extract possible target filename or pattern from command args
-        cmd = args.get("command") or args.get("pattern") or args.get("query") or args.get("name") or ""
+        cmd = cmd_preview
         target_match = None
 
         if isinstance(cmd, str) and cmd:
