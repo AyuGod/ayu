@@ -3,6 +3,14 @@
 All notable changes to **A.Y.U.** are automatically generated from git history.
 Reverted and net-zero commits are automatically excluded.
 
+## [2026-12-28]
+
+### Added
+- Add NOCA computer, UIA & Brave-first browser controllers, dynamic windows-mcp fallback, and DevAgent/startup fixes (`1462f56`)
+  - Files (4 added, 8 modified): `src/actions/system/__init__.py`, `src/actions/system/browser_controller.py`, `src/actions/system/computer_controller.py`, `src/actions/system/computer_uia.py`, `src/brain/awareness/proactive/startup.py`, +7 more
+
+---
+
 ## [2026-12-25]
 
 ### Changed
@@ -242,10 +250,6 @@ Reverted and net-zero commits are automatically excluded.
 - Scope AYU_COGNITIVE_PAPER.md to src/brain math and refine README.md (`d13540d`)
   - Files (2 modified): `README.md`, `docs/AYU_COGNITIVE_PAPER.md`
 - Polish README.md copy, subsystem roles, and issues invitation (`e143654`)
-  - Files (1 modified): `README.md`
-- Unify A.Y.U. narration in README.md and add NASA/Mapbox placeholders in .env.example (`3a934b9`)
-  - Files (2 modified): `.env.example`, `README.md`
-- Refine README.md with cognitive, dynamic learning, and codebase hygiene focus (`4cb1816`)
   - Files (1 modified): `README.md`
 
 ---
